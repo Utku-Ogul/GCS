@@ -1,0 +1,335 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>GCS — Uçuş</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha384-sHL9NAb7lN7rfvG5lfHpm643Xkcjzp4jFvuavGOndn6pjVqS6ny56CAt3nsEVT4H" crossorigin="anonymous">
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="fly.css">
+</head>
+<body class="fly">
+  <header class="topbar">
+    <div class="brand">
+      <div class="logo">◈</div>
+      <div><div class="title">GCS</div><div class="subtitle">ArduPilot yer kontrol</div></div>
+    </div>
+    <nav class="tabs" id="tabs">
+      <button data-view="data" class="on">UÇUŞ VERİSİ</button>
+      <button data-view="plan">UÇUŞ PLANI</button>
+      <button data-view="params">PARAMETRELER</button>
+      <button data-view="rc">KUMANDA</button>
+      <button data-view="logs">KAYITLAR</button>
+      <a href="/">PARÇA YAPILANDIRICI</a>
+    </nav>
+    <div class="menus">
+      <button id="btn-panels" class="ghost">Paneller ▾</button>
+      <button id="btn-layouts" class="ghost">Düzen ▾</button>
+      <button id="btn-settings" class="ghost" title="Düzen profilleri ve ekran ayarları">⚙ Ayarlar</button>
+    </div>
+    <div class="spacer"></div>
+    <div class="vehicle-box">
+      <select id="conn-type" title="Bağlantı türü">
+        <option value="serial">Seri / USB</option>
+        <option value="udpin">UDP (dinle)</option>
+        <option value="udpout">UDP (istemci)</option>
+        <option value="tcp">TCP</option>
+        <option value="url">Özel adres</option>
+      </select>
+      <select id="conn-port" title="Seri port (USB otopilot ya da telemetri radyosu)"></select>
+      <button id="conn-refresh" class="ghost small" title="Portları yeniden tara">⟳</button>
+      <select id="conn-baud" title="Baud hızı (USB: 115200, SiK telemetri: 57600)">
+        <option>9600</option><option>19200</option><option>38400</option><option selected>57600</option><option>111100</option>
+        <option>115200</option><option>230400</option><option>460800</option><option>500000</option><option>921600</option><option>1500000</option>
+      </select>
+      <input id="conn-host" spellcheck="false" title="Adres:port">
+      <input id="conn-url" value="udpin:0.0.0.0:14551" spellcheck="false" title="MAVLink bağlantı adresi (pymavlink biçimi)">
+      <button id="btn-connect" class="primary">Bağlan</button>
+      <span id="veh-pill" class="pill off">Bağlı değil</span>
+      <button id="sig-pill" class="pill off" title="MAVLink2 imzalama" hidden>İmza</button>
+    </div>
+  </header>
+
+  <main id="ws" class="ws">
+    <!-- UÇUŞ PLANI düzeni (Mission Planner "Flight Plan" gibi): harita + sağda işlem kutusu + altta WP tablosu -->
+    <aside id="plan-side" class="plan-side">
+      <section>
+        <h4>Görev</h4>
+        <div class="pgrid">
+          <button id="btn-wp-read">Araçtan oku</button>
+          <button id="btn-wp-write" class="primary">Araca yaz</button>
+          <label class="btn ghost filebtn">Dosyadan yükle<input type="file" id="wp-file" accept=".waypoints,.txt,.mission" hidden></label>
+          <button id="btn-wp-save" class="ghost">Dosyaya kaydet</button>
+        </div>
+      </section>
+      <section>
+        <h4>Varsayılanlar</h4>
+        <label class="row">İrtifa (<span data-ul="alt">m</span>) <input id="def-alt" data-u="alt" type="number" value="30" min="1"></label>
+        <label class="row">Referans
+          <select id="def-frame" title="İrtifa referansı">
+            <option value="3">Göreli (eve göre)</option><option value="10">Arazi (terrain)</option><option value="0">Mutlak (MSL)</option>
+          </select></label>
+        <label class="row chk" title="Haritaya tıklayınca seçili noktadan sonra ekle"><input type="checkbox" id="ins-after"> Seçiliden sonra ekle</label>
+        <label class="row chk" title="Yeni noktalar SPLINE_WAYPOINT olur (yumuşak kavisli geçiş)"><input type="checkbox" id="def-spline"> Spline (kavisli) nokta</label>
+        <label class="row" title="Bu irtifanın altındaki noktalar kırmızı işaretlenir">İrtifa uyarısı (<span data-ul="alt">m</span>) <input id="alt-warn" data-u="alt" type="number" value="0" min="0"></label>
+        <button id="btn-wp-alt-all" class="ghost small wide">İrtifayı tüm noktalara uygula</button>
+      </section>
+      <section>
+        <h4>Ekle</h4>
+        <div class="pgrid">
+          <button id="btn-wp-takeoff" class="ghost small">+ Kalkış (başa)</button>
+          <button id="btn-wp-land" class="ghost small">+ İniş (sona)</button>
+          <button id="btn-wp-rtl" class="ghost small">+ RTL (sona)</button>
+          <button id="btn-wp-reverse" class="ghost small">Sırayı ters çevir</button>
+        </div>
+        <button id="btn-survey" class="ghost small wide">Tarama alanı çiz</button>
+        <div class="survey hidden" id="survey">
+          <div class="help">Haritaya tıklayarak köşeleri çizin (sağ tık: köşe sil).</div>
+          <label class="row">Hat aralığı (m) <input id="sv-spacing" type="number" value="20" min="2"></label>
+          <label class="row">Açı (°) <input id="sv-angle" type="number" value="0" min="-180" max="180"></label>
+          <label class="row">Foto aralığı (m) <input id="sv-trig" type="number" value="0" min="0"></label>
+          <div class="pgrid"><button id="sv-make" class="primary small">Izgara oluştur</button><button id="sv-cancel" class="ghost small">İptal</button></div>
+          <div id="sv-info" class="help"></div>
+        </div>
+      </section>
+      <section>
+        <h4>Geofence ve rally</h4>
+        <div class="pgrid geo-tools">
+          <button class="ghost small" data-geo="poly_in" title="İzin verilen alan: araç bu çokgenin dışına çıkamaz">▱ İzin alanı</button>
+          <button class="ghost small" data-geo="poly_out" title="Yasak alan: araç bu çokgene giremez">▰ Yasak alan</button>
+          <button class="ghost small" data-geo="circle_in" title="İzin verilen daire">◯ İzin dairesi</button>
+          <button class="ghost small" data-geo="circle_out" title="Yasak daire">⬤ Yasak daire</button>
+          <button class="ghost small" data-geo="rally" title="Rally (alternatif dönüş) noktası: RTL en yakın rally noktasına gider">R Rally noktası</button>
+          <button class="ghost small" data-geo="return" title="Fence ihlalinde (eylem: dönüş noktası) gidilecek nokta">⚑ Dönüş noktası</button>
+        </div>
+        <div id="geo-draw" class="geo-draw hidden"><span id="geo-draw-text"></span>
+          <div class="pgrid"><button id="geo-finish" class="primary small">Bitir</button><button id="geo-cancel" class="ghost small">İptal</button></div></div>
+        <div id="geo-list" class="geo-list"></div>
+        <div class="pgrid">
+          <button id="geo-read" class="small">Araçtan oku</button>
+          <button id="geo-write" class="primary small">Araca yaz</button>
+        </div>
+        <button id="geo-clear" class="ghost small danger wide">Fence + rally'yi temizle (plan)</button>
+        <details class="geo-params"><summary>Fence ayarları (parametreler)</summary><div id="geo-params"></div></details>
+      </section>
+      <section>
+        <h4>Araç: nokta yarıçapları</h4>
+        <label class="row" title="Nokta 'ulaşıldı' sayılma mesafesi">WP yarıçapı (<span data-ul="dist">m</span>) <input id="wp-radius" data-u="dist" type="number" step="0.5" min="0.1" disabled></label>
+        <label class="row" title="LOITER_TURNS / Circle yarıçapı (görevde P3 0 ise)">Loiter yarıçapı (<span data-ul="dist">m</span>) <input id="loiter-radius" data-u="dist" type="number" step="1" min="0" disabled></label>
+        <button id="btn-radius-write" class="ghost small wide" disabled>Yarıçapları araca yaz</button>
+      </section>
+      <section>
+        <h4>İrtifa profili</h4>
+        <canvas id="alt-profile" class="alt-profile"></canvas>
+      </section>
+      <section>
+        <h4>Ev konumu</h4>
+        <div id="plan-home" class="kv"></div>
+      </section>
+      <section>
+        <h4>Özet</h4>
+        <div id="plan-stats" class="kv"></div>
+      </section>
+      <section class="danger-zone">
+        <div class="pgrid">
+          <button id="btn-wp-clear" class="ghost small danger">Planı temizle</button>
+          <button id="btn-wp-clear-veh" class="ghost small danger">Araçtaki görevi sil</button>
+        </div>
+      </section>
+    </aside>
+    <section id="param-view" class="param-view">
+      <aside class="pv-groups" id="pv-groups"></aside>
+      <div class="pv-main">
+        <div class="pv-bar">
+          <input id="pv-q" placeholder="Ara: ad veya açıklama (ör. FS_, BATT, failsafe)…" spellcheck="false">
+          <label class="chk"><input type="checkbox" id="pv-mod"> Yalnız değişenler</label>
+          <label class="chk"><input type="checkbox" id="pv-fav"> Yalnız favoriler ★</label>
+          <span class="spacer"></span>
+          <button id="pv-reload" class="ghost small">Araçtan yeniden oku</button>
+          <label class="ghost filebtn small">Dosyadan yükle<input type="file" id="pv-file" accept=".param,.parm,.txt" hidden></label>
+          <button id="pv-save" class="ghost small">Dosyaya kaydet</button>
+          <button id="pv-undo" class="ghost small danger">Geri al</button>
+          <button id="pv-write" class="primary">Değişiklikleri yaz (0)</button>
+        </div>
+        <div class="pv-info" id="pv-info"></div>
+        <div class="pv-table-wrap"><table class="pv-table">
+          <thead><tr><th></th><th>Parametre</th><th>Değer</th><th>Birim</th><th>Aralık</th><th>Açıklama</th></tr></thead>
+          <tbody id="pv-body"></tbody></table></div>
+      </div>
+    </section>
+    <section id="log-view" class="rc-view log-view">
+      <div class="rc-info" id="lg-info"></div>
+      <div class="rc-grid">
+        <div class="rc-card rc-wide">
+          <div class="rc-head"><h4>Araçtaki DataFlash kayıtları</h4>
+            <div class="lg-btns"><button id="lg-list" class="small">Listeyi yenile</button>
+              <button id="lg-dl" class="primary small" disabled>Seçilenleri indir</button>
+              <button id="lg-cancel" class="ghost small hidden">İndirmeyi durdur</button>
+              <button id="lg-erase" class="ghost small danger">Araçtaki tüm kayıtları sil</button></div></div>
+          <div id="lg-progress" class="lg-progress hidden"><div class="progress"><div id="lg-bar"></div></div><span id="lg-ptext"></span></div>
+          <table class="lg-table"><thead><tr><th><input type="checkbox" id="lg-all"></th><th>No</th><th>Tarih (UTC)</th><th>Boyut</th><th>Tahmini süre</th></tr></thead>
+            <tbody id="lg-body"><tr><td colspan="5" class="help">Listeyi görmek için "Listeyi yenile".</td></tr></tbody></table>
+        </div>
+        <div class="rc-card">
+          <div class="rc-head"><h4>İndirilen kayıtlar (bu bilgisayarda)</h4><button id="lg-files-reload" class="ghost small">⟳</button></div>
+          <div id="lg-files" class="lg-files"></div>
+        </div>
+        <div class="rc-card">
+          <h4>Kayıt özeti</h4>
+          <div id="lg-summary" class="lg-summary help">Bir kaydın özetini görmek için listeden "Özet"e tıklayın.</div>
+        </div>
+      </div>
+    </section>
+    <section id="rc-view" class="rc-view">
+      <div class="rc-info" id="rc-info"></div>
+      <div class="rc-grid">
+        <div class="rc-card rc-wide">
+          <div class="rc-head"><h4>Kanallar ve kalibrasyon</h4><button id="rc-cal" class="small">Kalibrasyonu başlat</button></div>
+          <div class="help">Gri çizgiler MIN/MAX, sarı çizgi TRIM; mavi alan kalibrasyonda görülen aralık.</div>
+          <div id="rc-bars" class="rc-bars"></div>
+          <div id="rc-cal-result"></div>
+        </div>
+        <div class="rc-card"><h4>Uçuş modları</h4><div id="rc-modes"></div></div>
+        <div class="rc-card"><h4>Kumanda kaybı (failsafe)</h4><div id="rc-fs"></div></div>
+        <div class="rc-card rc-wide"><h4>Kanal seçenekleri ve ters çevirme</h4><div id="rc-opts"></div></div>
+      </div>
+    </section>
+    <section id="plan-bottom" class="plan-bottom">
+      <div class="plan-grip" id="plan-grip" title="Sürükleyerek tablo yüksekliğini ayarla"></div>
+      <div class="wp-table-wrap"><table class="wp-table">
+        <thead id="wp-head"></thead>
+        <tbody id="wp-body"></tbody></table></div>
+    </section>
+  </main>
+  <div id="dropdown" class="dropdown hidden"></div>
+  <dialog id="settings" class="settings">
+    <div class="dlg-body">
+      <h3>Ayarlar</h3>
+      <div class="set-tabs"><button data-tab="data">Uçuş Verisi</button><button data-tab="plan">Uçuş Planı</button><button data-tab="units">Birimler</button></div>
+      <div id="set-body"></div>
+      <div class="dlg-actions" id="set-actions"></div>
+    </div>
+  </dialog>
+  <div id="link-banner" class="link-banner" hidden></div>
+  <div id="toast" class="toast hidden"></div>
+
+  <!-- Panel içerikleri: widgets.js bunları pencerelere taşır -->
+  <div id="panel-src" hidden>
+    <div data-panel="map" data-title="Harita" class="p-map"><div id="map"></div><div class="map-overlay" id="map-overlay"></div><div class="ctx hidden" id="ctx"></div></div>
+
+    <div data-panel="hud" data-title="HUD" class="p-hud"><canvas id="hud"></canvas></div>
+
+    <div data-panel="camera" data-title="Kamera" class="p-camera">
+      <div class="cam-bar">
+        <select id="cam-src">
+          <option value="device">Kamera / yakalama kartı</option>
+          <option value="mjpeg">MJPEG / görüntü URL</option>
+          <option value="video">Video URL (mp4, HLS, WebRTC ağ geçidi)</option>
+        </select>
+        <select id="cam-device"></select>
+        <input id="cam-url" placeholder="http://192.168.144.25:8080/stream.mjpg" spellcheck="false">
+        <button id="cam-start">Başlat</button>
+        <button id="cam-stop" class="ghost">Durdur</button>
+      </div>
+      <div class="cam-view">
+        <video id="cam-video" autoplay muted playsinline></video>
+        <img id="cam-img" alt="">
+        <div class="cam-empty" id="cam-empty">Görüntü yok — kaynak seçip Başlat'a basın.<br>
+          <small>RTSP/UDP H.264 akışları tarayıcıda doğrudan açılmaz; MediaMTX/go2rtc ile WebRTC/HLS'e çevirip "Video URL" ile açın.</small></div>
+      </div>
+    </div>
+
+    <div data-panel="quick" data-title="Hızlı göstergeler" class="p-quick"><div class="quick" id="quick"></div>
+      <div class="help">Bir kutuya çift tıklayıp gösterilen değeri değiştirin.</div></div>
+
+    <div data-panel="actions" data-title="Eylemler" class="p-actions">
+      <div class="act-row"><select id="mode-select"></select><button id="btn-mode">Mod ayarla</button></div>
+      <div class="act-grid">
+        <button data-mode="LOITER">Loiter</button><button data-mode="ALT_HOLD">Alt Hold</button><button data-mode="POSHOLD">PosHold</button>
+        <button data-mode="GUIDED">Guided</button><button data-mode="AUTO">Auto</button><button data-mode="BRAKE">Brake</button>
+        <button data-mode="RTL" class="warn">RTL</button><button data-mode="LAND" class="warn">Land</button><button data-mode="SMART_RTL" class="warn">Smart RTL</button>
+      </div>
+      <div class="act-row">
+        <button id="btn-arm" class="primary">ARM</button>
+        <button id="btn-estop" title="Zorlamalı disarm: motorlar havada da durur">ACİL DURDUR</button>
+        <label class="inline">Kalkış <input id="to-alt" data-u="alt" type="number" value="10" min="1"> <span data-ul="alt">m</span></label>
+        <button id="btn-takeoff">Kalk</button>
+      </div>
+      <div class="act-row">
+        <button id="btn-mission-start">Görevi başlat</button>
+        <button id="btn-mission-restart" class="ghost">Görevi baştan al</button>
+      </div>
+      <div class="act-row">
+        <label class="inline">WP <select id="act-wp"></select></label><button id="btn-set-wp">Bu WP'ye git</button>
+      </div>
+      <div class="act-row">
+        <label class="inline">İrtifa <input id="chg-alt" data-u="alt" type="number" value="20" min="1"> <span data-ul="alt">m</span></label><button id="btn-chg-alt">Değiştir</button>
+        <label class="inline">Hız <input id="chg-spd" data-u="speed" type="number" value="5" min="0.5" step="0.5"> <span data-ul="speed">m/s</span></label><button id="btn-chg-spd">Ayarla</button>
+      </div>
+      <div class="act-row">
+        <button id="btn-home-here" class="ghost">Evi şu anki konum yap</button>
+        <button id="btn-clear-trail" class="ghost">Uçuş izini temizle</button>
+        <button id="btn-reboot" class="ghost danger">Otopilotu yeniden başlat</button>
+      </div>
+      <div class="help">Haritada sağ tık: "Buraya uç", "irtifa seçerek uç", "Evi buraya ayarla", "ROI", "Mesafe ölç".</div>
+    </div>
+
+    <div data-panel="msgs" data-title="Mesajlar" class="p-msgs"><div id="msgs" class="msgs"></div></div>
+
+    <div data-panel="status" data-title="Durum (tüm değerler)" class="p-status">
+      <input id="status-q" placeholder="Ara (ör. VIBRATION, roll)…" spellcheck="false">
+      <div class="status-grid" id="status-grid"></div>
+    </div>
+
+    <div data-panel="graph" data-title="Canlı grafik" class="p-graph">
+      <div class="act-row"><input id="graph-add" list="graph-fields" placeholder="Alan ekle (ör. ATTITUDE.roll)" spellcheck="false">
+        <button id="graph-add-btn">Ekle</button><button id="graph-pause" class="ghost">Duraklat</button></div>
+      <datalist id="graph-fields"></datalist>
+      <div class="graph-legend" id="graph-legend"></div>
+      <canvas id="graph"></canvas>
+    </div>
+
+    <div data-panel="servo" data-title="Servo / Röle" class="p-servo">
+      <div class="servo-table" id="servo-table"></div>
+      <div class="act-row"><label class="inline">Röle <input id="relay-n" type="number" value="0" min="0" max="15"></label>
+        <button data-relay="1">Aç</button><button data-relay="0" class="ghost">Kapa</button></div>
+    </div>
+
+    <div data-panel="gimbal" data-title="Gimbal / Kamera kontrol" class="p-gimbal">
+      <div class="act-row"><label class="inline">Pitch <input id="gim-pitch" type="range" min="-90" max="30" value="0"><span id="gim-pitch-v">0°</span></label></div>
+      <div class="act-row"><label class="inline">Yaw <input id="gim-yaw" type="range" min="-180" max="180" value="0"><span id="gim-yaw-v">0°</span></label></div>
+      <div class="act-row"><button id="gim-send">Gönder</button><button id="gim-center" class="ghost">Ortala</button><button id="gim-down" class="ghost">Aşağı bak</button></div>
+      <div class="act-row"><button id="cam-shot">Fotoğraf çek</button><button id="cam-rec">Kayıt başlat</button><button id="cam-rec-stop" class="ghost">Kayıt durdur</button></div>
+    </div>
+
+    <div data-panel="checklist" data-title="Ön uçuş kontrol listesi" class="p-check"><div id="checklist"></div></div>
+
+    <div data-panel="params" data-title="Parametreler" class="p-params">
+      <div class="act-row"><input id="param-q" placeholder="Ara (ad veya açıklama)…" spellcheck="false"><button id="param-reload" class="ghost">Yenile</button></div>
+      <div class="param-list" id="param-list"></div>
+    </div>
+
+    <div data-panel="calib" data-title="Kalibrasyon" class="p-calib">
+      <div class="act-grid two">
+        <button data-cal="gyro">Gyro</button><button data-cal="baro">Barometre</button>
+        <button data-cal="level">Seviye (accel trim)</button><button data-cal="accel">İvmeölçer (6 yön)</button>
+        <button data-cal="compass">Pusula başlat</button><button data-cal="compass-cancel" class="ghost">Pusula iptal</button>
+        <button data-cal="compass-accept" class="ghost">Pusula kabul</button><button data-cal="esc" class="ghost">RC/ESC (bilgi)</button>
+      </div>
+      <div class="accel-pos hidden" id="accel-pos">
+        <div class="help">Aracı istenen konuma getirip ilgili düğmeye basın:</div>
+        <div class="act-grid">
+          <button data-apos="1">Düz</button><button data-apos="2">Sol yan</button><button data-apos="3">Sağ yan</button>
+          <button data-apos="4">Burun aşağı</button><button data-apos="5">Burun yukarı</button><button data-apos="6">Ters</button>
+        </div>
+      </div>
+      <div id="calib-status" class="calib-status"></div>
+      <div class="help">Kalibrasyonlar araç DISARM iken yapılır. Mesajlar panelinden ilerlemeyi takip edin.</div>
+    </div>
+
+  </div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha384-cxOPjt7s7Iz04uaHJceBmS+qpjv2JkIHNVcuOrM+YHwZOmJGBXI00mdUXEq65HTH" crossorigin="anonymous"></script>
+  <script src="fly.js" type="module"></script>
+</body>
+</html>

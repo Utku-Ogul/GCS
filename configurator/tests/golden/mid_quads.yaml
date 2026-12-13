@@ -1,0 +1,1347 @@
+# Mid-size (8-13in) ArduCopter golden cases. Researched independently from ArduPilot wiki/param reference/hwdef and manufacturer docs.
+cases:
+- id: holybro_x500v2_pixhawk6c_elrs_46
+  title: Holybro X500 V2 + Pixhawk 6C, PM02 V3, M10 GPS, SiK TELEM1, ELRS on TELEM2, 4S 5000
+  firmware: '4.6'
+  vehicle_class: 10in_quad
+  sources:
+  - https://docs.holybro.com/drone-development-kit/px4-development-kit-x500v2.md
+  - https://github.com/ArduPilot/ardupilot/blob/master/libraries/AP_HAL_ChibiOS/hwdef/Pixhawk6C/hwdef.dat
+  - https://docs.holybro.com/power-module-and-pdb/power-module/analog-power-module-setup.md
+  parts:
+    frame:
+      layout: quad_x
+      motor_order: ardupilot
+      wheelbase_mm: 500
+      auw_g: 1650
+    esc:
+      model: Holybro BLHeli S 20A (X500 V2 kit)
+      protocol: pwm
+      firmware: blheli_s
+      bidirectional_dshot: false
+      serial_telemetry: false
+      telemetry_port: null
+      current_a: 20
+      max_cells: 4
+    motor:
+      model: Holybro 2216 KV920
+      kv: 920
+      poles: 14
+      stator: '2216'
+      max_current_a: 21
+    propeller:
+      model: Holybro 1045
+      diameter_in: 10
+      pitch_in: 4.5
+      blades: 2
+    battery:
+    - chemistry: lipo
+      cells: 4
+      capacity_mah: 5000
+      c_rating: 25
+    power_module:
+    - type: analog
+      model: Holybro PM02 V3 (12S)
+      voltage_pin: 8
+      current_pin: 4
+      volt_mult: 18.18
+      amp_per_volt: 36.36
+      amp_offset: 0
+      max_cells: 12
+    flight_controller:
+      model: Holybro Pixhawk 6C
+      ports:
+        TELEM1: 1
+        TELEM2: 2
+        GPS1: 3
+        GPS2: 4
+        TELEM3: 5
+        DEBUG: 6
+      can_ports: 2
+      has_iomcu: true
+    gps:
+    - model: Holybro M10 GPS
+      interface: uart
+      port: GPS1
+      protocol: ublox
+      role: single
+      has_compass: true
+    rc_receiver:
+      model: RadioMaster RP2 ExpressLRS 2.4 GHz
+      protocol: elrs
+      port: TELEM2
+    telemetry:
+    - model: Holybro SiK Telemetry Radio V3 915 MHz
+      type: sik
+      port: TELEM1
+      baud: 57600
+  expected_params:
+    FRAME_CLASS:
+      value: 1
+      why: Quad
+      source: https://ardupilot.org/copter/docs/frame-type-configuration.html
+    FRAME_TYPE:
+      value: 1
+      why: X layout
+      source: https://ardupilot.org/copter/docs/frame-type-configuration.html
+    MOT_PWM_TYPE:
+      value: 0
+      why: 'Normal PWM: kit BLHeli_S ESCs on IOMCU MAIN outputs driven by standard PWM'
+      source: https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html
+    SERIAL1_PROTOCOL:
+      value: 2
+      why: SiK on TELEM1 (SERIAL1=UART7) MAVLink2
+      source: https://ardupilot.org/copter/docs/common-serial-options.html
+    SERIAL1_BAUD:
+      value: 57
+      why: SiK default air rate 57600
+      source: https://ardupilot.org/copter/docs/common-serial-options.html
+    SERIAL2_PROTOCOL:
+      value: 23
+      why: ELRS (CRSF) receiver on TELEM2 (SERIAL2=UART5) -> RCIN
+      source: https://ardupilot.org/copter/docs/common-tbs-rc.html
+    RSSI_TYPE:
+      value: 3
+      why: RSSI from CRSF/ELRS receiver
+      source: https://ardupilot.org/copter/docs/common-tbs-rc.html
+    RC_OPTIONS:
+      bits_set:
+      - 13
+      why: bit 13 = use 420 kbaud for ELRS
+      source: https://ardupilot.org/copter/docs/common-rc-options.html
+    SERIAL3_PROTOCOL:
+      value: 5
+      why: M10 GPS on GPS1 port (SERIAL3=USART1)
+      source: https://github.com/ArduPilot/ardupilot/blob/master/libraries/AP_HAL_ChibiOS/hwdef/Pixhawk6C/hwdef.dat
+    GPS1_TYPE:
+      min: 1
+      max: 2
+      why: Auto or u-blox; 4.6 renamed GPS_TYPE -> GPS1_TYPE
+      source: https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html
+    BATT_MONITOR:
+      value: 4
+      why: Analog voltage and current (3 = voltage only)
+      source: https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html
+    BATT_VOLT_PIN:
+      value: 8
+      why: Pixhawk 6C hwdef HAL_BATT_VOLT_PIN 8
+      source: https://github.com/ArduPilot/ardupilot/blob/master/libraries/AP_HAL_ChibiOS/hwdef/Pixhawk6C/hwdef.dat
+    BATT_CURR_PIN:
+      value: 4
+      why: Pixhawk 6C hwdef HAL_BATT_CURR_PIN 4
+      source: https://github.com/ArduPilot/ardupilot/blob/master/libraries/AP_HAL_ChibiOS/hwdef/Pixhawk6C/hwdef.dat
+    BATT_VOLT_MULT:
+      min: 18.0
+      max: 18.2
+      why: hwdef 18.18; Holybro analog PM setup page 18.182 for all Holybro analog PMs except PM08
+      source: https://docs.holybro.com/power-module-and-pdb/power-module/analog-power-module-setup.md
+    BATT_AMP_PERVLT:
+      min: 36.3
+      max: 36.4
+      why: hwdef 36.36; Holybro page 36.364
+      source: https://docs.holybro.com/power-module-and-pdb/power-module/analog-power-module-setup.md
+    BATT_CAPACITY:
+      value: 5000
+      why: battery capacity mAh
+      source: https://ardupilot.org/copter/docs/parameters.html
+    MOT_BAT_VOLT_MAX:
+      min: 16.7
+      max: 16.8
+      why: 4.2 V x 4 cells LiPo
+      source: https://ardupilot.org/copter/docs/setting-up-for-tuning.html
+    MOT_BAT_VOLT_MIN:
+      min: 13.2
+      max: 13.3
+      why: 3.3 V x 4 cells LiPo
+      source: https://ardupilot.org/copter/docs/setting-up-for-tuning.html
+    INS_GYRO_FILTER:
+      min: 35
+      max: 50
+      why: 'Wiki: 40 Hz for 10in props (80 @5in, 20 @20in); initial-params calculator gives ~42 Hz'
+      source: https://ardupilot.org/copter/docs/setting-up-for-tuning.html
+    INS_ACCEL_FILTER:
+      value: 10
+      why: Wiki initial value 10 Hz
+      source: https://ardupilot.org/copter/docs/setting-up-for-tuning.html
+    ATC_RAT_RLL_FLTD:
+      min: 17
+      max: 25
+      why: INS_GYRO_FILTER/2
+      source: https://ardupilot.org/copter/docs/setting-up-for-tuning.html
+    ATC_RAT_RLL_FLTT:
+      min: 17
+      max: 25
+      why: INS_GYRO_FILTER/2
+      source: https://ardupilot.org/copter/docs/setting-up-for-tuning.html
+    ATC_RAT_PIT_FLTD:
+      min: 17
+      max: 25
+      why: INS_GYRO_FILTER/2
+      source: https://ardupilot.org/copter/docs/setting-up-for-tuning.html
+    ATC_RAT_PIT_FLTT:
+      min: 17
+      max: 25
+      why: INS_GYRO_FILTER/2
+      source: https://ardupilot.org/copter/docs/setting-up-for-tuning.html
+    ATC_RAT_YAW_FLTT:
+      min: 17
+      max: 25
+      why: INS_GYRO_FILTER/2
+      source: https://ardupilot.org/copter/docs/setting-up-for-tuning.html
+    ATC_RAT_YAW_FLTE:
+      value: 2
+      why: Wiki initial value 2 Hz
+      source: https://ardupilot.org/copter/docs/setting-up-for-tuning.html
+    MOT_THST_EXPO:
+      min: 0.6
+      max: 0.7
+      why: 'Wiki: 0.65 for 10in props'
+      source: https://ardupilot.org/copter/docs/setting-up-for-tuning.html
+    ATC_ACCEL_P_MAX:
+      min: 90000
+      max: 115000
+      why: '10in props: wiki 1100 deg/s/s = 110000 cdeg/s/s (pre-4.7 name/unit centidegrees per square second)'
+      source: 'https://ardupilot.org/copter/docs/setting-up-for-tuning.html ; units: https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html'
+    ATC_ACCEL_R_MAX:
+      min: 90000
+      max: 115000
+      why: same as pitch for 10in props
+      source: 'https://ardupilot.org/copter/docs/setting-up-for-tuning.html ; units: https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html'
+  must_not_be:
+    SERIAL2_PROTOCOL:
+      value: 2
+      why: TELEM2 carries the ELRS receiver, not MAVLink
+    SERIAL3_PROTOCOL:
+      value: 23
+      why: SERIAL3 is the GPS1 port
+    MOT_PWM_TYPE:
+      value: 6
+      why: DShot not available on Pixhawk 6C IOMCU MAIN outputs; kit ESCs wired as PWM
+  notes: Kit ships with M8N per Holybro page; M10 is the current Holybro replacement, both u-blox UART. AUW estimated (610 g frame + electronics + ~550 g 4S 5000). GPS1_TYPE default 1 (AUTO) is acceptable;
+    2 (uBlox) also OK. Only RC_OPTIONS bit 13 mandated; bit 9 (suppress CRSF message) optional.
+- id: holybro_s500v2_pixhawk248_ppm_45
+  title: Holybro S500 V2 + Pixhawk 2.4.8 (FMUv3), analog PM, M8N, PPM receiver, 4S 5000
+  firmware: '4.5'
+  vehicle_class: 10in_quad
+  sources:
+  - https://docs.px4.io/v1.14/en/frames_multicopter/holybro_s500_v2_pixhawk4.html
+  - https://holybro.com/products/s500-v2-kit
+  - https://github.com/ArduPilot/ardupilot/blob/master/libraries/AP_HAL_ChibiOS/hwdef/fmuv3/fmuv3.inc
+  - https://ardupilot.org/copter/docs/common-3dr-power-module.html
+  parts:
+    frame:
+      layout: quad_x
+      motor_order: ardupilot
+      wheelbase_mm: 480
+      auw_g: 1500
+    flight_controller:
+      model: Pixhawk 2.4.8 (FMUv3 / Pixhawk1 clone)
+      ports:
+        TELEM1: 1
+        TELEM2: 2
+        GPS1: 3
+        SERIAL4_GPS2: 4
+        SERIAL5: 5
+      can_ports: 1
+      has_iomcu: true
+    esc:
+      model: Holybro BLHeli S 20A
+      protocol: pwm
+      firmware: blheli_s
+      bidirectional_dshot: false
+      serial_telemetry: false
+      telemetry_port: null
+      current_a: 20
+      max_cells: 4
+    motor:
+      model: Holybro 2216 KV880
+      kv: 880
+      poles: 14
+      stator: '2216'
+      max_current_a: 20
+    propeller:
+      model: 1045 plastic
+      diameter_in: 10
+      pitch_in: 4.5
+      blades: 2
+    battery:
+    - chemistry: lipo
+      cells: 4
+      capacity_mah: 5000
+      c_rating: 25
+    power_module:
+    - type: analog
+      model: 3DR-style 6-pin analog power module (clone)
+      voltage_pin: 2
+      current_pin: 3
+      volt_mult: 10.1
+      amp_per_volt: 17.0
+      amp_offset: 0
+      max_cells: 6
+    gps:
+    - model: u-blox NEO-M8N GPS+compass
+      interface: uart
+      port: GPS1
+      protocol: ublox
+      role: single
+      has_compass: true
+    rc_receiver:
+      model: FrSky X8R (CPPM) / FlySky FS-iA6B PPM
+      protocol: ppm
+      port: RCIN
+    telemetry:
+    - model: SiK 433/915 MHz radio
+      type: sik
+      port: TELEM1
+      baud: 57600
+  expected_params:
+    FRAME_CLASS:
+      value: 1
+      why: Quad
+      source: https://ardupilot.org/copter/docs/frame-type-configuration.html
+    FRAME_TYPE:
+      value: 1
+      why: X layout
+      source: https://ardupilot.org/copter/docs/frame-type-configuration.html
+    MOT_PWM_TYPE:
+      value: 0
+      why: Normal PWM ESCs on IOMCU MAIN outputs
+      source: https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.5.7.html
+    SERIAL1_PROTOCOL:
+      value: 2
+      why: SiK on TELEM1 (SERIAL1=USART2)
+      source: https://github.com/ArduPilot/ardupilot/blob/master/libraries/AP_HAL_ChibiOS/hwdef/fmuv3/fmuv3.inc
+    SERIAL1_BAUD:
+      value: 57
+      why: 57600 baud SiK
+      source: https://ardupilot.org/copter/docs/common-serial-options.html
+    SERIAL3_PROTOCOL:
+      value: 5
+      why: GPS on GPS port (SERIAL3=UART4)
+      source: https://github.com/ArduPilot/ardupilot/blob/master/libraries/AP_HAL_ChibiOS/hwdef/fmuv3/fmuv3.inc
+    GPS_TYPE:
+      min: 1
+      max: 2
+      why: Auto or u-blox; pre-4.6 name GPS_TYPE
+      source: https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.5.7.html
+    BATT_MONITOR:
+      value: 4
+      why: Analog voltage and current
+      source: https://ardupilot.org/copter/docs/common-3dr-power-module.html
+    BATT_VOLT_PIN:
+      value: 2
+      why: FMUv3 power port voltage pin
+      source: https://ardupilot.org/copter/docs/common-3dr-power-module.html ; https://github.com/ArduPilot/ardupilot/blob/master/libraries/AP_HAL_ChibiOS/hwdef/fmuv3/fmuv3.inc
+    BATT_CURR_PIN:
+      value: 3
+      why: FMUv3 power port current pin
+      source: https://ardupilot.org/copter/docs/common-3dr-power-module.html ; https://github.com/ArduPilot/ardupilot/blob/master/libraries/AP_HAL_ChibiOS/hwdef/fmuv3/fmuv3.inc
+    BATT_CAPACITY:
+      value: 5000
+      why: battery capacity mAh
+      source: https://ardupilot.org/copter/docs/parameters.html
+    MOT_BAT_VOLT_MAX:
+      min: 16.7
+      max: 16.8
+      why: 4.2 V x 4 cells LiPo
+      source: https://ardupilot.org/copter/docs/setting-up-for-tuning.html
+    MOT_BAT_VOLT_MIN:
+      min: 13.2
+      max: 13.3
+      why: 3.3 V x 4 cells LiPo
+      source: https://ardupilot.org/copter/docs/setting-up-for-tuning.html
+    INS_GYRO_FILTER:
+      min: 35
+      max: 50
+      why: 'Wiki: 40 Hz for 10in props (80 @5in, 20 @20in); initial-params calculator gives ~42 Hz'
+      source: https://ardupilot.org/copter/docs/setting-up-for-tuning.html
+    INS_ACCEL_FILTER:
+      value: 10
+      why: Wiki initial value 10 Hz
+      source: https://ardupilot.org/copter/docs/setting-up-for-tuning.html
+    ATC_RAT_RLL_FLTD:
+      min: 17
+      max: 25
+      why: INS_GYRO_FILTER/2
+      source: https://ardupilot.org/copter/docs/setting-up-for-tuning.html
+    ATC_RAT_RLL_FLTT:
+      min: 17
+      max: 25
+      why: INS_GYRO_FILTER/2
+      source: https://ardupilot.org/copter/docs/setting-up-for-tuning.html
+    ATC_RAT_PIT_FLTD:
+      min: 17
+      max: 25
+      why: INS_GYRO_FILTER/2
+      source: https://ardupilot.org/copter/docs/setting-up-for-tuning.html
+    ATC_RAT_PIT_FLTT:
+      min: 17
+      max: 25
+      why: INS_GYRO_FILTER/2
+      source: https://ardupilot.org/copter/docs/setting-up-for-tuning.html
+    ATC_RAT_YAW_FLTT:
+      min: 17
+      max: 25
+      why: INS_GYRO_FILTER/2
+      source: https://ardupilot.org/copter/docs/setting-up-for-tuning.html
+    ATC_RAT_YAW_FLTE:
+      value: 2
+      why: Wiki initial value 2 Hz
+      source: https://ardupilot.org/copter/docs/setting-up-for-tuning.html
+    MOT_THST_EXPO:
+      min: 0.6
+      max: 0.7
+      why: 'Wiki: 0.65 for 10in props'
+      source: https://ardupilot.org/copter/docs/setting-up-for-tuning.html
+    ATC_ACCEL_P_MAX:
+      min: 90000
+      max: 115000
+      why: '10in props: wiki 1100 deg/s/s = 110000 cdeg/s/s (pre-4.7 name/unit centidegrees per square second)'
+      source: 'https://ardupilot.org/copter/docs/setting-up-for-tuning.html ; units: https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.5.7.html'
+    ATC_ACCEL_R_MAX:
+      min: 90000
+      max: 115000
+      why: same as pitch for 10in props
+      source: 'https://ardupilot.org/copter/docs/setting-up-for-tuning.html ; units: https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.5.7.html'
+  must_not_be:
+    GPS1_TYPE:
+      value: 1
+      why: GPS1_TYPE does not exist in 4.5; must use GPS_TYPE
+    ATC_ACC_P_MAX:
+      value: 1100
+      why: 4.7-only name; 4.5 uses ATC_ACCEL_P_MAX in cdeg/s/s
+  notes: 'PPM on RCIN needs no protocol param (RC_PROTOCOLS default = all). BATT_VOLT_MULT/BATT_AMP_PERVLT intentionally omitted: FMUv3 hwdef defaults 10.1/17.0 but clone PMs vary and must be calibrated.
+    Holybro store lists KV920 for newer S500 V2 kits, PX4 docs list KV880 (no param impact). must_not_be entries are name-validity traps (any value).'
+- id: x650class_13in_pixhawk6x_dronecan_tfmini_47
+  title: 650 mm 13in mapping quad, Pixhawk 6X, PM02D, DroneCAN M9N, TFmini Plus on TELEM3, 6S Li-ion
+  firmware: '4.7'
+  vehicle_class: 13in_mapping_quad
+  sources:
+  - https://ardupilot.org/copter/docs/common-holybro-pixhawk6X.html
+  - https://docs.holybro.com/drone-development-kit/x650-development-kit/overview.md
+  - https://ardupilot.org/copter/docs/common-benewake-tfmini-lidar.html
+  - https://ardupilot.org/copter/docs/common-canbus-setup-advanced.html
+  parts:
+    frame:
+      layout: quad_x
+      motor_order: ardupilot
+      wheelbase_mm: 650
+      auw_g: 4200
+    flight_controller:
+      model: Holybro Pixhawk 6X
+      ports:
+        TELEM1: 1
+        TELEM2: 2
+        GPS1: 3
+        GPS2: 4
+        TELEM3: 5
+        UART4: 6
+        DEBUG: 7
+      can_ports: 2
+      has_iomcu: true
+    esc:
+      model: Holybro Tekko32 F4 45A (BLHeli_32)
+      protocol: pwm
+      firmware: blheli32
+      bidirectional_dshot: false
+      serial_telemetry: false
+      telemetry_port: null
+      current_a: 45
+      max_cells: 6
+    motor:
+      model: T-Motor MN3510 KV360
+      kv: 360
+      poles: 14
+      stator: '3510'
+      max_current_a: 24
+    propeller:
+      model: 13x4.4 carbon
+      diameter_in: 13
+      pitch_in: 4.4
+      blades: 2
+    battery:
+    - chemistry: liion
+      cells: 6
+      capacity_mah: 10000
+      c_rating: 5
+    power_module:
+    - type: i2c_ina
+      model: Holybro PM02D (INA226/INA228 digital)
+      max_cells: 6
+    gps:
+    - model: Holybro DroneCAN M9N
+      interface: dronecan
+      port: CAN1
+      protocol: dronecan
+      role: single
+      has_compass: true
+    rc_receiver:
+      model: FrSky SBUS receiver
+      protocol: sbus
+      port: RCIN
+    telemetry:
+    - model: Holybro SiK V3
+      type: sik
+      port: TELEM1
+      baud: 57600
+    rangefinder:
+    - model: Benewake TFmini Plus (UART)
+      interface: uart
+      port: TELEM3
+      min_m: 0.1
+      max_m: 12
+      orientation: down
+  expected_params:
+    FRAME_CLASS:
+      value: 1
+      why: Quad
+      source: https://ardupilot.org/copter/docs/frame-type-configuration.html
+    FRAME_TYPE:
+      value: 1
+      why: X layout
+      source: https://ardupilot.org/copter/docs/frame-type-configuration.html
+    MOT_PWM_TYPE:
+      value: 0
+      why: Motors on IOMCU MAIN 1-4 as normal PWM
+      source: https://ardupilot.org/copter/docs/parameters.html
+    SERIAL1_PROTOCOL:
+      value: 2
+      why: SiK on TELEM1 (SERIAL1=UART7)
+      source: https://ardupilot.org/copter/docs/common-holybro-pixhawk6X.html
+    SERIAL1_BAUD:
+      value: 57
+      why: '57600'
+      source: https://ardupilot.org/copter/docs/common-serial-options.html
+    CAN_P1_DRIVER:
+      value: 1
+      why: Enable CAN1 with first driver
+      source: https://ardupilot.org/copter/docs/common-canbus-setup-advanced.html
+    CAN_D1_PROTOCOL:
+      value: 1
+      why: DroneCAN
+      source: https://ardupilot.org/copter/docs/common-canbus-setup-advanced.html
+    GPS1_TYPE:
+      value: 9
+      why: DroneCAN GPS
+      source: https://ardupilot.org/copter/docs/common-uavcan-setup-advanced.html
+    BATT_MONITOR:
+      value: 21
+      why: INA2XX I2C digital PM (PM02D) - Pixhawk 6X default
+      source: https://ardupilot.org/copter/docs/common-holybro-pixhawk6X.html
+    BATT_I2C_BUS:
+      value: 1
+      why: Pixhawk 6X power port I2C bus
+      source: https://ardupilot.org/copter/docs/common-holybro-pixhawk6X.html
+    BATT_CAPACITY:
+      value: 10000
+      why: battery capacity mAh
+      source: https://ardupilot.org/copter/docs/parameters.html
+    MOT_BAT_VOLT_MAX:
+      min: 24.6
+      max: 25.2
+      why: Li-ion full 4.1-4.2 V/cell x 6
+      source: https://ardupilot.org/copter/docs/setting-up-for-tuning.html
+    MOT_BAT_VOLT_MIN:
+      min: 15.0
+      max: 18.6
+      why: Li-ion min ~2.5-3.1 V/cell x 6 ('as appropriate for battery type')
+      source: https://ardupilot.org/copter/docs/setting-up-for-tuning.html
+    SERIAL5_PROTOCOL:
+      value: 9
+      why: Rangefinder on TELEM3 (SERIAL5=USART2)
+      source: https://ardupilot.org/copter/docs/common-benewake-tfmini-lidar.html ; https://ardupilot.org/copter/docs/common-holybro-pixhawk6X.html
+    SERIAL5_BAUD:
+      value: 115
+      why: 115200 TFmini
+      source: https://ardupilot.org/copter/docs/common-benewake-tfmini-lidar.html
+    RNGFND1_TYPE:
+      value: 20
+      why: Benewake TFmini serial
+      source: https://ardupilot.org/copter/docs/common-benewake-tfmini-lidar.html
+    RNGFND1_MIN:
+      min: 0.1
+      max: 0.3
+      why: TFmini Plus 0.1 m (4.7 metres)
+      source: https://ardupilot.org/copter/docs/common-benewake-tfmini-lidar.html
+    RNGFND1_MAX:
+      min: 6
+      max: 12
+      why: 6 outdoor / 10 indoor per wiki, sensor spec 12 m (4.7 metres)
+      source: 'https://ardupilot.org/copter/docs/common-benewake-tfmini-lidar.html ; rename: https://ardupilot.org/copter/docs/common-param-name-changes.html'
+    RNGFND1_ORIENT:
+      value: 25
+      why: Down-facing
+      source: https://ardupilot.org/copter/docs/parameters.html
+    INS_GYRO_FILTER:
+      min: 25
+      max: 40
+      why: 'Wiki: 40 Hz @10in, 20 Hz @20in -> ~30-35 Hz for 13in props'
+      source: https://ardupilot.org/copter/docs/setting-up-for-tuning.html
+    INS_ACCEL_FILTER:
+      value: 10
+      why: Wiki initial value 10 Hz
+      source: https://ardupilot.org/copter/docs/setting-up-for-tuning.html
+    ATC_RAT_RLL_FLTD:
+      min: 12
+      max: 20
+      why: INS_GYRO_FILTER/2
+      source: https://ardupilot.org/copter/docs/setting-up-for-tuning.html
+    ATC_RAT_RLL_FLTT:
+      min: 12
+      max: 20
+      why: INS_GYRO_FILTER/2
+      source: https://ardupilot.org/copter/docs/setting-up-for-tuning.html
+    ATC_RAT_PIT_FLTD:
+      min: 12
+      max: 20
+      why: INS_GYRO_FILTER/2
+      source: https://ardupilot.org/copter/docs/setting-up-for-tuning.html
+    ATC_RAT_PIT_FLTT:
+      min: 12
+      max: 20
+      why: INS_GYRO_FILTER/2
+      source: https://ardupilot.org/copter/docs/setting-up-for-tuning.html
+    ATC_RAT_YAW_FLTT:
+      min: 12
+      max: 20
+      why: INS_GYRO_FILTER/2
+      source: https://ardupilot.org/copter/docs/setting-up-for-tuning.html
+    ATC_RAT_YAW_FLTE:
+      value: 2
+      why: Wiki initial value 2 Hz
+      source: https://ardupilot.org/copter/docs/setting-up-for-tuning.html
+    MOT_THST_EXPO:
+      min: 0.65
+      max: 0.72
+      why: 'Wiki: 0.65 @10in, 0.75 @20in -> ~0.68 for 13in'
+      source: https://ardupilot.org/copter/docs/setting-up-for-tuning.html
+    ATC_ACC_P_MAX:
+      min: 750
+      max: 1100
+      why: 4.7 deg/s/s; wiki 1100 @10in, 500 @20in -> ~920 for 13in
+      source: 'https://ardupilot.org/copter/docs/setting-up-for-tuning.html ; rename: https://ardupilot.org/copter/docs/common-param-name-changes.html'
+    ATC_ACC_R_MAX:
+      min: 750
+      max: 1100
+      why: 4.7 deg/s/s; wiki 1100 @10in, 500 @20in -> ~920 for 13in
+      source: 'https://ardupilot.org/copter/docs/setting-up-for-tuning.html ; rename: https://ardupilot.org/copter/docs/common-param-name-changes.html'
+  must_not_be:
+    RNGFND1_MAX:
+      value: 1200
+      why: 4.7 RNGFND1_MAX is metres; cm value is a unit bug
+    ATC_ACC_P_MAX:
+      value: 110000
+      why: 4.7 ATC_ACC_P_MAX is deg/s/s (range 0-1800); cdeg value is a unit bug
+    SERIAL5_PROTOCOL:
+      value: 2
+      why: TELEM3 carries the rangefinder
+  notes: 'Based on Holybro X650 airframe/electronics (Pixhawk 6X + PM02D) but with 13in props instead of the kit''s 15in Gemfan 1555 to stay in the 8-13in class; motors chosen accordingly. 4.7 must use
+    RNGFND1_MIN/MAX (m), not *_CM, and ATC_ACC_*_MAX (deg/s/s), not ATC_ACCEL_*. BATT_I2C_ADDR left default (0 = auto). Li-ion MOT_BAT_VOLT_MIN not specified by wiki - wide range. ATC_ACC_Y_MAX omitted:
+    wiki text (200 @10in) disagrees with its own graph.'
+- id: cubeorangeplus_10in_dual_here2_blend_45
+  title: 550 mm 10in quad, Cube Orange+, dual Here2 on GPS1/GPS2 with blending, RFD900x, SBUS, 4S
+  firmware: '4.5'
+  vehicle_class: 10in_quad
+  sources:
+  - https://github.com/ArduPilot/ardupilot/blob/master/libraries/AP_HAL_ChibiOS/hwdef/CubeOrange/hwdef.inc
+  - https://ardupilot.org/copter/docs/common-gps-blending.html
+  - https://docs.cubepilot.org/user-guides/here-2/here-2-manual
+  parts:
+    frame:
+      layout: quad_x
+      motor_order: ardupilot
+      wheelbase_mm: 550
+      auw_g: 2300
+    flight_controller:
+      model: CubePilot Cube Orange+ on standard carrier board
+      ports:
+        TELEM1: 1
+        TELEM2: 2
+        GPS1: 3
+        GPS2: 4
+        SERIAL5: 5
+      can_ports: 2
+      has_iomcu: true
+    esc:
+      model: T-Motor AIR 40A
+      protocol: pwm
+      firmware: other
+      bidirectional_dshot: false
+      serial_telemetry: false
+      telemetry_port: null
+      current_a: 40
+      max_cells: 6
+    motor:
+      model: T-Motor MN3110 KV470
+      kv: 470
+      poles: 14
+      stator: '3110'
+      max_current_a: 20
+    propeller:
+      model: T-Motor 1045 / 10x3.3 carbon
+      diameter_in: 10
+      pitch_in: 3.3
+      blades: 2
+    battery:
+    - chemistry: lipo
+      cells: 4
+      capacity_mah: 6000
+      c_rating: 25
+    power_module:
+    - type: analog
+      model: CubePilot Power Brick Mini
+      voltage_pin: 14
+      current_pin: 15
+      volt_mult: 10.1
+      amp_per_volt: 17.0
+      amp_offset: 0
+      max_cells: 8
+    gps:
+    - model: CubePilot Here2 (UART)
+      interface: uart
+      port: GPS1
+      protocol: ublox
+      role: single
+      has_compass: true
+      antenna_pos_m:
+      - 0.0
+      - 0.1
+      - -0.1
+    - model: CubePilot Here2 (UART)
+      interface: uart
+      port: GPS2
+      protocol: ublox
+      role: single
+      has_compass: true
+      antenna_pos_m:
+      - 0.0
+      - -0.1
+      - -0.1
+    rc_receiver:
+      model: FrSky X8R SBUS
+      protocol: sbus
+      port: RCIN
+    telemetry:
+    - model: RFD900x
+      type: sik
+      port: TELEM1
+      baud: 57600
+  expected_params:
+    FRAME_CLASS:
+      value: 1
+      why: Quad
+      source: https://ardupilot.org/copter/docs/frame-type-configuration.html
+    FRAME_TYPE:
+      value: 1
+      why: X layout
+      source: https://ardupilot.org/copter/docs/frame-type-configuration.html
+    MOT_PWM_TYPE:
+      value: 0
+      why: Normal PWM
+      source: https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.5.7.html
+    SERIAL1_PROTOCOL:
+      value: 2
+      why: Telemetry radio on TELEM1 (SERIAL1=USART2)
+      source: https://github.com/ArduPilot/ardupilot/blob/master/libraries/AP_HAL_ChibiOS/hwdef/CubeOrange/hwdef.inc
+    SERIAL1_BAUD:
+      value: 57
+      why: '57600'
+      source: https://ardupilot.org/copter/docs/common-serial-options.html
+    SERIAL3_PROTOCOL:
+      value: 5
+      why: GPS1 port (SERIAL3=UART4)
+      source: https://github.com/ArduPilot/ardupilot/blob/master/libraries/AP_HAL_ChibiOS/hwdef/CubeOrange/hwdef.inc
+    SERIAL4_PROTOCOL:
+      value: 5
+      why: GPS2 port (SERIAL4=UART8)
+      source: https://ardupilot.org/copter/docs/common-gps-blending.html ; https://github.com/ArduPilot/ardupilot/blob/master/libraries/AP_HAL_ChibiOS/hwdef/CubeOrange/hwdef.inc
+    GPS_TYPE:
+      min: 1
+      max: 2
+      why: Auto/u-blox; 4.5 name
+      source: https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.5.7.html
+    GPS_TYPE2:
+      min: 1
+      max: 2
+      why: Second GPS Auto/u-blox; 4.5 name (GPS2_TYPE from 4.6)
+      source: https://ardupilot.org/copter/docs/common-gps-blending.html ; https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.5.7.html
+    GPS_AUTO_SWITCH:
+      value: 2
+      why: Blend
+      source: https://ardupilot.org/copter/docs/common-gps-blending.html
+    BATT_MONITOR:
+      value: 4
+      why: Analog voltage and current
+      source: https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.5.7.html
+    BATT_VOLT_PIN:
+      value: 14
+      why: Cube Orange hwdef HAL_BATT_VOLT_PIN
+      source: https://github.com/ArduPilot/ardupilot/blob/master/libraries/AP_HAL_ChibiOS/hwdef/CubeOrange/hwdef.inc
+    BATT_CURR_PIN:
+      value: 15
+      why: Cube Orange hwdef HAL_BATT_CURR_PIN
+      source: https://github.com/ArduPilot/ardupilot/blob/master/libraries/AP_HAL_ChibiOS/hwdef/CubeOrange/hwdef.inc
+    BATT_VOLT_MULT:
+      min: 10.0
+      max: 10.2
+      why: hwdef HAL_BATT_VOLT_SCALE 10.1
+      source: https://github.com/ArduPilot/ardupilot/blob/master/libraries/AP_HAL_ChibiOS/hwdef/CubeOrange/hwdef.inc
+    BATT_AMP_PERVLT:
+      min: 16.9
+      max: 17.1
+      why: hwdef HAL_BATT_CURR_SCALE 17.0
+      source: https://github.com/ArduPilot/ardupilot/blob/master/libraries/AP_HAL_ChibiOS/hwdef/CubeOrange/hwdef.inc
+    BATT_CAPACITY:
+      value: 6000
+      why: battery capacity mAh
+      source: https://ardupilot.org/copter/docs/parameters.html
+    MOT_BAT_VOLT_MAX:
+      min: 16.7
+      max: 16.8
+      why: 4.2 V x 4 cells LiPo
+      source: https://ardupilot.org/copter/docs/setting-up-for-tuning.html
+    MOT_BAT_VOLT_MIN:
+      min: 13.2
+      max: 13.3
+      why: 3.3 V x 4 cells LiPo
+      source: https://ardupilot.org/copter/docs/setting-up-for-tuning.html
+    INS_GYRO_FILTER:
+      min: 35
+      max: 50
+      why: 'Wiki: 40 Hz for 10in props (80 @5in, 20 @20in); initial-params calculator gives ~42 Hz'
+      source: https://ardupilot.org/copter/docs/setting-up-for-tuning.html
+    INS_ACCEL_FILTER:
+      value: 10
+      why: Wiki initial value 10 Hz
+      source: https://ardupilot.org/copter/docs/setting-up-for-tuning.html
+    ATC_RAT_RLL_FLTD:
+      min: 17
+      max: 25
+      why: INS_GYRO_FILTER/2
+      source: https://ardupilot.org/copter/docs/setting-up-for-tuning.html
+    ATC_RAT_RLL_FLTT:
+      min: 17
+      max: 25
+      why: INS_GYRO_FILTER/2
+      source: https://ardupilot.org/copter/docs/setting-up-for-tuning.html
+    ATC_RAT_PIT_FLTD:
+      min: 17
+      max: 25
+      why: INS_GYRO_FILTER/2
+      source: https://ardupilot.org/copter/docs/setting-up-for-tuning.html
+    ATC_RAT_PIT_FLTT:
+      min: 17
+      max: 25
+      why: INS_GYRO_FILTER/2
+      source: https://ardupilot.org/copter/docs/setting-up-for-tuning.html
+    ATC_RAT_YAW_FLTT:
+      min: 17
+      max: 25
+      why: INS_GYRO_FILTER/2
+      source: https://ardupilot.org/copter/docs/setting-up-for-tuning.html
+    ATC_RAT_YAW_FLTE:
+      value: 2
+      why: Wiki initial value 2 Hz
+      source: https://ardupilot.org/copter/docs/setting-up-for-tuning.html
+    MOT_THST_EXPO:
+      min: 0.6
+      max: 0.7
+      why: 'Wiki: 0.65 for 10in props'
+      source: https://ardupilot.org/copter/docs/setting-up-for-tuning.html
+    ATC_ACCEL_P_MAX:
+      min: 90000
+      max: 115000
+      why: '10in props: wiki 1100 deg/s/s = 110000 cdeg/s/s (pre-4.7 name/unit centidegrees per square second)'
+      source: 'https://ardupilot.org/copter/docs/setting-up-for-tuning.html ; units: https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.5.7.html'
+    ATC_ACCEL_R_MAX:
+      min: 90000
+      max: 115000
+      why: same as pitch for 10in props
+      source: 'https://ardupilot.org/copter/docs/setting-up-for-tuning.html ; units: https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.5.7.html'
+  must_not_be:
+    GPS2_TYPE:
+      value: 1
+      why: GPS2_TYPE does not exist in 4.5 (GPS_TYPE2)
+  notes: Airframe is a generic 550 mm 10in build (not a specific kit). Power Brick Mini scale taken from Cube Orange hwdef defaults; GPS_POS1/2 offsets not asserted. GPS_AUTO_SWITCH name unchanged across
+    4.5-4.7. Blending works best with antenna offsets set (GPS_POS1_*/GPS_POS2_* in 4.5).
+- id: x500v2_6c_rpi_matek3901_indoor_47
+  title: X500 V2 + Pixhawk 6C, Raspberry Pi on TELEM2 @921600, Matek 3901-L0X flow on TELEM3, indoor EKF sources
+  firmware: '4.7'
+  vehicle_class: 10in_quad_indoor
+  sources:
+  - https://ardupilot.org/copter/docs/common-mateksys-optflow-3901L0X.html
+  - https://ardupilot.org/copter/docs/common-optical-flow-sensor-setup.html
+  - https://ardupilot.org/dev/docs/raspberry-pi-via-mavlink.html
+  - https://github.com/ArduPilot/ardupilot/blob/master/libraries/AP_HAL_ChibiOS/hwdef/Pixhawk6C/hwdef.dat
+  parts:
+    frame:
+      layout: quad_x
+      motor_order: ardupilot
+      wheelbase_mm: 500
+      auw_g: 1650
+    esc:
+      model: Holybro BLHeli S 20A (X500 V2 kit)
+      protocol: pwm
+      firmware: blheli_s
+      bidirectional_dshot: false
+      serial_telemetry: false
+      telemetry_port: null
+      current_a: 20
+      max_cells: 4
+    motor:
+      model: Holybro 2216 KV920
+      kv: 920
+      poles: 14
+      stator: '2216'
+      max_current_a: 21
+    propeller:
+      model: Holybro 1045
+      diameter_in: 10
+      pitch_in: 4.5
+      blades: 2
+    battery:
+    - chemistry: lipo
+      cells: 4
+      capacity_mah: 5000
+      c_rating: 25
+    power_module:
+    - type: analog
+      model: Holybro PM02 V3 (12S)
+      voltage_pin: 8
+      current_pin: 4
+      volt_mult: 18.18
+      amp_per_volt: 36.36
+      amp_offset: 0
+      max_cells: 12
+    flight_controller:
+      model: Holybro Pixhawk 6C
+      ports:
+        TELEM1: 1
+        TELEM2: 2
+        GPS1: 3
+        GPS2: 4
+        TELEM3: 5
+        DEBUG: 6
+      can_ports: 2
+      has_iomcu: true
+    gps:
+    - model: Holybro M10 GPS
+      interface: uart
+      port: GPS1
+      protocol: ublox
+      role: single
+      has_compass: true
+    rc_receiver:
+      model: FrSky SBUS receiver
+      protocol: sbus
+      port: RCIN
+    companion:
+      model: Raspberry Pi 4 (MAVProxy/MAVROS)
+      port: TELEM2
+      baud: 921600
+      protocol: mavlink2
+    optical_flow:
+      model: MatekSys Optical Flow 3901-L0X (MSP)
+      interface: uart
+      port: TELEM3
+    rangefinder:
+    - model: MatekSys 3901-L0X onboard VL53L0X (MSP)
+      interface: uart
+      port: TELEM3
+      min_m: 0.01
+      max_m: 2
+      orientation: down
+  expected_params:
+    FRAME_CLASS:
+      value: 1
+      why: Quad
+      source: https://ardupilot.org/copter/docs/frame-type-configuration.html
+    FRAME_TYPE:
+      value: 1
+      why: X layout
+      source: https://ardupilot.org/copter/docs/frame-type-configuration.html
+    MOT_PWM_TYPE:
+      value: 0
+      why: Normal PWM kit ESCs
+      source: https://ardupilot.org/copter/docs/parameters.html
+    SERIAL2_PROTOCOL:
+      value: 2
+      why: MAVLink2 to companion on TELEM2 (SERIAL2=UART5)
+      source: https://ardupilot.org/dev/docs/raspberry-pi-via-mavlink.html ; https://github.com/ArduPilot/ardupilot/blob/master/libraries/AP_HAL_ChibiOS/hwdef/Pixhawk6C/hwdef.dat
+    SERIAL2_BAUD:
+      value: 921
+      why: 921600 baud
+      source: https://ardupilot.org/dev/docs/raspberry-pi-via-mavlink.html
+    SERIAL5_PROTOCOL:
+      value: 32
+      why: MSP for 3901-L0X on TELEM3 (SERIAL5=USART2)
+      source: https://ardupilot.org/copter/docs/common-mateksys-optflow-3901L0X.html ; https://github.com/ArduPilot/ardupilot/blob/master/libraries/AP_HAL_ChibiOS/hwdef/Pixhawk6C/hwdef.dat
+    SERIAL5_BAUD:
+      value: 115
+      why: '115200'
+      source: https://ardupilot.org/copter/docs/common-mateksys-optflow-3901L0X.html
+    FLOW_TYPE:
+      value: 7
+      why: MSP optical flow
+      source: https://ardupilot.org/copter/docs/common-mateksys-optflow-3901L0X.html
+    RNGFND1_TYPE:
+      value: 32
+      why: MSP rangefinder
+      source: https://ardupilot.org/copter/docs/common-mateksys-optflow-3901L0X.html
+    RNGFND1_MAX:
+      min: 1.0
+      max: 2.0
+      why: wiki 1.2 m (4.7 metres)
+      source: 'https://ardupilot.org/copter/docs/common-mateksys-optflow-3901L0X.html ; rename: https://ardupilot.org/copter/docs/common-param-name-changes.html'
+    RNGFND1_ORIENT:
+      value: 25
+      why: Down
+      source: https://ardupilot.org/copter/docs/parameters.html
+    EK3_SRC1_POSXY:
+      value: 0
+      why: None (indoor, no GPS)
+      source: https://ardupilot.org/copter/docs/common-optical-flow-sensor-setup.html
+    EK3_SRC1_VELXY:
+      value: 5
+      why: Optical flow
+      source: https://ardupilot.org/copter/docs/common-optical-flow-sensor-setup.html
+    EK3_SRC1_POSZ:
+      value: 1
+      why: Baro
+      source: https://ardupilot.org/copter/docs/common-optical-flow-sensor-setup.html
+    EK3_SRC1_VELZ:
+      value: 0
+      why: None
+      source: https://ardupilot.org/copter/docs/common-optical-flow-sensor-setup.html
+    EK3_SRC1_YAW:
+      value: 1
+      why: Compass
+      source: https://ardupilot.org/copter/docs/common-optical-flow-sensor-setup.html
+    SERIAL3_PROTOCOL:
+      value: 5
+      why: GPS1 port
+      source: https://github.com/ArduPilot/ardupilot/blob/master/libraries/AP_HAL_ChibiOS/hwdef/Pixhawk6C/hwdef.dat
+    BATT_MONITOR:
+      value: 4
+      why: Analog voltage and current (3 = voltage only)
+      source: https://ardupilot.org/copter/docs/parameters.html
+    BATT_VOLT_PIN:
+      value: 8
+      why: Pixhawk 6C hwdef HAL_BATT_VOLT_PIN 8
+      source: https://github.com/ArduPilot/ardupilot/blob/master/libraries/AP_HAL_ChibiOS/hwdef/Pixhawk6C/hwdef.dat
+    BATT_CURR_PIN:
+      value: 4
+      why: Pixhawk 6C hwdef HAL_BATT_CURR_PIN 4
+      source: https://github.com/ArduPilot/ardupilot/blob/master/libraries/AP_HAL_ChibiOS/hwdef/Pixhawk6C/hwdef.dat
+    BATT_VOLT_MULT:
+      min: 18.0
+      max: 18.2
+      why: hwdef 18.18; Holybro analog PM setup page 18.182 for all Holybro analog PMs except PM08
+      source: https://docs.holybro.com/power-module-and-pdb/power-module/analog-power-module-setup.md
+    BATT_AMP_PERVLT:
+      min: 36.3
+      max: 36.4
+      why: hwdef 36.36; Holybro page 36.364
+      source: https://docs.holybro.com/power-module-and-pdb/power-module/analog-power-module-setup.md
+    BATT_CAPACITY:
+      value: 5000
+      why: battery capacity mAh
+      source: https://ardupilot.org/copter/docs/parameters.html
+    MOT_BAT_VOLT_MAX:
+      min: 16.7
+      max: 16.8
+      why: 4.2 V x 4 cells LiPo
+      source: https://ardupilot.org/copter/docs/setting-up-for-tuning.html
+    MOT_BAT_VOLT_MIN:
+      min: 13.2
+      max: 13.3
+      why: 3.3 V x 4 cells LiPo
+      source: https://ardupilot.org/copter/docs/setting-up-for-tuning.html
+    INS_GYRO_FILTER:
+      min: 35
+      max: 50
+      why: 'Wiki: 40 Hz for 10in props (80 @5in, 20 @20in); initial-params calculator gives ~42 Hz'
+      source: https://ardupilot.org/copter/docs/setting-up-for-tuning.html
+    INS_ACCEL_FILTER:
+      value: 10
+      why: Wiki initial value 10 Hz
+      source: https://ardupilot.org/copter/docs/setting-up-for-tuning.html
+    ATC_RAT_RLL_FLTD:
+      min: 17
+      max: 25
+      why: INS_GYRO_FILTER/2
+      source: https://ardupilot.org/copter/docs/setting-up-for-tuning.html
+    ATC_RAT_RLL_FLTT:
+      min: 17
+      max: 25
+      why: INS_GYRO_FILTER/2
+      source: https://ardupilot.org/copter/docs/setting-up-for-tuning.html
+    ATC_RAT_PIT_FLTD:
+      min: 17
+      max: 25
+      why: INS_GYRO_FILTER/2
+      source: https://ardupilot.org/copter/docs/setting-up-for-tuning.html
+    ATC_RAT_PIT_FLTT:
+      min: 17
+      max: 25
+      why: INS_GYRO_FILTER/2
+      source: https://ardupilot.org/copter/docs/setting-up-for-tuning.html
+    ATC_RAT_YAW_FLTT:
+      min: 17
+      max: 25
+      why: INS_GYRO_FILTER/2
+      source: https://ardupilot.org/copter/docs/setting-up-for-tuning.html
+    ATC_RAT_YAW_FLTE:
+      value: 2
+      why: Wiki initial value 2 Hz
+      source: https://ardupilot.org/copter/docs/setting-up-for-tuning.html
+    MOT_THST_EXPO:
+      min: 0.6
+      max: 0.7
+      why: 'Wiki: 0.65 for 10in props'
+      source: https://ardupilot.org/copter/docs/setting-up-for-tuning.html
+    ATC_ACC_P_MAX:
+      min: 900
+      max: 1150
+      why: 4.7 name ATC_ACC_P_MAX in deg/s/s; wiki 1100 for 10in props
+      source: 'https://ardupilot.org/copter/docs/setting-up-for-tuning.html ; rename: https://ardupilot.org/copter/docs/common-param-name-changes.html'
+    ATC_ACC_R_MAX:
+      min: 900
+      max: 1150
+      why: 4.7 name ATC_ACC_R_MAX in deg/s/s; wiki 1100 for 10in props
+      source: 'https://ardupilot.org/copter/docs/setting-up-for-tuning.html ; rename: https://ardupilot.org/copter/docs/common-param-name-changes.html'
+  must_not_be:
+    RNGFND1_MAX:
+      value: 120
+      why: 4.7 uses metres; 120 would be the cm value
+    SERIAL5_PROTOCOL:
+      value: 9
+      why: 3901-L0X uses MSP (32), not generic rangefinder protocol
+    SERIAL2_PROTOCOL:
+      value: 1
+      why: companion should use MAVLink2
+  notes: 'Indoor-only source set 1 per optical flow setup wiki; a GPS is still fitted, a GCS may add an outdoor SRC2 set (not asserted). Matek wiki calls the onboard lidar ''not recommended'' but lists
+    RNGFND1_TYPE=32. RNGFND1_ORIENT 25 is the default. No telemetry radio: GCS via companion.'
+- id: pixhawk6x_9in_jetson_arkflow_indoor_46
+  title: 9in 450 mm indoor quad, Pixhawk 6X, PM02D, Jetson on TELEM2 @921600, ARK Flow DroneCAN, no GPS
+  firmware: '4.6'
+  vehicle_class: 9in_quad_indoor
+  sources:
+  - https://ardupilot.org/copter/docs/common-arkflow.html
+  - https://docs.arkelectron.com/sensor/ark-flow/ardupilot-instructions
+  - https://ardupilot.org/copter/docs/common-holybro-pixhawk6X.html
+  - https://ardupilot.org/dev/docs/raspberry-pi-via-mavlink.html
+  - https://ardupilot.org/copter/docs/common-optical-flow-sensor-setup.html
+  parts:
+    frame:
+      layout: quad_x
+      motor_order: ardupilot
+      wheelbase_mm: 450
+      auw_g: 1900
+    flight_controller:
+      model: Holybro Pixhawk 6X
+      ports:
+        TELEM1: 1
+        TELEM2: 2
+        GPS1: 3
+        GPS2: 4
+        TELEM3: 5
+        UART4: 6
+        DEBUG: 7
+      can_ports: 2
+      has_iomcu: true
+    esc:
+      model: Holybro BLHeli S 20A
+      protocol: pwm
+      firmware: blheli_s
+      bidirectional_dshot: false
+      serial_telemetry: false
+      telemetry_port: null
+      current_a: 20
+      max_cells: 4
+    motor:
+      model: Holybro 2216 KV920
+      kv: 920
+      poles: 14
+      stator: '2216'
+      max_current_a: 21
+    propeller:
+      model: 9x4.5
+      diameter_in: 9
+      pitch_in: 4.5
+      blades: 2
+    battery:
+    - chemistry: lipo
+      cells: 4
+      capacity_mah: 4000
+      c_rating: 25
+    power_module:
+    - type: i2c_ina
+      model: Holybro PM02D
+      max_cells: 6
+    rc_receiver:
+      model: FrSky SBUS receiver
+      protocol: sbus
+      port: RCIN
+    companion:
+      model: NVIDIA Jetson Orin Nano
+      port: TELEM2
+      baud: 921600
+      protocol: mavlink2
+    optical_flow:
+      model: ARK Flow (DroneCAN, PAW3902 + AFBR-S50)
+      interface: dronecan
+      port: CAN1
+    rangefinder:
+    - model: ARK Flow onboard AFBR-S50
+      interface: dronecan
+      port: CAN1
+      min_m: 0.08
+      max_m: 30
+      orientation: down
+  expected_params:
+    FRAME_CLASS:
+      value: 1
+      why: Quad
+      source: https://ardupilot.org/copter/docs/frame-type-configuration.html
+    FRAME_TYPE:
+      value: 1
+      why: X layout
+      source: https://ardupilot.org/copter/docs/frame-type-configuration.html
+    MOT_PWM_TYPE:
+      value: 0
+      why: Normal PWM
+      source: https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html
+    SERIAL2_PROTOCOL:
+      value: 2
+      why: MAVLink2 companion on TELEM2 (SERIAL2=UART5)
+      source: https://ardupilot.org/dev/docs/raspberry-pi-via-mavlink.html ; https://ardupilot.org/copter/docs/common-holybro-pixhawk6X.html
+    SERIAL2_BAUD:
+      value: 921
+      why: '921600'
+      source: https://ardupilot.org/dev/docs/raspberry-pi-via-mavlink.html
+    CAN_P1_DRIVER:
+      value: 1
+      why: Enable DroneCAN on CAN1
+      source: https://ardupilot.org/copter/docs/common-arkflow.html
+    CAN_D1_PROTOCOL:
+      value: 1
+      why: DroneCAN
+      source: https://ardupilot.org/copter/docs/common-arkflow.html
+    FLOW_TYPE:
+      value: 6
+      why: DroneCAN flow
+      source: https://ardupilot.org/copter/docs/common-arkflow.html
+    RNGFND1_TYPE:
+      value: 24
+      why: DroneCAN rangefinder
+      source: https://ardupilot.org/copter/docs/common-arkflow.html
+    RNGFND1_MAX_CM:
+      min: 1000
+      max: 5000
+      why: wiki 30 m -> 3000 cm; 4.6 still uses centimetres (_CM)
+      source: https://ardupilot.org/copter/docs/common-arkflow.html ; https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html
+    RNGFND1_ORIENT:
+      value: 25
+      why: Down
+      source: https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html
+    EK3_SRC1_POSXY:
+      value: 0
+      why: None (indoor)
+      source: https://ardupilot.org/copter/docs/common-optical-flow-sensor-setup.html
+    EK3_SRC1_VELXY:
+      value: 5
+      why: Optical flow
+      source: https://ardupilot.org/copter/docs/common-optical-flow-sensor-setup.html
+    EK3_SRC1_POSZ:
+      value: 1
+      why: Baro
+      source: https://ardupilot.org/copter/docs/common-optical-flow-sensor-setup.html
+    EK3_SRC1_VELZ:
+      value: 0
+      why: None
+      source: https://ardupilot.org/copter/docs/common-optical-flow-sensor-setup.html
+    EK3_SRC1_YAW:
+      value: 1
+      why: Compass (internal)
+      source: https://ardupilot.org/copter/docs/common-optical-flow-sensor-setup.html
+    BATT_MONITOR:
+      value: 21
+      why: INA2XX digital PM02D
+      source: https://ardupilot.org/copter/docs/common-holybro-pixhawk6X.html
+    BATT_CAPACITY:
+      value: 4000
+      why: battery capacity mAh
+      source: https://ardupilot.org/copter/docs/parameters.html
+    MOT_BAT_VOLT_MAX:
+      min: 16.7
+      max: 16.8
+      why: 4.2 V x 4 cells LiPo
+      source: https://ardupilot.org/copter/docs/setting-up-for-tuning.html
+    MOT_BAT_VOLT_MIN:
+      min: 13.2
+      max: 13.3
+      why: 3.3 V x 4 cells LiPo
+      source: https://ardupilot.org/copter/docs/setting-up-for-tuning.html
+    INS_GYRO_FILTER:
+      min: 38
+      max: 55
+      why: '9in props: between 80 @5in and 40 @10in, ~45 Hz'
+      source: https://ardupilot.org/copter/docs/setting-up-for-tuning.html
+    INS_ACCEL_FILTER:
+      value: 10
+      why: Wiki initial value 10 Hz
+      source: https://ardupilot.org/copter/docs/setting-up-for-tuning.html
+    ATC_RAT_RLL_FLTD:
+      min: 19
+      max: 27.5
+      why: INS_GYRO_FILTER/2
+      source: https://ardupilot.org/copter/docs/setting-up-for-tuning.html
+    ATC_RAT_RLL_FLTT:
+      min: 19
+      max: 27.5
+      why: INS_GYRO_FILTER/2
+      source: https://ardupilot.org/copter/docs/setting-up-for-tuning.html
+    ATC_RAT_PIT_FLTD:
+      min: 19
+      max: 27.5
+      why: INS_GYRO_FILTER/2
+      source: https://ardupilot.org/copter/docs/setting-up-for-tuning.html
+    ATC_RAT_PIT_FLTT:
+      min: 19
+      max: 27.5
+      why: INS_GYRO_FILTER/2
+      source: https://ardupilot.org/copter/docs/setting-up-for-tuning.html
+    ATC_RAT_YAW_FLTT:
+      min: 19
+      max: 27.5
+      why: INS_GYRO_FILTER/2
+      source: https://ardupilot.org/copter/docs/setting-up-for-tuning.html
+    ATC_RAT_YAW_FLTE:
+      value: 2
+      why: Wiki initial value 2 Hz
+      source: https://ardupilot.org/copter/docs/setting-up-for-tuning.html
+    MOT_THST_EXPO:
+      min: 0.6
+      max: 0.7
+      why: '9in props: between 0.55 @5in and 0.65 @10in, ~0.63'
+      source: https://ardupilot.org/copter/docs/setting-up-for-tuning.html
+    ATC_ACCEL_P_MAX:
+      min: 100000
+      max: 135000
+      why: '9in: slightly above 110000 cdeg/s/s for 10in (pre-4.7 units)'
+      source: 'https://ardupilot.org/copter/docs/setting-up-for-tuning.html ; units: https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html'
+    ATC_ACCEL_R_MAX:
+      min: 100000
+      max: 135000
+      why: '9in: slightly above 110000 cdeg/s/s for 10in (pre-4.7 units)'
+      source: 'https://ardupilot.org/copter/docs/setting-up-for-tuning.html ; units: https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html'
+  must_not_be:
+    RNGFND1_MAX_CM:
+      value: 30
+      why: metres value written into a centimetre param (4.6)
+    FLOW_TYPE:
+      value: 7
+      why: ARK Flow is DroneCAN (6), not MSP
+  notes: 4.6 has RNGFND1_MAX_CM/MIN_CM (cm); renamed to RNGFND1_MAX/MIN (m) only in 4.7 per param-name-changes page. ARK vendor pages give 30 or 50 m; range accepts 10-50 m. Pixhawk 6X internal compass
+    used for yaw. 9in prop tune values interpolated from wiki anchor points (ranges).

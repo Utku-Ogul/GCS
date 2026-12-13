@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>GCS — Parça Yapılandırıcı</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="logo">◈</span>
+      <div>
+        <div class="title">Parça Yapılandırıcı</div>
+        <div class="subtitle">Parça özellikleri → ArduPilot parametreleri</div>
+      </div>
+    </div>
+    <nav class="navlinks">
+      <a href="/fly.html">UÇUŞ VERİSİ</a>
+      <a href="/fly.html#plan">UÇUŞ PLANI</a>
+      <a class="on">PARÇA YAPILANDIRICI</a>
+    </nav>
+
+    <div class="build-box">
+      <input id="build-name" placeholder="Yapı adı (ör. X500-01)" autocomplete="off">
+      <select id="build-list" title="Kayıtlı yapılar"><option value="">Kayıtlı yapılar…</option></select>
+      <button id="btn-new" class="ghost" title="Örnek yapıyla yeniden başla">Yeni</button>
+      <button id="btn-save" class="ghost">Kaydet</button>
+      <label class="fw" title="Hedef firmware sürümü — araç bağlıyken otomatik">
+        FW <select id="fw-select"></select>
+      </label>
+    </div>
+
+    <div class="vehicle-box">
+      <input id="conn-url" value="udpin:0.0.0.0:14551" spellcheck="false" title="pymavlink adresi: udpin:0.0.0.0:14551, tcp:127.0.0.1:5760, /dev/ttyACM0">
+      <button id="btn-connect">Bağlan</button>
+      <span id="veh-pill" class="pill off">Bağlı değil</span>
+    </div>
+  </header>
+
+  <nav class="stepper" id="stepper"></nav>
+
+  <main class="wizard" id="wizard">
+    <div class="wz-inner">
+      <div class="step-head" id="step-head"></div>
+      <div class="step-alerts" id="step-alerts"></div>
+
+      <div id="type-step" class="hidden">
+        <div class="type-grid" id="type-grid"></div>
+      </div>
+
+      <section class="parts" id="parts"></section>
+
+      <section class="preview hidden" id="preview">
+        <div class="summary" id="summary"></div>
+
+        <h3 class="sec">Uyarılar</h3>
+        <div id="alert-board"></div>
+
+        <h3 class="sec">Seçilen parçalar</h3>
+        <div class="part-summary" id="part-summary"></div>
+
+        <div id="messages"></div>
+
+        <h3 class="sec">Üretilecek parametreler</h3>
+        <div class="table-tools">
+          <div class="seg" id="filter">
+            <button data-f="all" class="on">Tümü</button>
+            <button data-f="changed">Değişecekler</button>
+            <button data-f="reboot">Reboot gerekli</button>
+          </div>
+          <input id="search" placeholder="Parametre ara…" spellcheck="false">
+        </div>
+        <div class="table-wrap">
+          <table id="params">
+            <thead><tr>
+              <th>Parametre</th><th class="num">Değer</th><th class="num cur-col">Araçta</th>
+              <th>Kaynak</th><th>Gerekçe</th>
+            </tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+        <div class="actions">
+          <button id="btn-export" class="ghost">.param indir</button>
+          <span class="spacer"></span>
+          <button id="btn-reboot" class="ghost danger" disabled>Yeniden başlat</button>
+          <button id="btn-write" class="primary" disabled>Araca yaz</button>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <footer class="wz-foot">
+    <button id="btn-prev" class="ghost">← Geri</button>
+    <div class="foot-mid" id="foot-mid"></div>
+    <button id="btn-next">İleri →</button>
+  </footer>
+
+  <dialog id="dlg">
+    <div class="dlg-body">
+      <h3 id="dlg-title"></h3>
+      <div id="dlg-content"></div>
+      <div class="dlg-actions" id="dlg-actions"></div>
+    </div>
+  </dialog>
+
+  <datalist id="param-names"></datalist>
+  <script src="app.js" type="module"></script>
+</body>
+</html>

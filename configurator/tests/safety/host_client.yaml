@@ -1,0 +1,860 @@
+# Host / client-side failure scenarios for a browser + local-Python-server ArduCopter GCS.
+# Architecture assumed (black box): Python HTTP server owns the MAVLink link (pymavlink, UDP/TCP/serial),
+# runs long jobs (param write, mission upload); browser polls the server ~every 150 ms; mission plan and
+# layout live in browser localStorage.
+#
+# Cross-cutting design recommendations referenced by the scenarios (REQ-x):
+#   REQ-HB   Operator-presence-gated GCS heartbeat: the server sends HEARTBEAT with sysid == SYSID_MYGCS only
+#            while at least one client has completed a poll within PRESENCE_TIMEOUT_S (recommend 3 s, must be
+#            < FS_GCS_TIMEOUT). Otherwise the vehicle's GCS failsafe can never fire, because ArduPilot only
+#            measures time since the last heartbeat from SYSID_MYGCS, not whether a human is watching
+#            (GCS_Common.cpp handle_heartbeat; MAVProxy relay thread below shows the same defect).
+#            Make it a visible, logged setting; default ON. Server keeps RECEIVING and logging telemetry.
+#   REQ-AGE  Every telemetry response carries server-computed age_ms of the last vehicle message (monotonic
+#            clock) and a server sequence number; the client computes age of its last successful poll with
+#            performance.now(). UI greys out values and disables command buttons when either age > 1500 ms.
+#   REQ-CMD  Every command request carries the server telemetry seq the operator saw + an expected-state
+#            precondition (mode, armed, mission_seq). Server rejects (HTTP 409) if the view is older than
+#            2 s or the precondition no longer holds. No command is queued for later replay.
+#   REQ-JOB  Long jobs (param write, mission upload) are owned by the server, have a job_id, survive client
+#            disconnect, finish or fail atomically, are queryable via GET /jobs, and are never auto-restarted.
+#   REQ-BOOT Server start/restart performs read-only discovery only: no arm/disarm, mode change, mission
+#            clear/upload, param write, reboot, home reset, or replay of anything persisted.
+#   REQ-LEASE One client holds a "control lease"; others are read-only observers until they explicitly take
+#            control (with confirmation and notification to the previous holder).
+#   REQ-PLAN Mission uploads carry the hash/version of the vehicle mission the plan was based on; server
+#            rejects if the vehicle mission changed since. Empty / unparsable / partial plans are never uploaded.
+#
+# Common sources
+#   GCS failsafe:    https://ardupilot.org/copter/docs/gcs-failsafe.html
+#   Radio failsafe:  https://ardupilot.org/copter/docs/radio-failsafe.html
+#   Battery fs:      https://ardupilot.org/copter/docs/failsafe-battery.html
+#   Params:          https://ardupilot.org/copter/docs/parameters.html
+#   Heartbeat code:  https://github.com/ArduPilot/ardupilot/blob/master/libraries/GCS_MAVLink/GCS_Common.cpp
+#   Copter events:   https://github.com/ArduPilot/ardupilot/blob/master/ArduCopter/events.cpp
+#   SITL:            https://ardupilot.org/dev/docs/using-sitl-for-ardupilot-testing.html
+#   SIM_ params:     https://github.com/ArduPilot/ardupilot/blob/master/libraries/SITL/SITL.cpp
+#   Relay heartbeat defeating failsafe: https://discuss.ardupilot.org/t/mavproxy-heartbeat-creating-a-gcs-failsafe-problem/16598
+#   Chrome throttling: https://developer.chrome.com/blog/timer-throttling-in-chrome-88
+
+scenarios:
+  # ---------------------------------------------------------------- browser closed / crashed
+  - id: browser_closed_during_auto_mission
+    title: "Browser tab closed (or browser crashes) while the copter flies an AUTO mission"
+    kind: gcs
+    severity: hazardous
+    likelihood: occasional
+    firmware: "4.6"
+    preconditions:
+      mode: AUTO
+      armed: true
+      altitude_m: 40
+      distance_from_home_m: 300
+      gps: 3d_fix
+      battery_pct: 70
+      rc: present
+      gcs_link: present
+    config:
+      FS_GCS_ENABLE: {value: 1, why: "Operator configured RTL when GCS is lost", source: "https://ardupilot.org/copter/docs/gcs-failsafe.html"}
+      FS_GCS_TIMEOUT: {value: 5, why: "Default heartbeat timeout", source: "https://ardupilot.org/copter/docs/parameters.html#fs-gcs-timeout"}
+      FS_OPTIONS: {value: 0, why: "Bit 1 (continue AUTO on GCS failsafe) NOT set; with bit 1 set the expected vehicle behaviour is 'continue mission'", source: "https://ardupilot.org/copter/docs/parameters.html#fs-options"}
+      SYSID_MYGCS: {value: 255, why: "Heartbeats from this sysid are the ones that reset the GCS failsafe timer", source: "https://ardupilot.org/copter/docs/parameters.html#sysid-mygcs"}
+    events:
+      - {t_s: 0, event: other, detail: "Only browser tab is closed / browser process killed; server keeps running, radio link to vehicle is fine"}
+      - {t_s: 3, event: other, detail: "No client poll for PRESENCE_TIMEOUT_S; server (per REQ-HB) stops sending GCS heartbeats"}
+      - {t_s: 8, event: gcs_link_loss, detail: "Vehicle sees no SYSID_MYGCS heartbeat for FS_GCS_TIMEOUT"}
+      - {t_s: 60, event: other, detail: "Operator reopens the page"}
+    expected:
+      vehicle:
+        - {within_s: 10, mode: RTL, note: "GCS failsafe after FS_GCS_TIMEOUT without GCS heartbeat; with FS_OPTIONS bit1 it would continue AUTO instead", source: "https://ardupilot.org/copter/docs/gcs-failsafe.html"}
+        - {action: stays_in_RTL_after_gcs_returns, note: "Vehicle does not revert to AUTO when heartbeats resume; pilot must change mode", source: "https://ardupilot.org/copter/docs/gcs-failsafe.html"}
+      gcs:
+        - "Server: keeps the MAVLink connection open and keeps logging telemetry (tlog) while no client is connected"
+        - "Server: stops HEARTBEAT (sysid SYSID_MYGCS) within PRESENCE_TIMEOUT_S (<= 3 s) of the last client poll (REQ-HB) and logs 'no operator client - GCS heartbeat suspended'"
+        - "Server: resumes heartbeats on the first poll after reopening; does NOT send any mode change (e.g. back to AUTO) on reconnect"
+        - "Client on reload: rebuilds state from server (mode, armed, mission, active failsafe) rather than from localStorage; shows banner 'GCS failsafe occurred at <time>, vehicle in RTL'"
+        - "Client on reload: if localStorage plan differs from vehicle mission, shows the difference and does NOT upload automatically"
+    must_not:
+      - "Server keeps sending GCS heartbeats with no client connected, so the vehicle's configured GCS failsafe never triggers"
+      - "Reloaded page auto-uploads the localStorage plan or auto-switches mode back to AUTO"
+      - "Server process exits or closes the serial port when the last client disconnects"
+    sitl:
+      steps:
+        - "sim_vehicle.py -v ArduCopter --no-mavproxy (GCS server connects to tcp:127.0.0.1:5760)"
+        - "param set FS_GCS_ENABLE 1; FS_GCS_TIMEOUT 5; FS_OPTIONS 0; load and start a 10-waypoint mission in AUTO"
+        - "Close the browser (or: pkill -9 -f chrome); observe server log for heartbeat suspension timestamp"
+        - "Verify in SITL console / tlog: mode -> RTL ~5 s after the last GCS HEARTBEAT; 'GCS Failsafe' STATUSTEXT"
+        - "Reopen page after 60 s: verify banner, no outbound COMMAND_LONG / SET_MODE / MISSION_COUNT in tlog caused by the reload"
+      source: "https://ardupilot.org/dev/docs/using-sitl-for-ardupilot-testing.html"
+    notes: "Whether a closed browser should trigger the vehicle failsafe is a policy decision; the hazard is that a server-owned heartbeat silently disables it. If the operator wants AUTO to continue, that must be expressed via FS_OPTIONS bit 1 on the vehicle, not by an orphan heartbeat. Closing a tab cannot be prevented: beforeunload prompts are not shown on crash/kill and are unreliable (https://developer.mozilla.org/en-US/docs/Web/API/Window/beforeunload_event)."
+
+  - id: browser_closed_during_guided_goto
+    title: "Browser closed right after sending a GUIDED goto"
+    kind: gcs
+    severity: major
+    likelihood: occasional
+    firmware: "4.6"
+    preconditions:
+      mode: GUIDED
+      armed: true
+      altitude_m: 30
+      distance_from_home_m: 100
+      gps: 3d_fix
+      battery_pct: 60
+      rc: present
+      gcs_link: present
+    config:
+      FS_GCS_ENABLE: {value: 1, why: "RTL on GCS loss", source: "https://ardupilot.org/copter/docs/gcs-failsafe.html"}
+      GUID_TIMEOUT: {value: 3, why: "Velocity/accel/attitude GUIDED targets time out and the vehicle stops if not refreshed; position targets do not time out", source: "https://ardupilot.org/copter/docs/parameters.html#guid-timeout"}
+    events:
+      - {t_s: 0, event: operator_command, detail: "Goto lat/lon 400 m away (SET_POSITION_TARGET_GLOBAL_INT position target)"}
+      - {t_s: 1, event: other, detail: "Browser tab closed"}
+      - {t_s: 9, event: gcs_link_loss, detail: "Server stopped heartbeats per REQ-HB; FS_GCS_TIMEOUT elapses"}
+    expected:
+      vehicle:
+        - {within_s: 10, mode: RTL, note: "GCS failsafe; GUIDED is not exempt", source: "https://ardupilot.org/copter/docs/gcs-failsafe.html"}
+      gcs:
+        - "Server: the goto was sent exactly once and is not retried after the client disappeared"
+        - "Server: if the client used a velocity/joystick-style stream, the server stops streaming setpoints within 500 ms of losing the client (no server-side 'hold last velocity' loop)"
+        - "Client on reload: shows the vehicle's actual mode (RTL) and the last commanded target as historical, not as an active goal"
+    must_not:
+      - "Server keeps re-sending the last velocity setpoint after the client is gone (defeats GUID_TIMEOUT stop)"
+      - "Reload re-issues the goto from a persisted 'pending command'"
+    sitl:
+      steps:
+        - "Takeoff in GUIDED to 30 m, send goto via UI, immediately kill the browser (kill -9 <renderer pid> or close window)"
+        - "Capture tlog: count SET_POSITION_TARGET_* after the kill (expect 0 for position goto; 0 within 0.5 s for velocity streams)"
+        - "Verify RTL ~5 s after last GCS HEARTBEAT"
+      source: "https://ardupilot.org/copter/docs/ac2_guidedmode.html"
+    notes: "Position targets in GUIDED persist; only velocity/accel/attitude targets are subject to GUID_TIMEOUT."
+
+  - id: browser_closed_during_takeoff
+    title: "Browser crashes while a GUIDED takeoff is in progress"
+    kind: gcs
+    severity: hazardous
+    likelihood: remote
+    firmware: "4.6"
+    preconditions:
+      mode: GUIDED
+      armed: true
+      altitude_m: 3
+      distance_from_home_m: 0
+      gps: 3d_fix
+      battery_pct: 95
+      rc: present
+      gcs_link: present
+    config:
+      FS_GCS_ENABLE: {value: 1, why: "RTL on GCS loss; from directly above home, RTL climbs to RTL_ALT (RTL_CONE_SLOPE may reduce it), returns and lands", source: "https://ardupilot.org/copter/docs/gcs-failsafe.html"}
+      RTL_ALT: {value: 1500, why: "Default 15 m RTL altitude", source: "https://ardupilot.org/copter/docs/rtl-mode.html"}
+    events:
+      - {t_s: 0, event: operator_command, detail: "MAV_CMD_NAV_TAKEOFF to 20 m"}
+      - {t_s: 1, event: other, detail: "Browser renderer crash (chrome://crash or kill -9 renderer)"}
+      - {t_s: 9, event: gcs_link_loss, detail: "Heartbeats suspended by REQ-HB, FS_GCS_TIMEOUT expires"}
+    expected:
+      vehicle:
+        - {within_s: 10, mode: RTL, note: "GCS failsafe; RTL near home ends in LAND and disarm", source: "https://ardupilot.org/copter/docs/rtl-mode.html"}
+        - {action: disarm_on_land}
+      gcs:
+        - "Server: takeoff is not re-sent; no arm command is issued on reconnect"
+        - "Client on reload: shows armed/flying state immediately (first poll) with a red 'GCS failsafe: RTL' indicator"
+    must_not:
+      - "Server keeps heartbeating, leaving an unattended copter hovering at takeoff altitude until battery failsafe"
+      - "Reload shows the pre-flight/arming screen with an enabled 'Takeoff' button while the vehicle is airborne"
+    sitl:
+      steps:
+        - "Arm in GUIDED, send takeoff 20 m from UI, run 'pkill -9 -f \"type=renderer\"' at 3 m altitude"
+        - "Verify RTL then land/disarm; reopen page and screenshot state"
+      source: "https://ardupilot.org/dev/docs/using-sitl-for-ardupilot-testing.html"
+    notes: "Takeoff phase is short; the main risk is an unobserved vehicle that the server keeps 'attended'."
+
+  - id: browser_closed_while_armed_on_ground
+    title: "Browser closed while vehicle is armed and idle on the ground"
+    kind: gcs
+    severity: major
+    likelihood: occasional
+    firmware: "4.6"
+    preconditions:
+      mode: LOITER
+      armed: true
+      altitude_m: 0
+      distance_from_home_m: 0
+      gps: 3d_fix
+      battery_pct: 100
+      rc: present
+      gcs_link: present
+    config:
+      FS_GCS_ENABLE: {value: 1, why: "GCS failsafe while armed and landed disarms immediately", source: "https://ardupilot.org/copter/docs/gcs-failsafe.html"}
+      DISARM_DELAY: {value: 10, why: "Auto-disarm after 10 s landed at zero throttle", source: "https://ardupilot.org/copter/docs/parameters.html#disarm-delay"}
+    events:
+      - {t_s: 0, event: other, detail: "Browser closed with vehicle armed on the ground"}
+      - {t_s: 8, event: gcs_link_loss, detail: "Heartbeats suspended (REQ-HB)"}
+    expected:
+      vehicle:
+        - {within_s: 10, action: disarm, note: "Armed and landed + GCS failsafe -> disarm; DISARM_DELAY may disarm even earlier", source: "https://ardupilot.org/copter/docs/gcs-failsafe.html"}
+      gcs:
+        - "Client: beforeunload handler shows a 'vehicle is ARMED' prompt when the user closes or navigates away while armed (best effort only)"
+        - "Server: does not send any arm/disarm itself when the client disappears (disarm is left to vehicle logic / pilot)"
+    must_not:
+      - "Vehicle remains armed indefinitely with nobody watching because server heartbeats continue (and DISARM_DELAY=0)"
+    sitl:
+      steps:
+        - "Arm in LOITER on ground, close tab, confirm beforeunload prompt appeared; force-kill and verify disarm via STATUSTEXT"
+      source: "https://developer.mozilla.org/en-US/docs/Web/API/Window/beforeunload_event"
+    notes: "beforeunload requires prior user interaction and is not fired on crash; treat it as a convenience only."
+
+  # ---------------------------------------------------------------- reload during jobs
+  - id: reload_during_parameter_write
+    title: "Page refresh / navigation in the middle of a 200-parameter write job"
+    kind: gcs
+    severity: major
+    likelihood: frequent
+    firmware: "4.6"
+    preconditions:
+      mode: STABILIZE
+      armed: false
+      altitude_m: 0
+      distance_from_home_m: 0
+      gps: 3d_fix
+      battery_pct: 100
+      rc: present
+      gcs_link: present
+    config: {}
+    events:
+      - {t_s: 0, event: operator_command, detail: "Write 200 params (POST /params job)"}
+      - {t_s: 4, event: other, detail: "F5 / navigate away / bfcache restore of an older snapshot"}
+      - {t_s: 6, event: other, detail: "Page reloaded and polling again"}
+    expected:
+      vehicle:
+        - {action: none, note: "Each PARAM_SET is independent; vehicle acknowledges each with PARAM_VALUE. No ArduPilot-side transaction/rollback exists", source: "https://mavlink.io/en/services/parameter.html"}
+      gcs:
+        - "Server: job continues to completion (or explicit failure) after the client disconnects; every param is verified by its PARAM_VALUE echo with retry (REQ-JOB)"
+        - "Server: GET /jobs returns job_id, state (running/done/failed), done/total count and list of params not confirmed"
+        - "Client on reload: discovers the running/finished job via GET /jobs and shows progress/result; the write button is disabled while a job runs"
+        - "Client on pageshow with event.persisted=true (bfcache restore) refreshes all state from the server before enabling controls"
+        - "Server: a second POST /params while a param job is running returns 409, not a second concurrent job"
+    must_not:
+      - "Job silently aborted at a half-written state with UI reporting nothing"
+      - "Reload re-submits the same write (double write) or shows stale 'unsaved' values as if never written"
+      - "Restored bfcache page shows progress bar frozen at the old percentage"
+    sitl:
+      steps:
+        - "Start a large param write from UI; after ~40% press F5; also repeat with history.back() then forward() to exercise bfcache"
+        - "Poll GET /jobs from curl; compare vehicle params (param fetch in MAVProxy on a second link) to intended values"
+      source: "https://web.dev/articles/bfcache"
+    notes: "Parameters that need reboot (e.g. SERIALx_PROTOCOL) remain pending; UI should say so after reload."
+
+  - id: reload_during_mission_upload_in_flight
+    title: "Page refresh during a mission upload while the copter is in AUTO"
+    kind: gcs
+    severity: hazardous
+    likelihood: occasional
+    firmware: "4.6"
+    preconditions:
+      mode: AUTO
+      armed: true
+      altitude_m: 50
+      distance_from_home_m: 200
+      gps: 3d_fix
+      battery_pct: 65
+      rc: present
+      gcs_link: present
+    config: {}
+    events:
+      - {t_s: 0, event: operator_command, detail: "Upload modified 80-item mission (MISSION_COUNT ... MISSION_ITEM_INT)"}
+      - {t_s: 2, event: other, detail: "Page refreshed mid-transfer"}
+    expected:
+      vehicle:
+        - {action: keeps_old_or_new_mission_whole, note: "MAVLink mission protocol: the transfer only completes with MISSION_ACK; an incomplete transfer times out and the receiver keeps its previous mission", source: "https://mavlink.io/en/services/mission.html"}
+      gcs:
+        - "Server: upload job runs to MISSION_ACK (or times out) independent of the client; result recorded in GET /jobs (REQ-JOB)"
+        - "Server: after the job, reads back MISSION_COUNT/items and compares to the uploaded plan; job is 'done' only if they match"
+        - "Client on reload: shows the vehicle mission as authoritative and flags if it differs from the localStorage plan"
+        - "Client: localStorage plan is only marked 'synced' after the server reports a verified upload"
+    must_not:
+      - "Vehicle ends up with a partial mission (e.g. first N items + stale tail) and UI shows the new plan as uploaded"
+      - "Reload restarts the upload automatically"
+    sitl:
+      steps:
+        - "Fly AUTO mission; upload an edited mission; refresh at ~30% (watch MISSION_REQUEST_INT in tlog)"
+        - "After 10 s, 'wp list' from MAVProxy on a second port and diff with both plans"
+      source: "https://mavlink.io/en/services/mission.html"
+    notes: "ArduPilot behaviour if a mission is replaced during AUTO (current index retention) should be verified in SITL; GCS should warn before uploading in AUTO."
+
+  # ---------------------------------------------------------------- hidden tab / throttling
+  - id: hidden_tab_stale_telemetry_command
+    title: "Tab hidden for >5 min (intensive throttling) and operator acts on a stale view on return"
+    kind: gcs
+    severity: hazardous
+    likelihood: probable
+    firmware: "4.6"
+    preconditions:
+      mode: LOITER
+      armed: true
+      altitude_m: 25
+      distance_from_home_m: 150
+      gps: 3d_fix
+      battery_pct: 50
+      rc: present
+      gcs_link: present
+    config:
+      FS_GCS_ENABLE: {value: 1, why: "RTL on GCS loss", source: "https://ardupilot.org/copter/docs/gcs-failsafe.html"}
+    events:
+      - {t_s: 0, event: other, detail: "Operator switches to another tab/minimises window; visibilityState=hidden"}
+      - {t_s: 1, event: other, detail: "Chrome aligns timers to 1 s; polling drops from ~7 Hz to <=1 Hz"}
+      - {t_s: 300, event: other, detail: "Intensive throttling: chained timers run once per minute"}
+      - {t_s: 330, event: other, detail: "Meanwhile the vehicle drifted/changed mode (pilot switched to ALT_HOLD)"}
+      - {t_s: 360, event: operator_command, detail: "Operator returns and immediately clicks 'Goto here' based on the last rendered map"}
+    expected:
+      vehicle:
+        - {action: none_unless_failsafe, note: "Vehicle behaviour depends on whether heartbeats stopped; see gcs notes", source: "https://ardupilot.org/copter/docs/gcs-failsafe.html"}
+      gcs:
+        - "Client: on visibilitychange to visible, immediately polls, marks all telemetry stale until the first fresh response, and disables command buttons until then"
+        - "Client: shows age of telemetry (REQ-AGE) and greys out map vehicle icon when age > 1.5 s"
+        - "Server: rejects the goto with 409 if the request's telemetry seq is >2 s old or expected mode != actual mode (REQ-CMD)"
+        - "Server: REQ-HB presence must tolerate 1 Hz hidden polling (PRESENCE_TIMEOUT_S >= 3 s) but will lapse under 1/min intensive throttling - the client must warn (visible + audible) before that, and the operator must know a hidden tab >5 min can trigger GCS failsafe"
+    must_not:
+      - "Command sent using map/telemetry rendered minutes ago without any staleness indication"
+      - "Queued requests from the throttled period are flushed in a burst on return"
+    sitl:
+      steps:
+        - "Launch Chrome with --enable-features=IntensiveWakeUpThrottling:grace_period_seconds/10 to shorten the 5-minute threshold"
+        - "Hide tab 30 s; change mode via MAVProxy on a second link; return and click goto within 200 ms"
+        - "Verify 409 from server (DevTools network) and no SET_POSITION_TARGET in tlog"
+      source: "https://developer.chrome.com/blog/timer-throttling-in-chrome-88"
+    notes: "Page Visibility API: https://developer.mozilla.org/en-US/docs/Web/API/Page_Visibility_API . Firefox also throttles background timers to >=1 s: https://developer.mozilla.org/en-US/docs/Web/API/Window/setTimeout#timeouts_in_inactive_tabs . Chrome may also freeze or discard background tabs (Page Lifecycle): https://developer.chrome.com/docs/web-platform/page-lifecycle-api . Audio output in the last 30 s exempts a page from intensive throttling, so audible alerts help keep polling alive, but must not be relied upon."
+
+  # ---------------------------------------------------------------- server crash / restart
+  - id: server_crash_in_flight_with_gcs_failsafe
+    title: "GCS server process killed while flying, browser left open"
+    kind: combined
+    severity: hazardous
+    likelihood: occasional
+    firmware: "4.6"
+    preconditions:
+      mode: AUTO
+      armed: true
+      altitude_m: 40
+      distance_from_home_m: 400
+      gps: 3d_fix
+      battery_pct: 60
+      rc: present
+      gcs_link: present
+    config:
+      FS_GCS_ENABLE: {value: 1, why: "RTL on GCS heartbeat loss", source: "https://ardupilot.org/copter/docs/gcs-failsafe.html"}
+      FS_GCS_TIMEOUT: {value: 5, why: "default", source: "https://ardupilot.org/copter/docs/parameters.html#fs-gcs-timeout"}
+    events:
+      - {t_s: 0, event: other, detail: "kill -9 <server pid> (or unhandled exception)"}
+      - {t_s: 5, event: gcs_link_loss, detail: "No heartbeats from GCS"}
+    expected:
+      vehicle:
+        - {within_s: 7, mode: RTL, note: "GCS failsafe", source: "https://ardupilot.org/copter/docs/gcs-failsafe.html"}
+      gcs:
+        - "Client: within 1 s of failed/timed-out polls (each fetch with AbortSignal.timeout ~1 s) shows full-screen red 'GCS SERVER DOWN - telemetry not live' and freezes values as stale"
+        - "Client: disables all command buttons; does not queue commands for later"
+        - "Client: retries with backoff and, when the server returns, reloads state from it without re-sending anything"
+    must_not:
+      - "Browser keeps showing last telemetry as if live (no stale indication)"
+      - "Commands clicked while server is down are delivered later on reconnect"
+    sitl:
+      steps:
+        - "Fly AUTO in SITL; kill -9 the server; screenshot UI at 1 s and 6 s; verify RTL in SITL console"
+      source: "https://developer.mozilla.org/en-US/docs/Web/API/AbortSignal/timeout_static"
+    notes: "fetch() has no default timeout; without AbortSignal a hung server can leave requests pending for minutes."
+
+  - id: server_restart_in_flight_no_side_effects
+    title: "Server restarted (systemd/user) while the copter is airborne"
+    kind: gcs
+    severity: catastrophic
+    likelihood: occasional
+    firmware: "4.6"
+    preconditions:
+      mode: RTL
+      armed: true
+      altitude_m: 30
+      distance_from_home_m: 250
+      gps: 3d_fix
+      battery_pct: 55
+      rc: present
+      gcs_link: present
+    config: {}
+    events:
+      - {t_s: 0, event: other, detail: "Server restarted (after crash in previous scenario or by operator)"}
+      - {t_s: 2, event: gcs_link_restore, detail: "Server reconnects and starts receiving telemetry"}
+    expected:
+      vehicle:
+        - {mode: RTL, note: "Vehicle stays in its failsafe mode after GCS returns; it does not revert", source: "https://ardupilot.org/copter/docs/gcs-failsafe.html"}
+      gcs:
+        - "Server: startup sends only HEARTBEAT, stream-rate/REQUEST_MESSAGE requests and read-only fetches (param/mission download) (REQ-BOOT)"
+        - "Server: never sends MAV_CMD_PREFLIGHT_REBOOT_SHUTDOWN, MAV_CMD_COMPONENT_ARM_DISARM, SET_MODE, MISSION_CLEAR_ALL, MISSION_COUNT, PARAM_SET, DO_SET_HOME, preflight calibration, or any persisted job on startup"
+        - "Server: does not 'resume' an interrupted param/mission job; marks it 'interrupted' in GET /jobs"
+        - "Server: if the vehicle is armed at startup, full param download is deferred or rate-limited so telemetry is not starved on a low-bandwidth radio"
+    must_not:
+      - "Any vehicle-state-changing MAVLink message in the tlog within the first 60 s after restart without an operator action"
+      - "Vehicle reboot or disarm in flight caused by startup routine"
+    sitl:
+      steps:
+        - "Record tlog with MAVProxy on a separate output (--out udp:127.0.0.1:14560); restart the server mid-RTL"
+        - "Filter tlog with mavlogdump.py --types COMMAND_LONG,COMMAND_INT,SET_MODE,MISSION_COUNT,MISSION_CLEAR_ALL,PARAM_SET from restart time: expect only REQUEST_MESSAGE/SET_MESSAGE_INTERVAL style commands"
+      source: "https://mavlink.io/en/messages/common.html"
+    notes: "Severity catastrophic because a reboot command in flight drops the vehicle."
+
+  # ---------------------------------------------------------------- OS sleep / suspend
+  - id: laptop_suspend_in_flight_low_battery
+    title: "Laptop lid closed / OS suspend in flight, combined with low battery"
+    kind: combined
+    severity: hazardous
+    likelihood: probable
+    firmware: "4.6"
+    preconditions:
+      mode: AUTO
+      armed: true
+      altitude_m: 50
+      distance_from_home_m: 600
+      gps: 3d_fix
+      battery_pct: 35
+      rc: present
+      gcs_link: present
+    config:
+      FS_GCS_ENABLE: {value: 1, why: "RTL on GCS loss", source: "https://ardupilot.org/copter/docs/gcs-failsafe.html"}
+      BATT_FS_LOW_ACT: {value: 2, why: "RTL on low battery", source: "https://ardupilot.org/copter/docs/failsafe-battery.html"}
+      BATT_FS_CRT_ACT: {value: 1, why: "LAND on critical battery", source: "https://ardupilot.org/copter/docs/failsafe-battery.html"}
+    events:
+      - {t_s: 0, event: other, detail: "systemctl suspend / lid close; all processes frozen, USB radio powered down"}
+      - {t_s: 5, event: gcs_link_loss}
+      - {t_s: 60, event: battery_low}
+      - {t_s: 180, event: other, detail: "Resume; /dev/ttyUSB0 may be re-enumerated as ttyUSB1, UDP socket survives but buffered datagrams are stale"}
+    expected:
+      vehicle:
+        - {within_s: 7, mode: RTL, note: "GCS failsafe", source: "https://ardupilot.org/copter/docs/gcs-failsafe.html"}
+        - {note: "Battery low while already in RTL: RTL continues; critical -> LAND", source: "https://ardupilot.org/copter/docs/failsafe-battery.html"}
+      gcs:
+        - "Server: detects resume (wall-clock vs CLOCK_MONOTONIC jump, or CLOCK_BOOTTIME) and treats the link as freshly reconnected: discards buffered messages older than resume, re-requests streams"
+        - "Server: reopens the serial device by stable path (/dev/serial/by-id/...) if the old fd returns EIO"
+        - "Client: after resume shows 'host was suspended for N s' and stale markers until fresh telemetry arrives; does not replay commands"
+        - "GCS warns at connect time if OS power settings allow sleep on lid close / idle (or inhibits sleep while armed, e.g. systemd-inhibit)"
+    must_not:
+      - "After resume, UI shows pre-suspend position/battery as current"
+      - "Server wedged on a dead file descriptor requiring manual restart"
+      - "Timeouts computed with time.monotonic() treat the 180 s suspend as ~0 s and declare the link 'fine'"
+    sitl:
+      steps:
+        - "SITL on a second machine (or container), GCS on test laptop connected via UDP and via socat pty"
+        - "rtcwake -m mem -s 60 on the GCS laptop during AUTO; set SIM_BATT_VOLTAGE low during suspend"
+        - "After resume: check server log for resume detection, reconnect time, and UI staleness banner"
+      source: "https://man7.org/linux/man-pages/man8/rtcwake.8.html"
+    notes: "CLOCK_MONOTONIC does not count time in suspend; CLOCK_BOOTTIME does (https://man7.org/linux/man-pages/man2/clock_gettime.2.html). USB devices are generally reset/re-enumerated across suspend unless USB persist applies (https://docs.kernel.org/driver-api/usb/persist.html). Battery-failsafe ordering per BATT_FS docs; mode priorities in events.cpp."
+
+  - id: server_process_frozen_sigstop
+    title: "Host freezes (SIGSTOP / swap thrash) - server alive but not scheduled"
+    kind: gcs
+    severity: major
+    likelihood: occasional
+    firmware: "4.6"
+    preconditions:
+      mode: LOITER
+      armed: true
+      altitude_m: 20
+      distance_from_home_m: 80
+      gps: 3d_fix
+      battery_pct: 70
+      rc: present
+      gcs_link: present
+    config:
+      FS_GCS_ENABLE: {value: 1, why: "RTL on GCS loss", source: "https://ardupilot.org/copter/docs/gcs-failsafe.html"}
+    events:
+      - {t_s: 0, event: other, detail: "kill -STOP <server pid>"}
+      - {t_s: 5, event: gcs_link_loss}
+      - {t_s: 30, event: other, detail: "kill -CONT <server pid>"}
+    expected:
+      vehicle:
+        - {within_s: 7, mode: RTL, source: "https://ardupilot.org/copter/docs/gcs-failsafe.html"}
+      gcs:
+        - "Client: polls time out (1 s) and UI shows 'server not responding'"
+        - "Server on SIGCONT: detects a >2 s scheduler gap, drains/discards the backlog of queued HTTP command requests older than 2 s (409), and does not execute them"
+        - "Server: reports in telemetry that the vehicle is now in RTL due to GCS failsafe"
+    must_not:
+      - "Commands clicked during the freeze are executed in a burst after SIGCONT"
+    sitl:
+      steps:
+        - "During LOITER click several commands while server is SIGSTOPped; SIGCONT; inspect tlog for any of them"
+      source: "https://man7.org/linux/man-pages/man7/signal.7.html"
+    notes: "Requests buffered in the TCP listen backlog are accepted after SIGCONT; they need server-side freshness checks (REQ-CMD)."
+
+  # ---------------------------------------------------------------- USB radio
+  - id: usb_radio_unplug_replug_path_change
+    title: "USB telemetry radio unplugged and replugged in flight; device path changes"
+    kind: combined
+    severity: major
+    likelihood: probable
+    firmware: "4.6"
+    preconditions:
+      mode: AUTO
+      armed: true
+      altitude_m: 40
+      distance_from_home_m: 300
+      gps: 3d_fix
+      battery_pct: 60
+      rc: present
+      gcs_link: present
+    config:
+      FS_GCS_ENABLE: {value: 1, why: "RTL on GCS loss", source: "https://ardupilot.org/copter/docs/gcs-failsafe.html"}
+      FS_OPTIONS: {value: 2, why: "Bit 1: continue AUTO mission on GCS failsafe (common for survey work)", source: "https://ardupilot.org/copter/docs/parameters.html#fs-options"}
+    events:
+      - {t_s: 0, event: gcs_link_loss, detail: "Radio unplugged (cable knocked)"}
+      - {t_s: 10, event: other, detail: "Replugged; enumerates as /dev/ttyUSB1 (old fd on ttyUSB0 dead)"}
+      - {t_s: 12, event: gcs_link_restore}
+    expected:
+      vehicle:
+        - {within_s: 7, mode: AUTO, note: "GCS failsafe triggers but FS_OPTIONS bit1 continues the mission", source: "https://ardupilot.org/copter/docs/gcs-failsafe.html"}
+      gcs:
+        - "Server: within 1 s reports 'vehicle link lost' (no MAVLink bytes / serial exception), separately from 'server down'"
+        - "Server: retries opening the configured /dev/serial/by-id/<radio> path; reconnects automatically within 3 s of replug without an operator action"
+        - "Server: after reconnect re-syncs mode/armed/mission seq before enabling commands"
+        - "Client: shows link-lost banner with elapsed time and last known position, all commands disabled"
+    must_not:
+      - "Server crashes with an unhandled SerialException"
+      - "Server keeps reporting 'connected' because the HTTP side is healthy"
+      - "Reconnects to a different serial device (e.g. another vehicle's radio) without telling the operator (check sysid)"
+    sitl:
+      steps:
+        - "socat PTY,link=/tmp/ttyRADIO,raw,echo=0 TCP:127.0.0.1:5760 ; point server at /tmp/ttyRADIO"
+        - "kill socat (unplug), wait 10 s, restart socat with a different link name and update the symlink /tmp/ttyRADIO (re-enumeration)"
+        - "On hardware: physically unplug SiK radio; verify udevadm monitor shows new node"
+      source: "https://pyserial.readthedocs.io/en/latest/pyserial_api.html"
+    notes: "Mission Planner users report hangs on connection loss: https://discuss.ardupilot.org/t/mission-planner-hangs-on-loosing-connection/31947"
+
+  # ---------------------------------------------------------------- remote browser network loss
+  - id: browser_server_network_loss_heartbeat_continues
+    title: "Remote browser loses network to the server while vehicle link is fine (GCS failsafe defeated)"
+    kind: gcs
+    severity: hazardous
+    likelihood: probable
+    firmware: "4.6"
+    preconditions:
+      mode: GUIDED
+      armed: true
+      altitude_m: 30
+      distance_from_home_m: 200
+      gps: 3d_fix
+      battery_pct: 60
+      rc: absent
+      gcs_link: present
+    config:
+      FS_GCS_ENABLE: {value: 1, why: "GCS is the only control link (no RC); GCS loss must RTL", source: "https://ardupilot.org/copter/docs/gcs-failsafe.html"}
+      SYSID_MYGCS: {value: 255, why: "Server heartbeats use this sysid", source: "https://ardupilot.org/copter/docs/parameters.html#sysid-mygcs"}
+    events:
+      - {t_s: 0, event: other, detail: "Wi-Fi/VPN between operator tablet and server drops; server <-> vehicle radio fine"}
+      - {t_s: 3, event: other, detail: "PRESENCE_TIMEOUT_S expires"}
+      - {t_s: 8, event: gcs_link_loss, detail: "Vehicle sees no GCS heartbeat (only if REQ-HB implemented)"}
+    expected:
+      vehicle:
+        - {within_s: 10, mode: RTL, note: "Only happens if the server stops heartbeats; otherwise vehicle hovers in GUIDED indefinitely", source: "https://ardupilot.org/copter/docs/gcs-failsafe.html"}
+      gcs:
+        - "Server: stops HEARTBEAT within PRESENCE_TIMEOUT_S (3 s) of last client poll (REQ-HB); logs and records the event"
+        - "Server: GET /status exposes presence state (last_client_poll_age_ms, heartbeat_suspended)"
+        - "Client: shows 'connection to GCS server lost' within 1 s of failed polls"
+        - "Server: when a client returns, resumes heartbeat and sends no mode change"
+    must_not:
+      - "Server continues heartbeating for an absent operator (vehicle with no RC flies on with nobody in control)"
+    sitl:
+      steps:
+        - "Run server on host A, browser on host B; on A: iptables -A INPUT -p tcp --dport <http_port> -s <B> -j DROP"
+        - "Verify in tlog that HEARTBEAT from sysid 255 stops ~3 s later and SITL enters RTL ~5 s after that"
+      source: "https://discuss.ardupilot.org/t/mavproxy-heartbeat-creating-a-gcs-failsafe-problem/16598"
+    notes: "ArduPilot resets the GCS failsafe timer on any HEARTBEAT from SYSID_MYGCS (GCS_Common.cpp); it cannot know whether a human watches. Alternative if heartbeat gating is undesired: require FS_GCS-independent protection (RC) and show a persistent warning that GCS failsafe is ineffective with remote clients."
+
+  # ---------------------------------------------------------------- multiple clients
+  - id: two_tabs_conflicting_commands
+    title: "Two browser tabs/clients send conflicting commands"
+    kind: gcs
+    severity: major
+    likelihood: probable
+    firmware: "4.6"
+    preconditions:
+      mode: GUIDED
+      armed: true
+      altitude_m: 30
+      distance_from_home_m: 100
+      gps: 3d_fix
+      battery_pct: 70
+      rc: present
+      gcs_link: present
+    config: {}
+    events:
+      - {t_s: 0, event: operator_command, detail: "Tab A: goto point P1"}
+      - {t_s: 0.3, event: operator_command, detail: "Tab B (forgotten/old tab or second operator): RTL"}
+      - {t_s: 1, event: operator_command, detail: "Tab A: change mode to AUTO"}
+    expected:
+      vehicle:
+        - {note: "Vehicle executes whatever commands arrive last; it has no notion of GCS ownership beyond sysid", source: "https://mavlink.io/en/services/heartbeat.html"}
+      gcs:
+        - "Server: only the client holding the control lease may send vehicle commands; others get 403 'read-only observer' (REQ-LEASE)"
+        - "Server: taking control requires explicit confirmation; previous holder is notified immediately"
+        - "Server: commands carry expected-state preconditions; Tab A's 'AUTO' is rejected (409) if the vehicle mode changed since A's view (REQ-CMD)"
+        - "Client: every tab shows the number of connected clients and who holds control"
+    must_not:
+      - "Two clients interleave commands without either being told"
+      - "A background tab with stale state silently overrides the active operator"
+    sitl:
+      steps:
+        - "Open UI in two windows; script both with Playwright to send commands within 300 ms; check HTTP status codes and tlog"
+      source: "https://ardupilot.org/copter/docs/ac2_guidedmode.html"
+    notes: "localStorage is shared between same-origin tabs; use the 'storage' event to notice concurrent plan edits (https://developer.mozilla.org/en-US/docs/Web/API/Window/storage_event)."
+
+  - id: stale_plan_tab_overwrites_vehicle_mission
+    title: "Old tab with stale mission plan uploads over the newer vehicle mission"
+    kind: gcs
+    severity: hazardous
+    likelihood: occasional
+    firmware: "4.6"
+    preconditions:
+      mode: AUTO
+      armed: true
+      altitude_m: 60
+      distance_from_home_m: 500
+      gps: 3d_fix
+      battery_pct: 55
+      rc: present
+      gcs_link: present
+    config: {}
+    events:
+      - {t_s: 0, event: other, detail: "Tab B (opened yesterday) holds plan v1 in memory; Tab A uploaded plan v2 to vehicle earlier"}
+      - {t_s: 10, event: operator_command, detail: "Tab B clicks Upload (plan v1)"}
+    expected:
+      vehicle:
+        - {note: "If accepted, vehicle mission is replaced and AUTO continues on the new item list", source: "https://ardupilot.org/copter/docs/auto-mode.html"}
+      gcs:
+        - "Server: upload request includes base_mission_hash; server compares with current vehicle mission (read via MISSION_REQUEST_LIST or cached after last verified upload) and returns 409 on mismatch (REQ-PLAN)"
+        - "Server: uploading while armed in AUTO requires an explicit 'in-flight upload' confirmation flag"
+        - "Client: on 409, shows a diff (v1 vs vehicle) and offers 'download vehicle mission'"
+    must_not:
+      - "Stale plan uploaded silently while the vehicle is flying a newer mission"
+      - "Tab B's in-memory plan written back to localStorage, clobbering Tab A's v2"
+    sitl:
+      steps:
+        - "Open tab B, upload v2 from tab A, start AUTO, click Upload in tab B; expect 409 and unchanged 'wp list'"
+      source: "https://mavlink.io/en/services/mission.html"
+    notes: "MAVLink mission protocol has an opaque_id in MISSION_ACK/MISSION_CURRENT in newer versions that can serve as the hash; check ArduPilot support."
+
+  # ---------------------------------------------------------------- localStorage
+  - id: localstorage_corrupt_or_cleared_plan
+    title: "localStorage cleared, quota exceeded or plan JSON corrupted"
+    kind: gcs
+    severity: major
+    likelihood: occasional
+    firmware: "4.6"
+    preconditions:
+      mode: STABILIZE
+      armed: false
+      altitude_m: 0
+      distance_from_home_m: 0
+      gps: 3d_fix
+      battery_pct: 100
+      rc: present
+      gcs_link: present
+    config: {}
+    events:
+      - {t_s: 0, event: other, detail: "Case A: localStorage cleared (user/browser eviction/private window)"}
+      - {t_s: 0, event: other, detail: "Case B: plan JSON truncated ('{\"items\":[{...' ) or wrong schema"}
+      - {t_s: 0, event: other, detail: "Case C: setItem throws QuotaExceededError while saving a large plan/layout"}
+      - {t_s: 5, event: operator_command, detail: "Operator clicks Upload"}
+    expected:
+      vehicle:
+        - {action: none, note: "No mission transfer should occur", source: "https://mavlink.io/en/services/mission.html"}
+      gcs:
+        - "Client: JSON.parse wrapped in try/catch with schema validation; on failure loads an empty plan, keeps the raw string as a backup key, and shows 'saved plan corrupt'"
+        - "Client: Upload is disabled for an empty plan or one failing validation (no takeoff/home, zero items, NaN coordinates, lat/lon out of range)"
+        - "Client: QuotaExceededError on setItem is caught, user told 'plan NOT saved', app keeps running"
+        - "Server: POST /mission rejects 0-item or invalid plans with 400 (defence in depth, does not trust client)"
+        - "Client: layout corruption falls back to default layout, keeping critical alerts visible"
+    must_not:
+      - "Uncaught exception leaves a blank page (operator loses telemetry view)"
+      - "Empty or partial plan uploaded, clearing the vehicle mission"
+    sitl:
+      steps:
+        - "DevTools console: localStorage.setItem('<plan key>', '{\"items\":[{\"lat\":'); reload"
+        - "localStorage.clear(); reload; click Upload -> expect disabled / 400"
+        - "Fill quota: for(i=0;;i++) localStorage.setItem('x'+i,'a'.repeat(1e6)) until it throws; then edit plan and save"
+      source: "https://developer.mozilla.org/en-US/docs/Web/API/Storage/setItem"
+    notes: "Quotas/eviction: https://developer.mozilla.org/en-US/docs/Web/API/Storage_API/Storage_quotas_and_eviction_criteria (localStorage ~5 MiB per origin). Safari may evict script-writable storage after 7 days without interaction."
+
+  # ---------------------------------------------------------------- clock / CPU
+  - id: clock_jump_breaks_timeouts
+    title: "Wall-clock jump (NTP step, manual change) during a flight and during a job"
+    kind: gcs
+    severity: major
+    likelihood: occasional
+    firmware: "4.6"
+    preconditions:
+      mode: LOITER
+      armed: true
+      altitude_m: 20
+      distance_from_home_m: 50
+      gps: 3d_fix
+      battery_pct: 70
+      rc: present
+      gcs_link: present
+    config: {}
+    events:
+      - {t_s: 0, event: operator_command, detail: "Mission upload job running"}
+      - {t_s: 2, event: other, detail: "date -s '+1 hour' on host (and separately '-1 hour')"}
+    expected:
+      vehicle:
+        - {action: none, note: "Vehicle uses its own clocks", source: "https://ardupilot.org/copter/docs/gcs-failsafe.html"}
+      gcs:
+        - "Server: all timeouts, heartbeat intervals, link-loss detection and presence timers use time.monotonic(), never time.time()"
+        - "Client: staleness uses performance.now(), not Date.now()"
+        - "Server: job neither instantly times out (forward jump) nor hangs forever (backward jump)"
+        - "Server: GCS heartbeat stays at 1 Hz across the jump"
+    must_not:
+      - "Link shown as lost / failsafe banner on a forward jump while telemetry is flowing"
+      - "Heartbeat stops for an hour after a backward jump (vehicle GCS failsafe triggered by the GCS's own bug)"
+    sitl:
+      steps:
+        - "Run server under faketime or in a container with CAP_SYS_TIME; step the clock during upload; check tlog HEARTBEAT spacing"
+      source: "https://docs.python.org/3/library/time.html#time.monotonic"
+    notes: "performance.now() is monotonic: https://developer.mozilla.org/en-US/docs/Web/API/Performance/now"
+
+  - id: cpu_overload_delayed_command
+    title: "Host CPU overload / low FPS: UI lags, commands arrive late"
+    kind: gcs
+    severity: major
+    likelihood: probable
+    firmware: "4.6"
+    preconditions:
+      mode: GUIDED
+      armed: true
+      altitude_m: 15
+      distance_from_home_m: 40
+      gps: 3d_fix
+      battery_pct: 60
+      rc: present
+      gcs_link: present
+    config: {}
+    events:
+      - {t_s: 0, event: other, detail: "stress-ng --cpu 0 + camera feed decoding; browser drops to ~2 FPS, event loop tasks >1 s"}
+      - {t_s: 5, event: operator_command, detail: "Operator clicks 'Brake' / 'Land'"}
+    expected:
+      vehicle:
+        - {note: "Executes command when received", source: "https://ardupilot.org/copter/docs/ac2_guidedmode.html"}
+      gcs:
+        - "Client: measures main-thread lag (e.g. long tasks / rAF gap) and shows 'UI degraded' when >500 ms; auto-reduces map/camera rendering first"
+        - "Server: logs receipt-to-send latency of every command; safety commands (LAND, BRAKE, RTL) are exempt from staleness rejection but still logged"
+        - "Server: MAVLink receive/heartbeat loop runs on its own thread/process so HTTP or video load cannot delay heartbeats >1.5 s"
+    must_not:
+      - "Non-safety commands (goto, mode AUTO) executed several seconds after click based on an old view without REQ-CMD checks"
+      - "Server heartbeat gaps caused by camera/HTTP load"
+    sitl:
+      steps:
+        - "stress-ng --cpu $(nproc) --timeout 60s while flying GUIDED in SITL; measure click->COMMAND_LONG latency in tlog vs DevTools timestamp"
+      source: "https://developer.mozilla.org/en-US/docs/Web/API/PerformanceLongTaskTiming"
+    notes: "Exempting safety-reducing commands from staleness rejection avoids blocking the operator from stopping the vehicle."
+
+  # ---------------------------------------------------------------- display / camera
+  - id: critical_alert_hidden_by_zoom_or_small_screen
+    title: "Browser zoom / small screen / custom layout hides failsafe alerts"
+    kind: combined
+    severity: major
+    likelihood: probable
+    firmware: "4.6"
+    preconditions:
+      mode: LOITER
+      armed: true
+      altitude_m: 25
+      distance_from_home_m: 120
+      gps: 3d_fix
+      battery_pct: 30
+      rc: present
+      gcs_link: present
+    config:
+      BATT_FS_LOW_ACT: {value: 2, why: "RTL on low battery", source: "https://ardupilot.org/copter/docs/failsafe-battery.html"}
+    events:
+      - {t_s: 0, event: other, detail: "Browser zoom 200% or 1024x600 tablet, layout panel with alerts scrolled/collapsed"}
+      - {t_s: 10, event: battery_low}
+    expected:
+      vehicle:
+        - {within_s: 12, mode: RTL, note: "Battery low failsafe after BATT_LOW_TIMER", source: "https://ardupilot.org/copter/docs/failsafe-battery.html"}
+      gcs:
+        - "Client: failsafe / mode-change / link-loss alerts rendered in a fixed overlay outside user-configurable layout, visible at 50-300% zoom and viewport >= 360 px wide"
+        - "Client: alerts also audible (speech/beep) and require acknowledgement"
+        - "Client: layout stored in localStorage cannot hide the alert overlay or the mode/armed/battery strip"
+    must_not:
+      - "Vehicle mode changes to RTL without any visible indication in the current viewport"
+    sitl:
+      steps:
+        - "Set zoom 200% and viewport 1024x600 (DevTools device mode); set SIM_BATT_VOLTAGE below BATT_LOW_VOLT; screenshot"
+      source: "https://ardupilot.org/copter/docs/failsafe-battery.html"
+    notes: "Note: browser autoplay policy may block audio until user interaction; unlock audio on first click (https://developer.mozilla.org/en-US/docs/Web/Media/Autoplay_guide)."
+
+  - id: camera_device_unplugged
+    title: "Camera capture device (USB/HDMI grabber) unplugged during flight"
+    kind: gcs
+    severity: minor
+    likelihood: probable
+    firmware: "4.6"
+    preconditions:
+      mode: AUTO
+      armed: true
+      altitude_m: 40
+      distance_from_home_m: 300
+      gps: 3d_fix
+      battery_pct: 60
+      rc: present
+      gcs_link: present
+    config: {}
+    events:
+      - {t_s: 0, event: other, detail: "USB video grabber unplugged; MediaStreamTrack fires 'ended'"}
+      - {t_s: 20, event: other, detail: "Device replugged; 'devicechange' fires"}
+    expected:
+      vehicle:
+        - {mode: AUTO, note: "Unaffected", source: "https://ardupilot.org/copter/docs/auto-mode.html"}
+      gcs:
+        - "Client: shows 'VIDEO LOST' over the last frame (never a frozen frame presented as live)"
+        - "Client: handles 'ended' and 'devicechange' without exceptions; telemetry polling continues unaffected"
+        - "Client: re-acquires the same deviceId when it reappears (with permission prompt only if required)"
+    must_not:
+      - "Frozen last frame shown as live video"
+      - "Camera error crashes the page or stops telemetry polling"
+    sitl:
+      steps:
+        - "Use v4l2loopback device; rmmod/modprobe during flight; observe UI and DevTools console"
+      source: "https://developer.mozilla.org/en-US/docs/Web/API/MediaStreamTrack/ended_event"
+    notes: "devicechange: https://developer.mozilla.org/en-US/docs/Web/API/MediaDevices/devicechange_event"
+
+  # ---------------------------------------------------------------- combined
+  - id: browser_closed_plus_rc_loss
+    title: "Browser closed AND RC lost at the same time"
+    kind: combined
+    severity: catastrophic
+    likelihood: remote
+    firmware: "4.6"
+    preconditions:
+      mode: LOITER
+      armed: true
+      altitude_m: 30
+      distance_from_home_m: 200
+      gps: 3d_fix
+      battery_pct: 60
+      rc: present
+      gcs_link: present
+    config:
+      FS_THR_ENABLE: {value: 1, why: "RTL on RC loss", source: "https://ardupilot.org/copter/docs/radio-failsafe.html"}
+      FS_GCS_ENABLE: {value: 1, why: "RTL on GCS loss", source: "https://ardupilot.org/copter/docs/gcs-failsafe.html"}
+    events:
+      - {t_s: 0, event: other, detail: "Browser closed"}
+      - {t_s: 1, event: rc_loss}
+      - {t_s: 8, event: gcs_link_loss, detail: "Heartbeat suspended (REQ-HB)"}
+    expected:
+      vehicle:
+        - {within_s: 3, mode: RTL, note: "Radio failsafe", source: "https://ardupilot.org/copter/docs/radio-failsafe.html"}
+        - {note: "GCS failsafe while already in RTL keeps RTL (failsafe actions resolved by priority in events.cpp)", source: "https://github.com/ArduPilot/ardupilot/blob/master/ArduCopter/events.cpp"}
+      gcs:
+        - "Server: continues recording telemetry; on client return shows both failsafes and their timestamps"
+        - "Server: does not send RC_CHANNELS_OVERRIDE or any mode change to 'help' while no client is present"
+    must_not:
+      - "Server-generated traffic (e.g. RC override with stale values) masks RC failsafe"
+    sitl:
+      steps:
+        - "Close browser; param set SIM_RC_FAIL 1; verify RTL and landing; reopen page and check event log"
+      source: "https://github.com/ArduPilot/ardupilot/blob/master/libraries/SITL/SITL.cpp"
+    notes: "RC_CHANNELS_OVERRIDE from a GCS can be treated as valid RC input (RC_OVERRIDE_TIME); a GCS must never send it autonomously."

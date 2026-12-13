@@ -1,0 +1,52 @@
+# Parça Yapılandırıcı + web GCS (FastAPI arka uç, tarayıcı arayüzü).
+#
+# Sürüm yönetimi iki katmanlı (QGC tarafındaki config/versions.env + CMake düzeninin Python karşılığı):
+#   1. Bu dosya: uyumlu sürüm ARALIKLARI (bir sonraki ana sürüm hariç — kırıcı değişiklik gelmesin).
+#   2. uv.lock: aralıklar içinde test edilmiş KESİN sürümler + dosya özetleri (hash). Herkes aynı ortamı kurar.
+#      requirements*.txt dosyaları uv.lock'tan üretilir (uv'siz, yalnız pip kullananlar için).
+# Güncelleme: `make lock` (aralık içinde en yeni sürümleri çözer) -> `make test` -> commit.
+
+[project]
+name = "gcs-configurator"
+version = "0.1.0"
+description = "ArduPilot yer kontrol istasyonu: parça yapılandırıcı, uçuş ekranı, görev planlama"
+readme = "README.md"
+requires-python = ">=3.11,<3.15"
+dependencies = [
+    "fastapi>=0.115,<1",
+    "pydantic>=2.7,<3",
+    "uvicorn[standard]>=0.30,<1",
+    "pymavlink>=2.4.40,<3",
+    "pyserial>=3.5,<4",          # seri port (USB / telemetri radyosu) bağlantısı ve port listesi
+    "pyyaml>=6.0,<7",
+]
+
+[dependency-groups]
+test = [
+    "pytest>=8,<10",
+    "httpx>=0.27,<1",            # FastAPI TestClient
+    "hypothesis>=6.100,<7",      # özellik tabanlı testler
+    "schemathesis>=4,<5",        # API fuzz testi (OpenAPI şemasından)
+]
+audit = [
+    "pip-audit>=2.7,<3",         # bağımlılıklardaki bilinen açıklar
+    "bandit>=1.7,<2",            # Python kodu güvenlik taraması
+]
+dev = [
+    { include-group = "test" },
+    { include-group = "audit" },
+]
+
+[tool.uv]
+package = false                  # kurulabilir paket değil, uygulama: yalnız ortam yönetimi
+default-groups = ["test"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-p no:cacheprovider"
+markers = [
+    "sitl: ArduPilot SITL çalışıyor olmalı (yoksa atlanır)",
+]
+
+[tool.bandit]
+exclude_dirs = ["tests", ".venv"]

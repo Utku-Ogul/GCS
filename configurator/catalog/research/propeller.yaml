@@ -1,0 +1,161 @@
+# Pervane araştırma verisi. Ölçüler ürün adından/üretici sayfasından.
+presets:
+  - id: gemfan_51433_3
+    name: Gemfan Hurricane 51433 3-kanat (5.1x4.33)
+    vendor: Gemfan
+    values: {diameter_in: 5.1, pitch_in: 4.33, blades: 3}
+    sources: [https://www.getfpv.com/gemfan-hurricane-durable-51433-3-blade-propeller-set-of-4.html]
+
+  - id: hq_5x4.3x3
+    name: HQProp 5x4.3x3
+    vendor: HQProp
+    values: {diameter_in: 5, pitch_in: 4.3, blades: 3}
+    sources: [https://www.readymaderc.com/collections/multi-rotors/props]
+
+  - id: hq_7x3.5x3
+    name: HQProp 7x3.5x3
+    vendor: HQProp
+    values: {diameter_in: 7, pitch_in: 3.5, blades: 3}
+    sources: [https://www.readymaderc.com/collections/multi-rotors/props]
+
+  - id: masterairscrew_9x4.5_mr
+    name: Master Airscrew MR 9x4.5
+    vendor: Master Airscrew
+    values: {diameter_in: 9, pitch_in: 4.5, blades: 2}
+    sources: [https://www.readymaderc.com/collections/multi-rotors/props]
+
+  - id: holybro_1045
+    name: Holybro 1045 (X500 V2 kiti, 10x4.5)
+    vendor: Holybro
+    values: {diameter_in: 10, pitch_in: 4.5, blades: 2}
+    sources: [https://docs.holybro.com/drone-development-kit/px4-development-kit-x500v2]
+
+  - id: apc_10x5.5mr
+    name: APC 10x5.5 MR
+    vendor: APC
+    values: {diameter_in: 10, pitch_in: 5.5, blades: 2}
+    sources: [https://www.apcprop.com/faq/, https://www.readymaderc.com/collections/propellers]
+
+  - id: apc_11x4.7sf
+    name: APC 11x4.7 SF
+    vendor: APC
+    values: {diameter_in: 11, pitch_in: 4.7, blades: 2}
+    sources: [https://www.apcprop.com/faq/, https://www.readymaderc.com/collections/propellers]
+
+  - id: tmotor_cf_12x4
+    name: T-Motor CF 12x4
+    vendor: T-Motor
+    values: {diameter_in: 12, pitch_in: 4, blades: 2}
+    sources: [https://robotshop.com/en/t-motor-12-4-carbon-fiber-propeller-pair.html]
+
+  - id: tmotor_p13x4.4
+    name: T-Motor P13x4.4 CF
+    vendor: T-Motor
+    specs: {thrust_limit: "4.5 kg"}
+    values: {diameter_in: 13, pitch_in: 4.4, blades: 2}
+    sources: ["https://store.tmotor.com/goods.php?id=379"]
+
+  - id: tmotor_cf_14x4.8
+    name: T-Motor CF 14x4.8
+    vendor: T-Motor
+    values: {diameter_in: 14, pitch_in: 4.8, blades: 2}
+    sources: [https://store.tmotor.com/goods-354-MN3508.html]
+    notes: "MN3508 test tablosunda geçen pervane."
+
+  - id: tmotor_cf_15x5
+    name: T-Motor CF 15x5
+    vendor: T-Motor
+    values: {diameter_in: 15, pitch_in: 5, blades: 2}
+    sources: [https://RobotShop.com/products/t-motor-15-5-carbon-fiber-propeller-pair]
+
+  - id: tmotor_cf_16x5.4
+    name: T-Motor CF 16x5.4
+    vendor: T-Motor
+    values: {diameter_in: 16, pitch_in: 5.4, blades: 2}
+    sources: [https://uav-en.tmotor.com/Multirotor/Propellers/]
+    verify: true
+    notes: "Ürün sayfası doğrudan bulunamadı."
+
+  - id: tmotor_cf_18x6.1
+    name: T-Motor CF 18x6.1
+    vendor: T-Motor
+    values: {diameter_in: 18, pitch_in: 6.1, blades: 2}
+    sources: [https://www.getfpv.com/tiger-18x6-1-carbon-fiber-props-pair.html]
+
+  - id: tmotor_p20x6
+    name: T-Motor P20x6
+    vendor: T-Motor
+    values: {diameter_in: 20, pitch_in: 6, blades: 2}
+    sources: [https://store.tmotor.com/product/mn601-s-kv320-motor-navigator-type.html]
+
+  - id: tmotor_cf_22x6.6
+    name: T-Motor CF 22x6.6
+    vendor: T-Motor
+    values: {diameter_in: 22, pitch_in: 6.6, blades: 2}
+    sources: [https://www.getfpv.com/tiger-22x6-6-carbon-fiber-props-pair.html]
+
+  - id: hobbywing_mfp_24x8
+    name: Hobbywing MFP 24x8.0 (X6 Plus)
+    vendor: Hobbywing
+    values: {diameter_in: 24, pitch_in: 8, blades: 2}
+    sources: [https://www.hobbywing.com/en/products/xrotor-x6-plus269]
+
+  - id: tmotor_cf_28x9.2
+    name: T-Motor CF 28x9.2
+    vendor: T-Motor
+    values: {diameter_in: 28, pitch_in: 9.2, blades: 2}
+    sources: [https://www.getfpv.com/tiger-28x9-2-carbon-fiber-props-pair.html]
+
+  - id: tmotor_fold_30.2x9.9
+    name: T-Motor katlanır 30.2x9.9
+    vendor: T-Motor
+    values: {diameter_in: 30.2, pitch_in: 9.9, blades: 2}
+    sources: [https://www.getfpv.com/discontinued/t-motor-carbon-fiber-foldable-30-2x9-9-propeller-ccw-cw-set.html]
+    notes: "30x10 sabit hatveli ürün bulunamadı; en yakın T-Motor katlanır 30.2x9.9."
+
+  - id: hobbywing_mfp_30x11
+    name: Hobbywing MFP 30x11 (X8)
+    vendor: Hobbywing
+    values: {diameter_in: 30, pitch_in: 11, blades: 2}
+    sources: [https://www.hobbywing.com/en/products/xrotor-x8108]
+
+  - id: hobbywing_43x14
+    name: Hobbywing 43x14 (X9 Plus G2L)
+    vendor: Hobbywing
+    values: {diameter_in: 43, pitch_in: 14, blades: 2}
+    sources: [https://www.hobbywing.com/en/products/xrotor-x9-plus-g2l]
+
+  - id: gemfan_d76_5
+    name: Gemfan D76 5-kanat (76 mm / 3", ducted)
+    vendor: Gemfan
+    specs: {motor: "1408-1606", weight: "3.03 g"}
+    values: {diameter_in: 3, pitch_in: 3, blades: 5}
+    sources:
+      - https://www.getfpv.com/propellers/mini-quad-propellers/gemfan-d76-ducted-5-blade-76mm-cinewhoop-propeller-set-of-4.html
+    notes: "76 mm ≈ 3 inç; kanal (duct) içi cinewhoop pervanesi."
+
+  - id: gemfan_3520_3
+    name: Gemfan 3520 3-kanat (3.5x2.0)
+    vendor: Gemfan
+    specs: {weight: "1.8-1.92 g", auw: "250-380 g (bayi önerisi)"}
+    values: {diameter_in: 3.5, pitch_in: 2, blades: 3}
+    sources:
+      - https://betafpv.com/products/gemfan-3520-3-blade-propellers-1-5mm-shaft
+      - https://www.getfpv.com/micro-quadcopters/micro-propellers/gemfan-hurricane-3520-durable-3-blade-propeller-set-of-4-1-5mm.html
+
+  - id: gemfan_8040_3
+    name: Gemfan 8040 3-kanat (8x4.0)
+    vendor: Gemfan
+    specs: {motor: "2812 ve üstü (bayi)", weight: "10.3-11.2 g"}
+    values: {diameter_in: 8, pitch_in: 4, blades: 3}
+    sources:
+      - https://www.getfpv.com/commercial-industry-drones/cinematography-drones/gemfan-cl-cinelifter-8040-3-blade-propeller-set-of-2-reinforced-polycarbonate.html
+      - https://www.fpv24.com/en/gemfan/gemfan-8040-3-8-inch-3-blade-propeller-black-1cw1ccw
+
+  - id: gemfan_1555_cf
+    name: Gemfan 1555 karbon (15x5.5, Holybro X650)
+    vendor: Gemfan / Holybro
+    values: {diameter_in: 15, pitch_in: 5.5, blades: 2}
+    sources:
+      - https://www.flyingtech.co.uk/product/holybro-x650-spare-part-propeller-1555-1pair/
+      - https://holybro.com/products/x650-development-kit

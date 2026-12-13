@@ -1,0 +1,79 @@
+# uv.lock dosyasından üretildi — elle değiştirmeyin; `make lock` ile yenileyin.
+# Testler için (uv yoksa):  .venv/bin/pip install -r requirements-dev.txt
+-r requirements.txt
+anyio==4.16.0
+    # via
+    #   httpx
+    #   schemathesis
+certifi==2026.11.20
+    # via
+    #   httpcore
+    #   httpx
+    #   requests
+charset-normalizer==3.5.3
+    # via requests
+click==8.5.1
+    # via schemathesis
+colorama==0.4.6 ; sys_platform == 'win32'
+    # via pytest
+graphql-core==3.3.2
+    # via hypothesis-graphql
+h11==0.16.0
+    # via httpcore
+harfile==0.7.1
+    # via schemathesis
+httpcore==1.0.9
+    # via httpx
+httpx==0.29.0
+hypothesis==6.173.2
+    # via
+    #   hypothesis-graphql
+    #   schemathesis
+hypothesis-graphql==0.13.7
+    # via schemathesis
+idna==3.22
+    # via
+    #   anyio
+    #   httpx
+    #   requests
+iniconfig==2.3.1
+    # via pytest
+jsonschema-rs==0.65.0
+    # via schemathesis
+markdown-it-py==4.3.0
+    # via rich
+markupsafe==3.0.4
+    # via werkzeug
+mdurl==0.1.2
+    # via markdown-it-py
+packaging==26.4
+    # via pytest
+pluggy==1.7.0
+    # via pytest
+pygments==2.21.0
+    # via
+    #   pytest
+    #   rich
+pyrate-limiter==4.6.0
+    # via schemathesis
+pytest==9.2.0
+    # via schemathesis
+pyyaml==6.0.4
+    # via schemathesis
+requests==2.34.2
+    # via schemathesis
+rich==15.0.0
+    # via schemathesis
+schemathesis==4.35.3
+sortedcontainers==2.4.0
+    # via hypothesis
+tomli==2.5.0
+    # via schemathesis
+typing-extensions==4.16.0
+    # via
+    #   anyio
+    #   schemathesis
+urllib3==2.8.0
+    # via requests
+werkzeug==3.1.9
+    # via schemathesis

@@ -1,0 +1,31 @@
+id: rc_receiver
+title: RC Alıcı
+required: false
+max_instances: 1
+fields:
+  - {id: protocol, label: Protokol, type: select, default: crsf, options: [
+      {value: crsf, label: TBS Crossfire (CRSF)}, {value: elrs, label: ExpressLRS (CRSF)}, {value: elrs_mavlink, label: "ExpressLRS MAVLink modu (RC + telemetri)"}, {value: ghst, label: ImmersionRC Ghost},
+      {value: fport, label: FrSky FPort}, {value: srxl2, label: Spektrum SRXL2},
+      {value: sbus, label: SBUS}, {value: ppm, label: PPM}, {value: ibus, label: FlySky iBus}, {value: dsm, label: Spektrum DSM},
+      {value: none, label: "Yok (yalnız MAVLink/joystick)"}]}
+  - {id: connection, label: Bağlantı, type: select, default: uart, show_if: {protocol: [sbus, ibus, dsm, ppm]}, options: [
+      {value: rcin, label: RCIN pini}, {value: uart, label: Seri port (UART)}]}
+  - {id: port, label: Seri port, type: port, default: TELEM2, show_if: {protocol: [crsf, elrs, ghst, fport, srxl2, elrs_mavlink]}}
+  - {id: port_rcin, label: Seri port, type: port, default: TELEM2, show_if: {connection: uart}}
+  - {id: elrs_420k, label: "ELRS 420 kbaud (alıcı 420k ise)", type: bool, default: true, show_if: {protocol: elrs}}
+  - {id: fs_action, label: RC kaybında, type: select, default: 1, param: FS_THR_ENABLE, show_if: {protocol: [crsf, elrs, ghst, fport, srxl2, sbus, ppm, ibus, dsm, elrs_mavlink]}, options: [
+      {value: 1, label: RTL}, {value: 4, label: SmartRTL yoksa RTL}, {value: 3, label: Land}, {value: 5, label: SmartRTL yoksa Land},
+      {value: 7, label: Brake yoksa Land}, {value: 0, label: Kapalı (önerilmez)}]}
+  # --- gelişmiş
+  - {id: rc_protocols, label: "İzin verilen RC protokolleri (boş = hepsi)", type: bitmask, default: null, advanced: true, param: RC_PROTOCOLS, bits: [
+      {bit: 1, label: PPM}, {bit: 2, label: iBus}, {bit: 3, label: SBUS}, {bit: 4, label: "SBUS (ters)"}, {bit: 5, label: DSM}, {bit: 6, label: SUMD},
+      {bit: 7, label: SRXL}, {bit: 8, label: SRXL2}, {bit: 9, label: CRSF}, {bit: 11, label: FPort}, {bit: 12, label: FPort2}, {bit: 13, label: FastSBUS},
+      {bit: 14, label: DroneCAN}, {bit: 15, label: Ghost}, {bit: 16, label: "MAVLink radio"}]}
+  - {id: fs_thr_value, label: "Gaz failsafe eşiği", type: number, default: null, advanced: true, min: 910, max: 1100, step: 1, unit: PWM, param: FS_THR_VALUE,
+     help: "SBUS/PPM alıcılar sinyal kaybında gazı bu değerin altına düşürecek şekilde ayarlanmalı."}
+  - {id: fs_timeout, label: "RC kayıp süresi", type: number, default: null, advanced: true, min: 0.1, max: 10, step: 0.1, unit: s, param: RC_FS_TIMEOUT}
+  - {id: fs_options, label: "Failsafe istisnaları", type: bitmask, default: null, advanced: true, param: FS_OPTIONS, bits: [
+      {bit: 0, label: "Auto'da RC kaybında devam"}, {bit: 1, label: "Auto'da GCS kaybında devam"}, {bit: 2, label: "Guided'da RC kaybında devam"},
+      {bit: 3, label: "İnişteyse devam"}, {bit: 4, label: "Pilot modlarında GCS kaybında devam"}]}
+presets:
+  - {id: none, name: RC yok (joystick / MAVLink), values: {protocol: none}, sources: []}

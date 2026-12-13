@@ -1,0 +1,5 @@
+<RCC>
+    <qresource prefix="/custom/img">
+        <file alias="gcs_logo.svg">res/icons/custom_qgroundcontrol.svg</file>
+    </qresource>
+</RCC>

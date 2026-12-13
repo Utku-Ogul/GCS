@@ -1,0 +1,373 @@
+# Heavy / industrial ArduCopter golden cases.
+# Built independently from public ArduPilot docs, ArduPilot source/hwdef, Mission Planner source and
+# manufacturer pages. Initial-tune values use min/max ranges spanning (a) linear interpolation of the
+# wiki "Setting the Aircraft Up for Tuning" table and (b) Mission Planner's Initial Parameter Setup
+# formula (ConfigInitialParams.cs), because the wiki only gives 10/20/30 inch anchor points.
+#
+# Unit note for ATC accel limits:
+#   4.5 / 4.6: ATC_ACCEL_{R,P,Y}_MAX in centidegrees/s/s (0..180000)
+#   4.7:       renamed ATC_ACC_{R,P,Y}_MAX in degrees/s/s (0..1800)   (wiki commit "4.7:32192/ATC_ACCEL param rename")
+# Rangefinder: 4.5/4.6 RNGFND1_MIN_CM / RNGFND1_MAX_CM / RNGFND1_GNDCLEAR (cm); 4.7 RNGFND1_MIN / RNGFND1_MAX / RNGFND1_GNDCLR (m)
+# GPS: 4.5 GPS_TYPE / GPS_TYPE2 / GPS_POS1_X ...; 4.6+ GPS1_TYPE / GPS2_TYPE / GPS1_POS_X ...
+
+cases:
+  # ---------------------------------------------------------------------------------------------
+  - id: hexa17_cubeorangeplus_here3plus_6s_dual_mauch
+    title: "Hexa X 17in (T-Motor MN5008 KV340), Cube Orange+, Here3+ on CAN1, 2x 6S parallel each with Mauch HS-100-LV"
+    firmware: "4.5"
+    vehicle_class: "heavy_hexa_17in"
+    sources:
+      - "https://store.tmotor.com/goods.php?id=999"
+      - "https://ardupilot.org/copter/docs/common-thecubeorange-overview.html"
+      - "https://ardupilot.org/copter/docs/common-mauch-power-modules.html"
+      - "https://docs.cubepilot.org/user-guides/here-3/here-3-manual"
+    parts:
+      frame: {layout: hexa_x, motor_order: ardupilot, wheelbase_mm: 960, auw_g: 7500}
+      flight_controller: {model: "CubePilot Cube Orange+ (standard carrier)", ports: {TELEM1: 1, TELEM2: 2, GPS1: 3, GPS2: 4}, can_ports: 2, has_iomcu: true}
+      esc: {model: "T-Motor AIR 40A", protocol: pwm, firmware: other, bidirectional_dshot: false, serial_telemetry: false, telemetry_port: null, current_a: 40, max_cells: 6}
+      motor: {model: "T-Motor MN5008 Antigravity KV340", kv: 340, poles: 28, stator: "5008", max_current_a: 35}
+      propeller: {model: "T-Motor P17x5.8 carbon", diameter_in: 17, pitch_in: 5.8, blades: 2}
+      battery:
+        - {chemistry: lipo, cells: 6, capacity_mah: 16000, c_rating: 15}
+        - {chemistry: lipo, cells: 6, capacity_mah: 16000, c_rating: 15}
+      power_module:
+        - {type: analog, model: "Mauch HS-100-LV on Cube POWER1", voltage_pin: 14, current_pin: 15, max_cells: 6}
+        - {type: analog, model: "Mauch HS-100-LV on Cube POWER2", voltage_pin: 13, current_pin: 4, max_cells: 6}
+      gps: [{model: "CubePilot Here3+", interface: dronecan, port: CAN1, protocol: dronecan, role: single, has_compass: true, antenna_pos_m: [0.0, 0.0, -0.20]}]
+      rc_receiver: {model: "FrSky X8R", protocol: sbus, port: RCIN}
+      telemetry: [{model: "RFD900x", type: sik, port: TELEM1, baud: 57600}]
+    expected_params:
+      FRAME_CLASS: {value: 2, why: "Hexa", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.5.0.html#frame-class"}
+      FRAME_TYPE: {value: 1, why: "X", source: "https://ardupilot.org/copter/docs/frame-type-configuration.html"}
+      MOT_PWM_TYPE: {value: 0, why: "Normal PWM ESCs", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.5.0.html#mot-pwm-type"}
+      CAN_P1_DRIVER: {value: 1, why: "Here3+ on CAN1 -> driver 1", source: "https://ardupilot.org/copter/docs/common-uavcan-setup-advanced.html"}
+      CAN_D1_PROTOCOL: {value: 1, why: "DroneCAN", source: "https://ardupilot.org/copter/docs/common-uavcan-setup-advanced.html"}
+      GPS_TYPE: {value: 9, why: "DroneCAN GPS (4.5 name GPS_TYPE)", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.5.0.html#gps-type"}
+      GPS_POS1_Z: {min: -0.21, max: -0.19, why: "Here3+ mast antenna 0.20 m above CG; Z positive down (4.5 name GPS_POS1_Z)", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.5.0.html#gps-pos1-z"}
+      BATT_MONITOR: {value: 4, why: "Analog voltage and current (Mauch HS hall sensor)", source: "https://ardupilot.org/copter/docs/common-mauch-power-modules.html"}
+      BATT_VOLT_PIN: {value: 14, why: "Cube POWER1 voltage pin 14", source: "https://ardupilot.org/copter/docs/common-thecubeorange-overview.html"}
+      BATT_CURR_PIN: {value: 15, why: "Cube POWER1 current pin 15", source: "https://ardupilot.org/copter/docs/common-thecubeorange-overview.html"}
+      BATT2_MONITOR: {value: 4, why: "Second Mauch analog monitor", source: "https://ardupilot.org/copter/docs/common-mauch-power-modules.html"}
+      BATT2_VOLT_PIN: {value: 13, why: "Cube POWER2 voltage pin 13", source: "https://ardupilot.org/copter/docs/common-thecubeorange-overview.html"}
+      BATT2_CURR_PIN: {value: 4, why: "Cube POWER2 current pin 4", source: "https://ardupilot.org/copter/docs/common-thecubeorange-overview.html"}
+      BATT_CAPACITY: {value: 16000, why: "pack on monitor 1", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.5.0.html#batt-capacity"}
+      BATT2_CAPACITY: {value: 16000, why: "pack on monitor 2", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.5.0.html#batt2-capacity"}
+      MOT_BAT_VOLT_MAX: {min: 25.1, max: 25.3, why: "4.2 V x 6S LiPo", source: "https://ardupilot.org/copter/docs/setting-up-for-tuning.html"}
+      MOT_BAT_VOLT_MIN: {min: 19.7, max: 19.9, why: "3.3 V x 6S LiPo", source: "https://ardupilot.org/copter/docs/setting-up-for-tuning.html"}
+      INS_GYRO_FILTER: {min: 20, max: 30, why: "17in: wiki interp 40Hz@10in..20Hz@20in ~26; MP formula 27", source: "https://ardupilot.org/copter/docs/setting-up-for-tuning.html"}
+      INS_ACCEL_FILTER: {value: 10, why: "wiki initial value", source: "https://ardupilot.org/copter/docs/setting-up-for-tuning.html"}
+      ATC_ACCEL_P_MAX: {min: 55000, max: 80000, why: "17in, cdeg/s/s: wiki 4.5-era 110000@10in, 50000@20in (interp ~68000); MP formula 65700", source: "https://github.com/ArduPilot/ardupilot_wiki/blob/39349eb7b6/copter/source/docs/setting-up-for-tuning.rst"}
+      ATC_ACCEL_R_MAX: {min: 55000, max: 80000, why: "same as pitch", source: "https://github.com/ArduPilot/ardupilot_wiki/blob/39349eb7b6/copter/source/docs/setting-up-for-tuning.rst"}
+      ATC_ACCEL_Y_MAX: {min: 17000, max: 24000, why: "17in: wiki 27000@10in, 18000@20in (interp ~20700); MP 20700", source: "https://github.com/ArduPilot/MissionPlanner/blob/master/GCSViews/ConfigurationView/ConfigInitialParams.cs"}
+      ATC_RAT_RLL_FLTD: {min: 10, max: 15, why: "INS_GYRO_FILTER/2", source: "https://ardupilot.org/copter/docs/setting-up-for-tuning.html"}
+      ATC_RAT_RLL_FLTT: {min: 10, max: 15, why: "INS_GYRO_FILTER/2", source: "https://ardupilot.org/copter/docs/setting-up-for-tuning.html"}
+      ATC_RAT_PIT_FLTD: {min: 10, max: 15, why: "INS_GYRO_FILTER/2", source: "https://ardupilot.org/copter/docs/setting-up-for-tuning.html"}
+      ATC_RAT_PIT_FLTT: {min: 10, max: 15, why: "INS_GYRO_FILTER/2", source: "https://ardupilot.org/copter/docs/setting-up-for-tuning.html"}
+      ATC_RAT_YAW_FLTT: {min: 10, max: 15, why: "INS_GYRO_FILTER/2", source: "https://ardupilot.org/copter/docs/setting-up-for-tuning.html"}
+      ATC_RAT_YAW_FLTE: {value: 2, why: "wiki initial value", source: "https://ardupilot.org/copter/docs/setting-up-for-tuning.html"}
+      MOT_THST_EXPO: {min: 0.65, max: 0.75, why: "0.65@10in..0.75@20in; MP formula 0.68 for 17in", source: "https://ardupilot.org/copter/docs/setting-up-for-tuning.html"}
+    must_not_be:
+      GPS1_TYPE: {value: 9, why: "GPS1_TYPE does not exist in 4.5 (renamed in 4.6); must use GPS_TYPE"}
+      ATC_ACC_P_MAX: {value: 680, why: "4.7-only name/units; 4.5 uses ATC_ACCEL_P_MAX in cdeg/s/s"}
+    notes: "Packs in parallel, one Mauch per pack. BATT_VOLT_MULT/BATT_AMP_PERVLT are per-unit from Mauch's test sheet, so omitted. Here3+ uses DroneCAN; any SERIALx GPS protocol left at default is harmless but no serial GPS is present. MN5008 KV340 24N28P per T-Motor. Wheelbase/AUW are representative of a 960mm-class hexa, not from a single published build."
+
+  # ---------------------------------------------------------------------------------------------
+  - id: ag_sprayer_hexa_x9plus_14s_cubeorangeplus_here4
+    title: "Agricultural sprayer hexa X, Hobbywing X9 Plus (PWM, 36in), 14S LiPo, Cube Orange+, Here4 on CAN1, Mauch HS-200-HV, pump+spinner"
+    firmware: "4.6"
+    vehicle_class: "ag_sprayer_hexa_36in"
+    sources:
+      - "https://www.hobbywing.com/en/products/xrotor-x9-plus112.html"
+      - "https://ardupilot.org/copter/docs/common-sprayer.html"
+      - "https://docs.cubepilot.org/user-guides/here-4/here-4-manual"
+      - "https://ardupilot.org/copter/docs/common-mauch-power-modules.html"
+    parts:
+      frame: {layout: hexa_x, motor_order: ardupilot, wheelbase_mm: 2000, auw_g: 60000}
+      flight_controller: {model: "CubePilot Cube Orange+ (standard carrier)", ports: {TELEM1: 1, TELEM2: 2, GPS1: 3, GPS2: 4}, can_ports: 2, has_iomcu: true}
+      esc: {model: "Hobbywing XRotor X9 Plus integrated ESC (PWM 1050-1950us fixed, no throttle calibration)", protocol: pwm, firmware: other, bidirectional_dshot: false, serial_telemetry: false, telemetry_port: null, current_a: 100, max_cells: 14}
+      motor: {model: "Hobbywing X9 Plus 9620-100KV (36N40P)", kv: 100, poles: 40, stator: "9620", max_current_a: 100}
+      propeller: {model: "Hobbywing MFP 36x19", diameter_in: 36, pitch_in: 19, blades: 2}
+      battery: [{chemistry: lipo, cells: 14, capacity_mah: 30000, c_rating: 10}]
+      power_module: [{type: analog, model: "Mauch HS-200-HV on Cube POWER1", voltage_pin: 14, current_pin: 15, max_cells: 14}]
+      gps: [{model: "CubePilot Here4", interface: dronecan, port: CAN1, protocol: dronecan, role: single, has_compass: true, antenna_pos_m: [0.0, 0.0, -0.30]}]
+      rc_receiver: {model: "Herelink air unit SBUS out", protocol: sbus, port: RCIN}
+      telemetry: [{model: "Herelink", type: sik, port: TELEM1, baud: 57600}]
+    expected_params:
+      FRAME_CLASS: {value: 2, why: "Hexa", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.0.html#frame-class"}
+      FRAME_TYPE: {value: 1, why: "X", source: "https://ardupilot.org/copter/docs/frame-type-configuration.html"}
+      MOT_PWM_TYPE: {value: 0, why: "Normal PWM", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.0.html#mot-pwm-type"}
+      MOT_PWM_MIN: {value: 1050, why: "X9 Plus fixed operating pulse width 1050-1950us; wiki: use ESC's fixed range", source: "https://www.hobbywing.com/en/products/xrotor-x9-plus112.html"}
+      MOT_PWM_MAX: {value: 1950, why: "X9 Plus fixed range upper end", source: "https://ardupilot.org/copter/docs/setting-up-for-tuning.html"}
+      CAN_P1_DRIVER: {value: 1, why: "Here4 on CAN1", source: "https://docs.cubepilot.org/user-guides/here-4/here-4-manual"}
+      CAN_D1_PROTOCOL: {value: 1, why: "DroneCAN", source: "https://docs.cubepilot.org/user-guides/here-4/here-4-manual"}
+      GPS1_TYPE: {value: 9, why: "DroneCAN GPS; 4.6 name GPS1_TYPE", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.0.html#gps1-type"}
+      GPS1_POS_Z: {min: -0.31, max: -0.29, why: "antenna 0.30 m above CG (Z down positive)", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.0.html#gps1-pos-z"}
+      BATT_MONITOR: {value: 4, why: "Analog V+I Mauch", source: "https://ardupilot.org/copter/docs/common-mauch-power-modules.html"}
+      BATT_VOLT_PIN: {value: 14, why: "Cube POWER1", source: "https://ardupilot.org/copter/docs/common-thecubeorange-overview.html"}
+      BATT_CURR_PIN: {value: 15, why: "Cube POWER1", source: "https://ardupilot.org/copter/docs/common-thecubeorange-overview.html"}
+      BATT_CAPACITY: {value: 30000, why: "pack capacity", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.0.html#batt-capacity"}
+      MOT_BAT_VOLT_MAX: {min: 58.7, max: 58.9, why: "4.2 V x 14S", source: "https://ardupilot.org/copter/docs/setting-up-for-tuning.html"}
+      MOT_BAT_VOLT_MIN: {min: 46.1, max: 46.3, why: "3.3 V x 14S", source: "https://ardupilot.org/copter/docs/setting-up-for-tuning.html"}
+      BATT_LOW_VOLT: {min: 49.0, max: 51.8, why: "MP helper: (cell_min+0.3)*cells = 50.4; allow 3.5-3.7 V/cell", source: "https://github.com/ArduPilot/MissionPlanner/blob/master/GCSViews/ConfigurationView/ConfigInitialParams.cs"}
+      BATT_CRT_VOLT: {min: 47.6, max: 50.4, why: "MP helper: (cell_min+0.2)*cells = 49.0; allow 3.4-3.6 V/cell", source: "https://github.com/ArduPilot/MissionPlanner/blob/master/GCSViews/ConfigurationView/ConfigInitialParams.cs"}
+      SPRAY_ENABLE: {value: 1, why: "sprayer fitted", source: "https://ardupilot.org/copter/docs/common-sprayer.html"}
+      SERVO9_FUNCTION: {value: 22, why: "pump on AUX1", source: "https://ardupilot.org/copter/docs/common-sprayer.html"}
+      SERVO10_FUNCTION: {value: 23, why: "spinner on AUX2", source: "https://ardupilot.org/copter/docs/common-sprayer.html"}
+      INS_GYRO_FILTER: {value: 20, why: "20Hz for 20in+ props; MP formula floors at 20", source: "https://ardupilot.org/copter/docs/setting-up-for-tuning.html"}
+      INS_ACCEL_FILTER: {value: 10, why: "wiki", source: "https://ardupilot.org/copter/docs/setting-up-for-tuning.html"}
+      ATC_ACCEL_P_MAX: {min: 10000, max: 21000, why: "36in, cdeg/s/s: wiki 20000@30in; MP formula 15800 for 36in", source: "https://github.com/ArduPilot/MissionPlanner/blob/master/GCSViews/ConfigurationView/ConfigInitialParams.cs"}
+      ATC_ACCEL_R_MAX: {min: 10000, max: 21000, why: "same as pitch", source: "https://github.com/ArduPilot/ardupilot_wiki/blob/39349eb7b6/copter/source/docs/setting-up-for-tuning.rst"}
+      ATC_ACCEL_Y_MAX: {min: 7000, max: 10000, why: "wiki 9000@30in; MP floor 8000", source: "https://github.com/ArduPilot/ardupilot_wiki/blob/39349eb7b6/copter/source/docs/setting-up-for-tuning.rst"}
+      ATC_RAT_RLL_FLTD: {value: 10, why: "INS_GYRO_FILTER/2", source: "https://ardupilot.org/copter/docs/setting-up-for-tuning.html"}
+      ATC_RAT_PIT_FLTD: {value: 10, why: "INS_GYRO_FILTER/2", source: "https://ardupilot.org/copter/docs/setting-up-for-tuning.html"}
+      ATC_RAT_RLL_FLTT: {value: 10, why: "INS_GYRO_FILTER/2", source: "https://ardupilot.org/copter/docs/setting-up-for-tuning.html"}
+      ATC_RAT_PIT_FLTT: {value: 10, why: "INS_GYRO_FILTER/2", source: "https://ardupilot.org/copter/docs/setting-up-for-tuning.html"}
+      ATC_RAT_YAW_FLTT: {value: 10, why: "INS_GYRO_FILTER/2", source: "https://ardupilot.org/copter/docs/setting-up-for-tuning.html"}
+      ATC_RAT_YAW_FLTE: {value: 2, why: "wiki", source: "https://ardupilot.org/copter/docs/setting-up-for-tuning.html"}
+      MOT_THST_EXPO: {min: 0.72, max: 0.80, why: "wiki 0.75 for 20in+ (warns >0.75 needs thrust data); MP formula 0.80 cap for 36in", source: "https://ardupilot.org/copter/docs/setting-up-for-tuning.html"}
+    must_not_be:
+      GPS_TYPE: {value: 9, why: "4.6 renamed GPS_TYPE -> GPS1_TYPE"}
+    notes: "Pump on AUX1 (SERVO9), spinner on AUX2 (SERVO10). Hardware-driven sprayer params only (enable + output functions); SPRAY_PUMP_RATE etc. are mission tuning and omitted. Auxiliary RC switch (RCx_OPTION=15) depends on transmitter channel and is omitted. X9 Plus sheet lists 36N40P (40 poles), 100KV, 36x19 prop, 12-14S, 11-13 kg recommended takeoff weight/axis -> ~60 kg AUW hexa. Not a single published discourse build; composed from manufacturer + wiki docs."
+
+  # ---------------------------------------------------------------------------------------------
+  - id: x8coax_u8ii_28in_flame_pixhawk6x_here4_tf03can
+    title: "Octa-quad X8 coaxial heavy lift, T-Motor U8 II KV100 28in, FLAME 60A 12S PWM, Pixhawk 6X, Here4 CAN1, Benewake TF03-CAN on CAN2"
+    firmware: "4.7"
+    vehicle_class: "heavy_lift_x8_coax_28in"
+    sources:
+      - "https://store.tmotor.com/goods.php?id=561"
+      - "https://ardupilot.org/copter/docs/common-holybro-pixhawk6X.html"
+      - "https://ardupilot.org/copter/docs/common-benewake-tf02-lidar.html"
+      - "https://docs.cubepilot.org/user-guides/here-4/here-4-manual"
+    parts:
+      frame: {layout: x8_coax, motor_order: ardupilot, wheelbase_mm: 1600, auw_g: 30000}
+      flight_controller: {model: "Holybro Pixhawk 6X", ports: {TELEM1: 1, TELEM2: 2, GPS1: 3, GPS2: 4, TELEM3: 5, UART4: 6}, can_ports: 2, has_iomcu: true}
+      esc: {model: "T-Motor FLAME 60A 12S", protocol: pwm, firmware: other, bidirectional_dshot: false, serial_telemetry: false, telemetry_port: null, current_a: 60, max_cells: 12}
+      motor: {model: "T-Motor U8 II KV100 (36N42P)", kv: 100, poles: 42, stator: "U8", max_current_a: 30}
+      propeller: {model: "T-Motor G28x9.2", diameter_in: 28, pitch_in: 9.2, blades: 2}
+      battery: [{chemistry: lipo, cells: 12, capacity_mah: 22000, c_rating: 25}]
+      power_module: [{type: i2c_ina, model: "Holybro PM02D HV (supplied with Pixhawk 6X)", max_cells: 14}]
+      gps: [{model: "CubePilot Here4", interface: dronecan, port: CAN1, protocol: dronecan, role: single, has_compass: true, antenna_pos_m: [0.0, 0.0, -0.25]}]
+      rc_receiver: {model: "FrSky R-XSR", protocol: sbus, port: RCIN}
+      telemetry: [{model: "RFD900x", type: sik, port: TELEM1, baud: 57600}]
+      rangefinder: [{model: "Benewake TF03-CAN (Benewake CAN protocol, not DroneCAN)", interface: can, port: CAN2, min_m: 0.1, max_m: 180, orientation: down}]
+    expected_params:
+      FRAME_CLASS: {value: 4, why: "OctaQuad (coaxial X8)", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.7.0.html#frame-class"}
+      FRAME_TYPE: {value: 1, why: "X", source: "https://ardupilot.org/copter/docs/connect-escs-and-motors.html"}
+      MOT_PWM_TYPE: {value: 0, why: "Normal PWM ESCs", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.7.0.html#mot-pwm-type"}
+      CAN_P1_DRIVER: {value: 1, why: "Here4 on CAN1", source: "https://docs.cubepilot.org/user-guides/here-4/here-4-manual"}
+      CAN_D1_PROTOCOL: {value: 1, why: "DroneCAN", source: "https://ardupilot.org/copter/docs/common-uavcan-setup-advanced.html"}
+      CAN_P2_DRIVER: {value: 2, why: "TF03-CAN on CAN2 uses its own (second) driver", source: "https://ardupilot.org/copter/docs/common-benewake-tf02-lidar.html"}
+      CAN_D2_PROTOCOL: {value: 11, why: "Benewake CAN protocol", source: "https://ardupilot.org/copter/docs/common-benewake-tf02-lidar.html"}
+      GPS1_TYPE: {value: 9, why: "DroneCAN GPS", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.7.0.html#gps1-type"}
+      GPS1_POS_Z: {min: -0.26, max: -0.24, why: "antenna 0.25 m above CG", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.7.0.html#gps1-pos-z"}
+      RNGFND1_TYPE: {value: 34, why: "Benewake_CAN", source: "https://ardupilot.org/copter/docs/common-benewake-tf02-lidar.html"}
+      RNGFND1_MIN: {min: 0.1, max: 1.0, why: "4.7 metres; wiki CAN section gives 1 for TF03, TF03 datasheet 0.1 m", source: "https://ardupilot.org/copter/docs/common-benewake-tf02-lidar.html"}
+      RNGFND1_MAX: {min: 40, max: 180, why: "4.7 metres; wiki suggests 50 for TF03 (sensor spec 180 m)", source: "https://ardupilot.org/copter/docs/common-benewake-tf02-lidar.html"}
+      RNGFND1_ORIENT: {value: 25, why: "down", source: "https://ardupilot.org/copter/docs/common-benewake-tf02-lidar.html"}
+      BATT_MONITOR: {value: 21, why: "Pixhawk 6X INA2xx I2C power module (board default)", source: "https://ardupilot.org/copter/docs/common-holybro-pixhawk6X.html"}
+      BATT_CAPACITY: {value: 22000, why: "pack capacity", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.7.0.html#batt-capacity"}
+      MOT_BAT_VOLT_MAX: {min: 50.3, max: 50.5, why: "4.2 V x 12S", source: "https://ardupilot.org/copter/docs/setting-up-for-tuning.html"}
+      MOT_BAT_VOLT_MIN: {min: 39.5, max: 39.7, why: "3.3 V x 12S", source: "https://ardupilot.org/copter/docs/setting-up-for-tuning.html"}
+      INS_GYRO_FILTER: {value: 20, why: "20Hz for 20in+", source: "https://ardupilot.org/copter/docs/setting-up-for-tuning.html"}
+      INS_ACCEL_FILTER: {value: 10, why: "wiki", source: "https://ardupilot.org/copter/docs/setting-up-for-tuning.html"}
+      ATC_ACC_P_MAX: {min: 200, max: 320, why: "4.7 name, deg/s/s: wiki 500@20in, 200@30in (interp ~260 for 28in); MP 25200 cdeg -> 252", source: "https://ardupilot.org/copter/docs/setting-up-for-tuning.html"}
+      ATC_ACC_R_MAX: {min: 200, max: 320, why: "same as pitch", source: "https://ardupilot.org/copter/docs/setting-up-for-tuning.html"}
+      ATC_ACC_Y_MAX: {min: 85, max: 120, why: "wiki 100@20in, 90@30in; MP 108", source: "https://ardupilot.org/copter/docs/setting-up-for-tuning.html"}
+      ATC_RAT_RLL_FLTD: {value: 10, why: "INS_GYRO_FILTER/2", source: "https://ardupilot.org/copter/docs/setting-up-for-tuning.html"}
+      ATC_RAT_PIT_FLTD: {value: 10, why: "INS_GYRO_FILTER/2", source: "https://ardupilot.org/copter/docs/setting-up-for-tuning.html"}
+      ATC_RAT_RLL_FLTT: {value: 10, why: "INS_GYRO_FILTER/2", source: "https://ardupilot.org/copter/docs/setting-up-for-tuning.html"}
+      ATC_RAT_PIT_FLTT: {value: 10, why: "INS_GYRO_FILTER/2", source: "https://ardupilot.org/copter/docs/setting-up-for-tuning.html"}
+      ATC_RAT_YAW_FLTT: {value: 10, why: "INS_GYRO_FILTER/2", source: "https://ardupilot.org/copter/docs/setting-up-for-tuning.html"}
+      ATC_RAT_YAW_FLTE: {value: 2, why: "wiki", source: "https://ardupilot.org/copter/docs/setting-up-for-tuning.html"}
+    must_not_be:
+      ATC_ACCEL_P_MAX: {value: 25000, why: "pre-4.7 name and centidegree units; 4.7 uses ATC_ACC_P_MAX in deg/s/s"}
+      RNGFND1_MAX_CM: {value: 5000, why: "pre-4.7 name; 4.7 uses RNGFND1_MAX in metres"}
+      CAN_D2_PROTOCOL: {value: 1, why: "Benewake CAN cannot share a DroneCAN driver"}
+    notes: "MOT_THST_EXPO deliberately omitted: wiki suggests 0.75 for 20in+, but Mission Planner's initial-param helper forces 0.2 when 'Using T-Motor Flame ESC?' is ticked (Flame ESCs linearise thrust). Battery is two 6S in series on one PM02D HV. Pixhawk 6X serial map from hwdef SERIAL_ORDER (SERIAL1 TELEM1/UART7, SERIAL2 TELEM2/UART5, SERIAL3 GPS1/USART1, SERIAL4 GPS2/UART8). TF03-CAN must be switched to CAN mode / 1 Mbps on the sensor. Hobbywing warns its X8-G2 props are not for coax, hence T-Motor U8 II (36N42P, G28x9.2, 12S per T-Motor)."
+
+  # ---------------------------------------------------------------------------------------------
+  - id: hexa18_dual_f9p_uart_moving_baseline_cubeorangeplus
+    title: "Hexa X 18in, Cube Orange+, dual u-blox F9P (Holybro H-RTK F9P) on GPS1/GPS2 UART, GPS-for-yaw moving baseline"
+    firmware: "4.5"
+    vehicle_class: "heavy_hexa_18in_gps_yaw"
+    sources:
+      - "https://ardupilot.org/copter/docs/common-gps-for-yaw.html"
+      - "https://github.com/ArduPilot/ardupilot/blob/master/libraries/AP_HAL_ChibiOS/hwdef/CubeOrange/hwdef.inc"
+      - "https://store.tmotor.com/goods.php?id=999"
+    parts:
+      frame: {layout: hexa_x, motor_order: ardupilot, wheelbase_mm: 1000, auw_g: 9000}
+      flight_controller: {model: "CubePilot Cube Orange+ (standard carrier)", ports: {TELEM1: 1, TELEM2: 2, GPS1: 3, GPS2: 4}, can_ports: 2, has_iomcu: true}
+      esc: {model: "T-Motor AIR 40A", protocol: pwm, firmware: other, bidirectional_dshot: false, serial_telemetry: false, telemetry_port: null, current_a: 40, max_cells: 6}
+      motor: {model: "T-Motor MN5008 Antigravity KV340", kv: 340, poles: 28, stator: "5008", max_current_a: 35}
+      propeller: {model: "T-Motor P18x6.1 carbon", diameter_in: 18, pitch_in: 6.1, blades: 2}
+      battery: [{chemistry: lipo, cells: 6, capacity_mah: 22000, c_rating: 25}]
+      power_module: [{type: analog, model: "Mauch HS-200-LV on Cube POWER1", voltage_pin: 14, current_pin: 15, max_cells: 6}]
+      gps:
+        - {model: "Holybro H-RTK F9P Helical (base, front)", interface: uart, port: GPS1, protocol: ublox, role: moving_base, has_compass: true, antenna_pos_m: [0.35, 0.0, -0.15]}
+        - {model: "Holybro H-RTK F9P Helical (rover, rear)", interface: uart, port: GPS2, protocol: ublox, role: moving_rover, has_compass: true, antenna_pos_m: [-0.35, 0.0, -0.15]}
+      rc_receiver: {model: "FrSky X8R", protocol: sbus, port: RCIN}
+      telemetry: [{model: "RFD900x", type: sik, port: TELEM1, baud: 57600}]
+    expected_params:
+      FRAME_CLASS: {value: 2, why: "Hexa", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.5.0.html#frame-class"}
+      FRAME_TYPE: {value: 1, why: "X", source: "https://ardupilot.org/copter/docs/frame-type-configuration.html"}
+      MOT_PWM_TYPE: {value: 0, why: "PWM", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.5.0.html#mot-pwm-type"}
+      SERIAL3_PROTOCOL: {value: 5, why: "GPS1 port = SERIAL3 (UART4) on Cube; first GPS", source: "https://ardupilot.org/copter/docs/common-gps-for-yaw.html"}
+      SERIAL4_PROTOCOL: {value: 5, why: "GPS2 port = SERIAL4 (UART8) on Cube; second GPS", source: "https://github.com/ArduPilot/ardupilot/blob/master/libraries/AP_HAL_ChibiOS/hwdef/CubeOrange/hwdef.inc"}
+      GPS_TYPE: {value: 17, why: "UBlox moving baseline base (4.5 name)", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.5.0.html#gps-type"}
+      GPS_TYPE2: {value: 18, why: "UBlox moving baseline rover (4.5 name)", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.5.0.html#gps-type2"}
+      GPS_AUTO_CONFIG: {value: 1, why: "AutoConfig Serial", source: "https://ardupilot.org/copter/docs/common-gps-for-yaw.html"}
+      GPS_AUTO_SWITCH: {value: 1, why: "moving baseline requires 1 (never 2 blend)", source: "https://ardupilot.org/copter/docs/common-gps-for-yaw.html"}
+      AHRS_EKF_TYPE: {value: 3, why: "EKF3", source: "https://ardupilot.org/copter/docs/common-gps-for-yaw.html"}
+      EK3_ENABLE: {value: 1, why: "EKF3", source: "https://ardupilot.org/copter/docs/common-gps-for-yaw.html"}
+      EK3_SRC1_YAW: {min: 2, max: 3, why: "2 GPS, or 3 GPS with compass fallback (modules have compasses)", source: "https://ardupilot.org/copter/docs/common-gps-for-yaw.html"}
+      GPS_POS1_X: {min: 0.34, max: 0.36, why: "base antenna 0.35 m forward of CG", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.5.0.html#gps-pos1-x"}
+      GPS_POS1_Y: {min: -0.01, max: 0.01, why: "on centreline", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.5.0.html#gps-pos1-y"}
+      GPS_POS1_Z: {min: -0.16, max: -0.14, why: "0.15 m above CG", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.5.0.html#gps-pos1-z"}
+      GPS_POS2_X: {min: -0.36, max: -0.34, why: "rover antenna 0.35 m behind CG", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.5.0.html#gps-pos2-x"}
+      GPS_POS2_Y: {min: -0.01, max: 0.01, why: "on centreline", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.5.0.html#gps-pos2-y"}
+      GPS_POS2_Z: {min: -0.16, max: -0.14, why: "0.15 m above CG", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.5.0.html#gps-pos2-z"}
+      BATT_MONITOR: {value: 4, why: "analog Mauch", source: "https://ardupilot.org/copter/docs/common-mauch-power-modules.html"}
+      BATT_VOLT_PIN: {value: 14, why: "Cube POWER1", source: "https://ardupilot.org/copter/docs/common-thecubeorange-overview.html"}
+      BATT_CURR_PIN: {value: 15, why: "Cube POWER1", source: "https://ardupilot.org/copter/docs/common-thecubeorange-overview.html"}
+      BATT_CAPACITY: {value: 22000, why: "pack", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.5.0.html#batt-capacity"}
+      MOT_BAT_VOLT_MAX: {min: 25.1, max: 25.3, why: "4.2 x 6", source: "https://ardupilot.org/copter/docs/setting-up-for-tuning.html"}
+      MOT_BAT_VOLT_MIN: {min: 19.7, max: 19.9, why: "3.3 x 6", source: "https://ardupilot.org/copter/docs/setting-up-for-tuning.html"}
+      INS_GYRO_FILTER: {min: 20, max: 28, why: "18in: wiki interp ~24; MP 26", source: "https://ardupilot.org/copter/docs/setting-up-for-tuning.html"}
+      ATC_ACCEL_P_MAX: {min: 52000, max: 72000, why: "18in cdeg/s/s: wiki interp ~62000; MP 60200", source: "https://github.com/ArduPilot/ardupilot_wiki/blob/39349eb7b6/copter/source/docs/setting-up-for-tuning.rst"}
+      ATC_ACCEL_R_MAX: {min: 52000, max: 72000, why: "same as pitch", source: "https://github.com/ArduPilot/MissionPlanner/blob/master/GCSViews/ConfigurationView/ConfigInitialParams.cs"}
+      ATC_ACCEL_Y_MAX: {min: 16000, max: 23000, why: "wiki interp ~19800; MP 19800", source: "https://github.com/ArduPilot/ardupilot_wiki/blob/39349eb7b6/copter/source/docs/setting-up-for-tuning.rst"}
+      MOT_THST_EXPO: {min: 0.65, max: 0.75, why: "MP 0.69 for 18in; wiki 0.65-0.75", source: "https://ardupilot.org/copter/docs/setting-up-for-tuning.html"}
+    must_not_be:
+      GPS_AUTO_SWITCH: {value: 2, why: "Blend not allowed with moving baseline"}
+      GPS1_TYPE: {value: 17, why: "4.6+ name, not valid on 4.5"}
+      GPS_TYPE2: {value: 2, why: "rover must be 18, not plain u-blox"}
+    notes: "Antennas 0.70 m apart on the fore-aft axis (>30 cm required). GPS_MB1_TYPE left default (0 = relative to the other GPS's GPS_POSn offsets) for dual-unit F9P per wiki; MB_OFS only needed for single-unit dual-antenna receivers. GPS modules must connect via their UART1. Optional UART2 crossover + GPS_DRV_OPTIONS=1 not assumed. Cube SERIAL_ORDER: OTG1 USART2(TELEM1) USART3(TELEM2) UART4(GPS1) UART8(GPS2) UART7."
+
+  # ---------------------------------------------------------------------------------------------
+  - id: hexa18_ark_rtk_dronecan_moving_baseline_dual_canpm
+    title: "Hexa X 18in, Cube Orange+, 2x ARK RTK GPS (DroneCAN F9P) moving baseline on CAN1, 2x DroneCAN power monitors"
+    firmware: "4.7"
+    vehicle_class: "heavy_hexa_18in_gps_yaw_dronecan"
+    sources:
+      - "https://ardupilot.org/copter/docs/common-gps-for-yaw.html"
+      - "https://docs.arkelectron.com/products/gps/ark-rtk-gps/ardupilot-instructions.md"
+      - "https://ardupilot.org/copter/docs/common-ark-rtk-f9p-gps.html"
+      - "https://ardupilot.org/copter/docs/common-uavcan-setup-advanced.html"
+    parts:
+      frame: {layout: hexa_x, motor_order: ardupilot, wheelbase_mm: 1000, auw_g: 9500}
+      flight_controller: {model: "CubePilot Cube Orange+ (standard carrier)", ports: {TELEM1: 1, TELEM2: 2, GPS1: 3, GPS2: 4}, can_ports: 2, has_iomcu: true}
+      esc: {model: "T-Motor AIR 40A", protocol: pwm, firmware: other, bidirectional_dshot: false, serial_telemetry: false, telemetry_port: null, current_a: 40, max_cells: 6}
+      motor: {model: "T-Motor MN5008 Antigravity KV340", kv: 340, poles: 28, stator: "5008", max_current_a: 35}
+      propeller: {model: "T-Motor P18x6.1 carbon", diameter_in: 18, pitch_in: 6.1, blades: 2}
+      battery:
+        - {chemistry: lipo, cells: 6, capacity_mah: 16000, c_rating: 15}
+        - {chemistry: lipo, cells: 6, capacity_mah: 16000, c_rating: 15}
+      power_module:
+        - {type: dronecan, model: "DroneCAN power monitor #1 (e.g. ARK/Holybro CAN PM) on CAN1", max_cells: 6}
+        - {type: dronecan, model: "DroneCAN power monitor #2 on CAN1", max_cells: 6}
+      gps:
+        - {model: "ARK RTK GPS (base, GPS1, left)", interface: dronecan, port: CAN1, protocol: dronecan, role: moving_base, has_compass: true, antenna_pos_m: [0.0, -0.30, -0.10]}
+        - {model: "ARK RTK GPS (rover, GPS2, right)", interface: dronecan, port: CAN1, protocol: dronecan, role: moving_rover, has_compass: true, antenna_pos_m: [0.0, 0.30, -0.10]}
+      rc_receiver: {model: "FrSky X8R", protocol: sbus, port: RCIN}
+      telemetry: [{model: "RFD900x", type: sik, port: TELEM1, baud: 57600}]
+    expected_params:
+      FRAME_CLASS: {value: 2, why: "Hexa", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.7.0.html#frame-class"}
+      FRAME_TYPE: {value: 1, why: "X", source: "https://ardupilot.org/copter/docs/frame-type-configuration.html"}
+      MOT_PWM_TYPE: {value: 0, why: "PWM", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.7.0.html#mot-pwm-type"}
+      CAN_P1_DRIVER: {value: 1, why: "both GPS + PMs on CAN1", source: "https://docs.arkelectron.com/products/gps/ark-rtk-gps/ardupilot-instructions.md"}
+      CAN_D1_PROTOCOL: {value: 1, why: "DroneCAN", source: "https://docs.arkelectron.com/products/gps/ark-rtk-gps/ardupilot-instructions.md"}
+      GPS1_TYPE: {value: 22, why: "DroneCAN moving baseline base", source: "https://ardupilot.org/copter/docs/common-gps-for-yaw.html"}
+      GPS2_TYPE: {value: 23, why: "DroneCAN moving baseline rover", source: "https://ardupilot.org/copter/docs/common-gps-for-yaw.html"}
+      GPS_AUTO_CONFIG: {value: 2, why: "AutoConfig DroneCAN (requires AP_Periph on the GPS)", source: "https://ardupilot.org/copter/docs/common-gps-for-yaw.html"}
+      GPS_AUTO_SWITCH: {value: 1, why: "not blend", source: "https://ardupilot.org/copter/docs/common-gps-for-yaw.html"}
+      AHRS_EKF_TYPE: {value: 3, why: "EKF3", source: "https://ardupilot.org/copter/docs/common-gps-for-yaw.html"}
+      EK3_SRC1_YAW: {min: 2, max: 3, why: "GPS, or GPS with compass fallback", source: "https://docs.arkelectron.com/products/gps/ark-rtk-gps/ardupilot-instructions.md"}
+      GPS1_POS_X: {min: -0.01, max: 0.01, why: "base antenna on lateral axis", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.7.0.html#gps1-pos-x"}
+      GPS1_POS_Y: {min: -0.31, max: -0.29, why: "base 0.30 m left (Y right positive)", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.7.0.html#gps1-pos-y"}
+      GPS1_POS_Z: {min: -0.11, max: -0.09, why: "0.10 m above CG", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.7.0.html#gps1-pos-z"}
+      GPS2_POS_X: {min: -0.01, max: 0.01, why: "rover on lateral axis", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.7.0.html#gps2-pos-x"}
+      GPS2_POS_Y: {min: 0.29, max: 0.31, why: "rover 0.30 m right", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.7.0.html#gps2-pos-y"}
+      GPS2_POS_Z: {min: -0.11, max: -0.09, why: "0.10 m above CG", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.7.0.html#gps2-pos-z"}
+      BATT_MONITOR: {value: 8, why: "DroneCAN BatteryInfo", source: "https://ardupilot.org/copter/docs/common-uavcan-setup-advanced.html"}
+      BATT2_MONITOR: {value: 8, why: "DroneCAN BatteryInfo", source: "https://ardupilot.org/copter/docs/common-uavcan-setup-advanced.html"}
+      BATT_CAPACITY: {value: 16000, why: "pack 1", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.7.0.html#batt-capacity"}
+      BATT2_CAPACITY: {value: 16000, why: "pack 2", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.7.0.html#batt2-capacity"}
+      MOT_BAT_VOLT_MAX: {min: 25.1, max: 25.3, why: "4.2 x 6", source: "https://ardupilot.org/copter/docs/setting-up-for-tuning.html"}
+      MOT_BAT_VOLT_MIN: {min: 19.7, max: 19.9, why: "3.3 x 6", source: "https://ardupilot.org/copter/docs/setting-up-for-tuning.html"}
+      INS_GYRO_FILTER: {min: 20, max: 28, why: "18in: wiki interp ~24; MP 26", source: "https://ardupilot.org/copter/docs/setting-up-for-tuning.html"}
+      INS_ACCEL_FILTER: {value: 10, why: "wiki", source: "https://ardupilot.org/copter/docs/setting-up-for-tuning.html"}
+      ATC_ACC_P_MAX: {min: 520, max: 720, why: "4.7 deg/s/s: wiki 1100@10in, 500@20in (interp ~620); MP 602", source: "https://ardupilot.org/copter/docs/setting-up-for-tuning.html"}
+      ATC_ACC_R_MAX: {min: 520, max: 720, why: "same as pitch", source: "https://ardupilot.org/copter/docs/setting-up-for-tuning.html"}
+      ATC_ACC_Y_MAX: {min: 110, max: 210, why: "wiki 200@10in, 100@20in (interp ~120); MP 198 (19800 cdeg / 100); wide because sources disagree", source: "https://github.com/ArduPilot/MissionPlanner/blob/master/GCSViews/ConfigurationView/ConfigInitialParams.cs"}
+      ATC_RAT_YAW_FLTE: {value: 2, why: "wiki", source: "https://ardupilot.org/copter/docs/setting-up-for-tuning.html"}
+      MOT_THST_EXPO: {min: 0.65, max: 0.75, why: "MP 0.69 for 18in", source: "https://ardupilot.org/copter/docs/setting-up-for-tuning.html"}
+    must_not_be:
+      SERIAL3_PROTOCOL: {value: 5, why: "with DroneCAN GPS no serial port may be set to GPS protocol (Cube default SERIAL3=5 must be cleared)"}
+      SERIAL4_PROTOCOL: {value: 5, why: "same"}
+      GPS_AUTO_SWITCH: {value: 2, why: "Blend not allowed with moving baseline"}
+      ATC_ACCEL_P_MAX: {value: 60000, why: "pre-4.7 name/units"}
+    notes: "Both ARKs share CAN1 via splitter; antennas 0.60 m apart laterally. GPS1_CAN_OVRIDE/GPS2_CAN_OVRIDE are auto-populated node IDs (not predictable) so omitted. Dual-unit: GPS1_MB_TYPE left 0, offsets taken from GPS1_POS/GPS2_POS (ARK page additionally lists GPS1_MB_TYPE=1 + MB_OFS; sign convention there is ambiguous so not asserted). Optional direct CAN2-to-CAN2 RTCM link would add GPS_DRV_OPTIONS=8; not assumed. BATT_SERIAL_NUM/BATT2_SERIAL_NUM must match each PM's battery_id; depends on PM config, omitted."
+
+  # ---------------------------------------------------------------------------------------------
+  - id: hexa24_hobbywing_x6plus_dronecan_esc_notch_sf11c
+    title: "Hexa X 24in, Hobbywing X6 Plus DroneCAN ESCs + Here3+ on CAN1, ESC-telemetry harmonic notch, LightWare SF11/C serial on TELEM2, Cube Orange+, 12S"
+    firmware: "4.6"
+    vehicle_class: "heavy_hexa_24in_dronecan_esc"
+    sources:
+      - "https://ardupilot.org/copter/docs/common-hobbywing-dronecan-esc.html"
+      - "https://hobbywing.com/en/products/xrotor-x6-plus269"
+      - "https://ardupilot.org/copter/docs/common-esc-telem-based-notch.html"
+      - "https://ardupilot.org/copter/docs/common-lightware-sf10-lidar.html"
+    parts:
+      frame: {layout: hexa_x, motor_order: ardupilot, wheelbase_mm: 1600, auw_g: 25000}
+      flight_controller: {model: "CubePilot Cube Orange+ (standard carrier)", ports: {TELEM1: 1, TELEM2: 2, GPS1: 3, GPS2: 4}, can_ports: 2, has_iomcu: true}
+      esc: {model: "Hobbywing XRotor X6 Plus integrated ESC, CAN version", protocol: dronecan, firmware: other, bidirectional_dshot: false, serial_telemetry: false, telemetry_port: null, current_a: 80, max_cells: 14}
+      motor: {model: "Hobbywing X6 Plus 6218-150KV", kv: 150, poles: null, stator: "6218", max_current_a: 80}
+      propeller: {model: "Hobbywing 2480 folding", diameter_in: 24, pitch_in: 8.0, blades: 2}
+      battery: [{chemistry: lipo, cells: 12, capacity_mah: 22000, c_rating: 25}]
+      power_module: [{type: dronecan, model: "DroneCAN power monitor on CAN1", max_cells: 14}]
+      gps: [{model: "CubePilot Here3+", interface: dronecan, port: CAN1, protocol: dronecan, role: single, has_compass: true, antenna_pos_m: [0.0, 0.0, -0.25]}]
+      rc_receiver: {model: "FrSky X8R", protocol: sbus, port: RCIN}
+      telemetry: [{model: "RFD900x", type: sik, port: TELEM1, baud: 57600}]
+      rangefinder: [{model: "LightWare SF11/C", interface: uart, port: TELEM2, min_m: 0.05, max_m: 120, orientation: down}]
+    expected_params:
+      FRAME_CLASS: {value: 2, why: "Hexa", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.0.html#frame-class"}
+      FRAME_TYPE: {value: 1, why: "X", source: "https://ardupilot.org/copter/docs/frame-type-configuration.html"}
+      CAN_P1_DRIVER: {value: 1, why: "ESCs + GPS on CAN1", source: "https://ardupilot.org/copter/docs/common-hobbywing-dronecan-esc.html"}
+      CAN_D1_PROTOCOL: {value: 1, why: "DroneCAN", source: "https://ardupilot.org/copter/docs/common-hobbywing-dronecan-esc.html"}
+      CAN_D1_UC_ESC_BM: {bits_set: [0, 1, 2, 3, 4, 5], why: "motor outputs 1-6 sent over DroneCAN (=63)", source: "https://ardupilot.org/copter/docs/common-uavcan-setup-advanced.html"}
+      CAN_D1_UC_OPTION: {bits_set: [7], why: "HobbyWingESC option (value 128)", source: "https://ardupilot.org/copter/docs/common-hobbywing-dronecan-esc.html"}
+      CAN_P1_BITRATE: {value: 1000000, why: "ESCs reconfigured to 1 Mbps; autopilot set back to 1,000,000", source: "https://ardupilot.org/copter/docs/common-hobbywing-dronecan-esc.html"}
+      GPS1_TYPE: {value: 9, why: "DroneCAN GPS", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.0.html#gps1-type"}
+      GPS1_POS_Z: {min: -0.26, max: -0.24, why: "0.25 m above CG", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.0.html#gps1-pos-z"}
+      BATT_MONITOR: {value: 8, why: "DroneCAN power monitor", source: "https://ardupilot.org/copter/docs/common-uavcan-setup-advanced.html"}
+      BATT_CAPACITY: {value: 22000, why: "pack", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.0.html#batt-capacity"}
+      MOT_BAT_VOLT_MAX: {min: 50.3, max: 50.5, why: "4.2 x 12", source: "https://ardupilot.org/copter/docs/setting-up-for-tuning.html"}
+      MOT_BAT_VOLT_MIN: {min: 39.5, max: 39.7, why: "3.3 x 12", source: "https://ardupilot.org/copter/docs/setting-up-for-tuning.html"}
+      INS_HNTCH_ENABLE: {value: 1, why: "enable harmonic notch", source: "https://ardupilot.org/copter/docs/common-esc-telem-based-notch.html"}
+      INS_HNTCH_MODE: {value: 3, why: "ESC telemetry RPM (DroneCAN ESC status)", source: "https://ardupilot.org/copter/docs/common-esc-telem-based-notch.html"}
+      INS_HNTCH_REF: {value: 1, why: "required for ESC telemetry mode", source: "https://ardupilot.org/copter/docs/common-esc-telem-based-notch.html"}
+      INS_HNTCH_FREQ: {min: 20, max: 45, why: "below hover motor frequency (24in hover ~2500-3000 rpm = 42-50 Hz) but above INS_GYRO_FILTER (20)", source: "https://ardupilot.org/copter/docs/common-esc-telem-based-notch.html"}
+      INS_HNTCH_BW: {min: 5, max: 23, why: "FREQ/2 for averaged notch, smaller (FREQ/4 or FREQ/motors) if multi-source", source: "https://ardupilot.org/copter/docs/common-esc-telem-based-notch.html"}
+      SERIAL2_PROTOCOL: {value: 9, why: "Lidar on TELEM2 (SERIAL2)", source: "https://ardupilot.org/copter/docs/common-lightware-sf10-lidar.html"}
+      SERIAL2_BAUD: {value: 115, why: "115200", source: "https://ardupilot.org/copter/docs/common-lightware-sf10-lidar.html"}
+      RNGFND1_TYPE: {value: 8, why: "LightWareSerial", source: "https://ardupilot.org/copter/docs/common-lightware-sf10-lidar.html"}
+      RNGFND1_MIN_CM: {value: 5, why: "0.05 m, 4.6 name in cm", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.0.html#rngfnd1-min-cm"}
+      RNGFND1_MAX_CM: {value: 12000, why: "SF11/C 120 m per wiki, 4.6 name in cm", source: "https://ardupilot.org/copter/docs/common-lightware-sf10-lidar.html"}
+      RNGFND1_ORIENT: {value: 25, why: "down", source: "https://ardupilot.org/copter/docs/common-rangefinder-setup.html"}
+      INS_GYRO_FILTER: {value: 20, why: "20Hz for 20in+ props; MP 20 for 24in", source: "https://ardupilot.org/copter/docs/setting-up-for-tuning.html"}
+      INS_ACCEL_FILTER: {value: 10, why: "wiki", source: "https://ardupilot.org/copter/docs/setting-up-for-tuning.html"}
+      ATC_ACCEL_P_MAX: {min: 30000, max: 45000, why: "24in cdeg/s/s: wiki 50000@20in, 20000@30in (interp ~38000); MP 35400", source: "https://github.com/ArduPilot/ardupilot_wiki/blob/39349eb7b6/copter/source/docs/setting-up-for-tuning.rst"}
+      ATC_ACCEL_R_MAX: {min: 30000, max: 45000, why: "same as pitch", source: "https://github.com/ArduPilot/MissionPlanner/blob/master/GCSViews/ConfigurationView/ConfigInitialParams.cs"}
+      ATC_ACCEL_Y_MAX: {min: 12000, max: 17000, why: "wiki interp ~14400; MP 14400", source: "https://github.com/ArduPilot/ardupilot_wiki/blob/39349eb7b6/copter/source/docs/setting-up-for-tuning.rst"}
+      ATC_RAT_RLL_FLTD: {value: 10, why: "INS_GYRO_FILTER/2", source: "https://ardupilot.org/copter/docs/setting-up-for-tuning.html"}
+      ATC_RAT_PIT_FLTD: {value: 10, why: "INS_GYRO_FILTER/2", source: "https://ardupilot.org/copter/docs/setting-up-for-tuning.html"}
+      ATC_RAT_YAW_FLTT: {value: 10, why: "INS_GYRO_FILTER/2", source: "https://ardupilot.org/copter/docs/setting-up-for-tuning.html"}
+      ATC_RAT_YAW_FLTE: {value: 2, why: "wiki", source: "https://ardupilot.org/copter/docs/setting-up-for-tuning.html"}
+      MOT_THST_EXPO: {min: 0.70, max: 0.76, why: "wiki 0.75 for 20in+; MP 0.74 for 24in", source: "https://ardupilot.org/copter/docs/setting-up-for-tuning.html"}
+    must_not_be:
+      RNGFND1_MAX: {value: 120, why: "4.7 metre name; 4.6 uses RNGFND1_MAX_CM"}
+      SERIAL2_PROTOCOL: {value: 2, why: "TELEM2 is used by the lidar"}
+      INS_HNTCH_MODE: {value: 1, why: "throttle-based notch is not the ESC-telemetry setup"}
+    notes: "Hobbywing wiki page was verified with exactly this X6 Plus 6218-150KV; ESCs need DroneCAN GUI to set 1 Mbps and per-ESC ThrottleID/NodeID = output number. X6 Plus magnet count not published by Hobbywing (poles=null); RPM comes from the ESC, so no SERVO_BLH_POLES. MOT_PWM_TYPE irrelevant for DroneCAN ESCs, not asserted. SERVO_BLH_* not applicable. INS_HNTCH_FREQ/BW are ranges because the exact value needs a hover log; BW should be ~FREQ/2. 24x8 prop per Hobbywing spec; ~4-5 kg/axis hover."

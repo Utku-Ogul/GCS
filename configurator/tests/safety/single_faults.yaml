@@ -1,0 +1,856 @@
+scenarios:
+  # Target ArduCopter Copter-4.6.3, standard multicopter build. Severity and likelihood are qualitative engineering judgments.
+  # Apply config while disarmed in a fresh SITL instance. Reboot for hardware and estimator changes, then verify readback.
+  # Use sim_vehicle.py -v ArduCopter with the default quad unless the recipe specifies another model.
+  # Use param show SIM_* to confirm the tagged names. See https://ardupilot.org/dev/docs/SITL_simulation_parameters.html
+  # Release-specific list https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html
+  # The rolling reference https://ardupilot.org/copter/docs/parameters.html can describe newer firmware.
+  # Assume a clear, level site, valid home for RTL, no rally points, no concurrent faults or pilot overrides.
+  # Heights are above home unless stated otherwise. Battery percentages and setup distances are nominal.
+  # Use simulation time and onboard logs. t_s is relative to the fault or command. within_s is a test limit from t=0
+  # with polling allowance on a healthy scheduler. Detector-relative timing is given in notes on the relevant action.
+  # When a required condition is absent, mark that branch unexercised. Never count it as a pass.
+  # GCS alerts and refusal rules are proposed acceptance criteria. Their URLs document the associated hazard or vehicle behavior.
+  # Run destructive and failure injections only in simulation. No recipe requires an actual aircraft.
+  - id: rc_loss_stabilize_landed
+    title: "Receiver stops after arming on the launch pad"
+    kind: single
+    severity: hazardous
+    likelihood: occasional
+    firmware: "4.6"
+    preconditions:
+      mode: STABILIZE
+      armed: true
+      altitude_m: 0
+      distance_from_home_m: 0
+      gps: 3d_fix
+      battery_pct: 100
+      rc: present
+      gcs_link: present
+    config:
+      FS_THR_ENABLE: {value: 1, why: "Request RTL when airborne unless a continuation option applies.", source: "https://ardupilot.org/copter/docs/radio-failsafe.html"}
+      RC_FS_TIMEOUT: {value: 1, why: "Detect one second without receiver frames.", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html"}
+      FS_THR_VALUE: {value: 950, why: "Below the calibrated 1000 us idle. This test removes frames entirely.", source: "https://ardupilot.org/copter/docs/radio-failsafe.html"}
+      FS_OPTIONS: {value: 0, why: "No continuation exceptions for this test.", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html"}
+      DISARM_DELAY: {value: 10, why: "Keep the normal idle disarm timer outside the radio detection window.", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html"}
+    events:
+      - {t_s: 0, event: "rc_loss", detail: "Stop receiver pulses after a valid frame. Keep telemetry and GCS heartbeats live."}
+      - {t_s: 4, event: "rc_restore", detail: "Resume normal idle frames with arming switch low and no arm request."}
+    expected:
+      vehicle:
+        - {within_s: 1.1, action: "radio_failsafe", note: "At the first radio check at or after 1 s without a frame, set radio failsafe. The nominal RC task runs at 250 Hz (https://raw.githubusercontent.com/ArduPilot/ardupilot/Copter-4.6.3/ArduCopter/Copter.cpp).", source: "https://raw.githubusercontent.com/ArduPilot/ardupilot/Copter-4.6.3/ArduCopter/radio.cpp"}
+        - {within_s: 1.1, action: "disarm", note: "With land_complete true and throttle at idle, disarm in the same failsafe handler. The landed branch precedes RTL.", source: "https://raw.githubusercontent.com/ArduPilot/ardupilot/Copter-4.6.3/ArduCopter/events.cpp"}
+        - {action: "remain_disarmed", note: "While the outage persists and after healthy frames resume, stay disarmed absent a fresh arm request.", source: "https://ardupilot.org/copter/docs/radio-failsafe.html"}
+      gcs:
+        - "Show RC loss, then confirm disarm from the aircraft. Keep receiver health distinct from motor state. [https://raw.githubusercontent.com/ArduPilot/ardupilot/Copter-4.6.3/ArduCopter/events.cpp]"
+        - "Block unattended arm retries and takeoff while receiver data are missing. [https://ardupilot.org/copter/docs/radio-failsafe.html]"
+    must_not:
+      - "Spool up for RTL on the pad or remain armed until the idle timer expires. [https://raw.githubusercontent.com/ArduPilot/ardupilot/Copter-4.6.3/ArduCopter/events.cpp]"
+      - "Treat restored reception as permission to rearm. [https://ardupilot.org/copter/docs/radio-failsafe.html]"
+    sitl:
+      steps:
+        - "Use native SITL receiver input. Release all MAVLink RC overrides and stop joystick streams. Verify fresh receiver frames before injection."
+        - "Select STABILIZE, set throttle to idle and arm. Wait until the arming delay ends, less than 5 s after arming. Verify landed."
+        - "param set SIM_RC_FAIL 1"
+        - "Check the disarm reason and armed bit before t=4. At t=4 restore reception."
+        - "param set SIM_RC_FAIL 0"
+        - "Observe for 5 s with no arming input."
+      source: "https://ardupilot.org/dev/docs/SITL_simulation_parameters.html"
+    notes: "The outage spans armed-landed and disarmed states. A radio warning can persist while disarmed. Check propulsion state separately."
+
+  - id: rc_loss_althold_airborne
+    title: "Receiver loss over a clear landing strip in AltHold"
+    kind: single
+    severity: hazardous
+    likelihood: occasional
+    firmware: "4.6"
+    preconditions:
+      mode: ALT_HOLD
+      armed: true
+      altitude_m: 20
+      distance_from_home_m: 40
+      gps: 3d_fix
+      battery_pct: 80
+      rc: present
+      gcs_link: present
+    config:
+      FS_THR_ENABLE: {value: 3, why: "Land over the cleared area.", source: "https://ardupilot.org/copter/docs/radio-failsafe.html"}
+      RC_FS_TIMEOUT: {value: 1, why: "Detect one second without receiver frames.", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html"}
+      FS_THR_VALUE: {value: 950, why: "Below the calibrated 1000 us idle. This test removes frames entirely.", source: "https://ardupilot.org/copter/docs/radio-failsafe.html"}
+      FS_OPTIONS: {value: 0, why: "No continuation exceptions for this test.", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html"}
+    events:
+      - {t_s: 0, event: "rc_loss", detail: "Stop receiver pulses after a valid frame. Keep telemetry and GCS heartbeats live."}
+    expected:
+      vehicle:
+        - {within_s: 1.1, action: "radio_failsafe", note: "At the first radio check at or after 1 s without a frame, set radio failsafe. The nominal RC task runs at 250 Hz (https://raw.githubusercontent.com/ArduPilot/ardupilot/Copter-4.6.3/ArduCopter/Copter.cpp).", source: "https://raw.githubusercontent.com/ArduPilot/ardupilot/Copter-4.6.3/ArduCopter/radio.cpp"}
+        - {within_s: 1.1, mode: "LAND", note: "In flight the land detector is false. Select LAND with the radio reason when the timeout trips.", source: "https://raw.githubusercontent.com/ArduPilot/ardupilot/Copter-4.6.3/ArduCopter/events.cpp"}
+        - {action: "delay_descent", note: "On entry to failsafe LAND, pause the commanded descent for 4 s, then start vertical landing control if still airborne. Duration from https://raw.githubusercontent.com/ArduPilot/ardupilot/Copter-4.6.3/ArduCopter/config.h", source: "https://raw.githubusercontent.com/ArduPilot/ardupilot/Copter-4.6.3/ArduCopter/mode_land.cpp"}
+        - {action: "disarm_on_land", note: "After the landing detector confirms touchdown and the motors reach ground idle, disarm.", source: "https://raw.githubusercontent.com/ArduPilot/ardupilot/Copter-4.6.3/ArduCopter/mode_land.cpp"}
+      gcs:
+        - "Show the RC alert, LAND and the initial descent pause separately from confirmed touchdown. [https://raw.githubusercontent.com/ArduPilot/ardupilot/Copter-4.6.3/ArduCopter/mode_land.cpp]"
+        - "Refuse a routine in-flight disarm or an automatic switch back to AltHold. [https://ardupilot.org/copter/docs/radio-failsafe.html]"
+    must_not:
+      - "Disarm in midair or fly home despite the explicit LAND action. [https://raw.githubusercontent.com/ArduPilot/ardupilot/Copter-4.6.3/ArduCopter/events.cpp]"
+      - "Stay in AltHold indefinitely after loss. [https://ardupilot.org/copter/docs/radio-failsafe.html]"
+    sitl:
+      steps:
+        - "Use native SITL receiver input. Release all MAVLink RC overrides and stop joystick streams. Verify fresh receiver frames before injection."
+        - "Establish the stated hover in ALT_HOLD with neutral climb input. Confirm land_complete is false."
+        - "param set SIM_RC_FAIL 1"
+        - "Keep the outage through touchdown. Compare mode time, descent demand and disarm time in the log. After disarm restore input."
+        - "param set SIM_RC_FAIL 0"
+      source: "https://ardupilot.org/dev/docs/SITL_simulation_parameters.html"
+    notes: "The whole footprint is clear. The four-second pause precedes commanded descent. Touchdown time depends on altitude."
+
+  - id: rc_loss_loiter_return
+    title: "RC outage during a Loiter hover away from home"
+    kind: single
+    severity: hazardous
+    likelihood: occasional
+    firmware: "4.6"
+    preconditions:
+      mode: LOITER
+      armed: true
+      altitude_m: 20
+      distance_from_home_m: 100
+      gps: 3d_fix
+      battery_pct: 80
+      rc: present
+      gcs_link: present
+    config:
+      FS_THR_ENABLE: {value: 1, why: "Request RTL when airborne unless a continuation option applies.", source: "https://ardupilot.org/copter/docs/radio-failsafe.html"}
+      RC_FS_TIMEOUT: {value: 1, why: "Detect one second without receiver frames.", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html"}
+      FS_THR_VALUE: {value: 950, why: "Below the calibrated 1000 us idle. This test removes frames entirely.", source: "https://ardupilot.org/copter/docs/radio-failsafe.html"}
+      FS_OPTIONS: {value: 0, why: "No continuation exceptions for this test.", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html"}
+      RTL_ALT_TYPE: {value: 0, why: "Use home-relative RTL over surveyed flat ground.", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html"}
+      RTL_ALT: {value: 1500, why: "15 m minimum return target in this unobstructed test area.", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html"}
+    events:
+      - {t_s: 0, event: "rc_loss", detail: "Stop receiver pulses after a valid frame. Keep telemetry and GCS heartbeats live."}
+      - {t_s: 5, event: "rc_restore", detail: "Resume valid receiver frames with mode switch unchanged."}
+    expected:
+      vehicle:
+        - {within_s: 1.1, action: "radio_failsafe", note: "At the first radio check at or after 1 s without a frame, set radio failsafe. The nominal RC task runs at 250 Hz (https://raw.githubusercontent.com/ArduPilot/ardupilot/Copter-4.6.3/ArduCopter/Copter.cpp).", source: "https://raw.githubusercontent.com/ArduPilot/ardupilot/Copter-4.6.3/ArduCopter/radio.cpp"}
+        - {within_s: 1.1, mode: "RTL", note: "Select RTL at radio timeout with a healthy home and position estimate. LAND with pause is the fallback if RTL cannot start.", source: "https://raw.githubusercontent.com/ArduPilot/ardupilot/Copter-4.6.3/ArduCopter/events.cpp"}
+        - {action: "clear_radio_failsafe", note: "On valid reception clear the radio warning. Continue the ongoing return until an explicit mode change or normal RTL progression.", source: "https://ardupilot.org/copter/docs/radio-failsafe.html"}
+      gcs:
+        - "Display radio loss and actual return mode. Keep the home marker and return path visible. [https://ardupilot.org/copter/docs/radio-failsafe.html]"
+        - "After recovery require an explicit pilot decision before issuing a new mode command. [https://ardupilot.org/copter/docs/radio-failsafe.html]"
+    must_not:
+      - "Resume Loiter on link restoration alone or disarm while still airborne. [https://ardupilot.org/copter/docs/radio-failsafe.html]"
+    sitl:
+      steps:
+        - "Use native SITL receiver input. Release all MAVLink RC overrides and stop joystick streams. Verify fresh receiver frames before injection."
+        - "Hover in LOITER at the stated offset with home set. Ensure no mission, rally diversion or landing is active."
+        - "param set SIM_RC_FAIL 1"
+        - "At t=5, with RTL underway, restore input."
+        - "param set SIM_RC_FAIL 0"
+        - "Watch the radio clear message and mode history for another 5 s."
+      source: "https://ardupilot.org/dev/docs/SITL_simulation_parameters.html"
+    notes: "Healthy navigation makes the RTL branch testable. Time to arrive home depends on the flight path."
+
+  - id: rc_loss_auto_continue
+    title: "Approved autonomous survey continues through receiver loss"
+    kind: single
+    severity: hazardous
+    likelihood: occasional
+    firmware: "4.6"
+    preconditions:
+      mode: AUTO
+      armed: true
+      altitude_m: 30
+      distance_from_home_m: 100
+      gps: 3d_fix
+      battery_pct: 80
+      rc: present
+      gcs_link: present
+    config:
+      FS_THR_ENABLE: {value: 1, why: "Request RTL when airborne unless a continuation option applies.", source: "https://ardupilot.org/copter/docs/radio-failsafe.html"}
+      RC_FS_TIMEOUT: {value: 1, why: "Detect one second without receiver frames.", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html"}
+      FS_THR_VALUE: {value: 950, why: "Below the calibrated 1000 us idle. This test removes frames entirely.", source: "https://ardupilot.org/copter/docs/radio-failsafe.html"}
+      FS_OPTIONS: {value: 1, why: "Bit 0 permits the approved AUTO mission to continue on RC loss alone.", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html"}
+    events:
+      - {t_s: 0, event: "rc_loss", detail: "Stop receiver pulses after a valid frame. Keep telemetry and GCS heartbeats live."}
+      - {t_s: 8, event: "rc_restore", detail: "Restore valid frames without moving the mode switch."}
+    expected:
+      vehicle:
+        - {within_s: 1.1, action: "radio_failsafe", note: "At the first radio check at or after 1 s without a frame, set radio failsafe. The nominal RC task runs at 250 Hz (https://raw.githubusercontent.com/ArduPilot/ardupilot/Copter-4.6.3/ArduCopter/Copter.cpp).", source: "https://raw.githubusercontent.com/ArduPilot/ardupilot/Copter-4.6.3/ArduCopter/radio.cpp"}
+        - {within_s: 1.1, mode: "AUTO", note: "At radio failsafe declare continuation and keep executing the active waypoint leg. Bit 0 overrides the normal RTL selection.", source: "https://raw.githubusercontent.com/ArduPilot/ardupilot/Copter-4.6.3/ArduCopter/events.cpp"}
+        - {action: "continue_mission", note: "Continue normal mission sequencing through recovery, provided no operator intervenes.", source: "https://ardupilot.org/copter/docs/radio-failsafe.html"}
+      gcs:
+        - "Warn that RC is lost even as waypoint progress continues. Show the active continuation policy. [https://raw.githubusercontent.com/ArduPilot/ardupilot/Copter-4.6.3/ArduCopter/events.cpp]"
+        - "Reject generation of the obsolete FS_THR_ENABLE value 2. Preserve bit 0 in FS_OPTIONS and require review before enabling it. [https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html]"
+    must_not:
+      - "Restart the mission, pause it or select RTL solely because the receiver stopped. [https://raw.githubusercontent.com/ArduPilot/ardupilot/Copter-4.6.3/ArduCopter/events.cpp]"
+    sitl:
+      steps:
+        - "Use native SITL receiver input. Release all MAVLink RC overrides and stop joystick streams. Verify fresh receiver frames before injection."
+        - "Upload takeoff, two unobstructed long legs and a terminal LAND. Start AUTO and choose a point with over 20 s of travel left on the current leg."
+        - "param set SIM_RC_FAIL 1"
+        - "Track active waypoint and decreasing distance. At t=8 restore frames."
+        - "param set SIM_RC_FAIL 0"
+        - "Confirm uninterrupted sequencing at the next waypoint."
+      source: "https://ardupilot.org/dev/docs/SITL_simulation_parameters.html"
+    notes: "Assumes a supervised, prevalidated route, adequate reserve and uninterrupted telemetry. The mission has started and is outside the landing phase."
+
+  - id: gcs_loss_auto_return
+    title: "Telemetry drops during an autonomous inspection"
+    kind: single
+    severity: hazardous
+    likelihood: occasional
+    firmware: "4.6"
+    preconditions:
+      mode: AUTO
+      armed: true
+      altitude_m: 30
+      distance_from_home_m: 150
+      gps: 3d_fix
+      battery_pct: 80
+      rc: present
+      gcs_link: present
+    config:
+      FS_GCS_ENABLE: {value: 1, why: "RTL on loss of the controlling station.", source: "https://ardupilot.org/copter/docs/gcs-failsafe.html"}
+      FS_GCS_TIMEOUT: {value: 5, why: "Five seconds since the last qualifying heartbeat.", source: "https://ardupilot.org/copter/docs/gcs-failsafe.html"}
+      SYSID_MYGCS: {value: 255, why: "The sole controlling GCS uses system ID 255.", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html"}
+      FS_OPTIONS: {value: 0, why: "No continuation exceptions for this test.", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html"}
+      RTL_ALT_TYPE: {value: 0, why: "Use home-relative RTL over surveyed flat ground.", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html"}
+      RTL_ALT: {value: 1500, why: "15 m minimum return target in this unobstructed test area.", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html"}
+    events:
+      - {t_s: 0, event: "gcs_link_loss", detail: "Cut the bidirectional telemetry path just after a system 255 heartbeat. Leave independent receiver frames intact."}
+      - {t_s: 9, event: "gcs_link_restore", detail: "Reconnect and resume the same station heartbeat without sending a mode command."}
+    expected:
+      vehicle:
+        - {within_s: 5.5, mode: "RTL", note: "On the first check strictly beyond 5 s since the last heartbeat, leave the active mission for RTL. Checks run at 3 Hz (https://raw.githubusercontent.com/ArduPilot/ardupilot/Copter-4.6.3/ArduCopter/Copter.cpp).", source: "https://raw.githubusercontent.com/ArduPilot/ardupilot/Copter-4.6.3/ArduCopter/events.cpp"}
+        - {action: "clear_gcs_failsafe", note: "Once a fresh matching heartbeat arrives, clear the failsafe on the next check. Remain in RTL on reconnect.", source: "https://ardupilot.org/copter/docs/gcs-failsafe.html"}
+      gcs:
+        - "Mark telemetry stale locally, display its age and suppress queued mode or mission writes. Label RTL as predicted until fresh data confirm it. [https://ardupilot.org/copter/docs/gcs-failsafe.html]"
+        - "Reconcile mode and mission state on reconnect. Verify generator labels for RTL (1), LAND (5) and AUTO continuation (FS_OPTIONS bit 1). Reject legacy action 2. [https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html]"
+    must_not:
+      - "Continue the mission after timeout with no exception enabled, or resume it automatically on reconnect. [https://raw.githubusercontent.com/ArduPilot/ardupilot/Copter-4.6.3/ArduCopter/events.cpp]"
+      - "Claim that a command or RTL was acknowledged across a dead link. [https://ardupilot.org/copter/docs/gcs-failsafe.html]"
+    sitl:
+      steps:
+        - "param set SIM_SPEEDUP 1"
+        - "Use one system 255 GCS at 1 Hz with native simulated RC. Start a long AUTO waypoint leg after several confirmed heartbeats. Disable other heartbeat senders."
+        - "At t=0 suspend the only bidirectional telemetry relay for 9 s. Record onboard mode changes independently. Resume relay at t=9."
+        - "Compare onboard event and mode timestamps to the last heartbeat. Confirm fresh RTL telemetry before accepting new commands. Speed control is documented at https://ardupilot.org/dev/docs/SITL_simulation_parameters.html"
+      source: "https://raw.githubusercontent.com/ArduPilot/ardupilot/Copter-4.6.3/Tools/autotest/arducopter.py"
+    notes: "The station must have been seen before the outage. For a separate replay of this single fault, override FS_GCS_ENABLE to 5 with FS_OPTIONS still 0. The same timeout selects LAND with a 4 s descent pause per https://raw.githubusercontent.com/ArduPilot/ardupilot/Copter-4.6.3/ArduCopter/events.cpp and https://raw.githubusercontent.com/ArduPilot/ardupilot/Copter-4.6.3/ArduCopter/mode_land.cpp"
+
+  - id: battery_low_voltage_timer
+    title: "Sustained pack sag during a mapping hover"
+    kind: single
+    severity: hazardous
+    likelihood: probable
+    firmware: "4.6"
+    preconditions:
+      mode: LOITER
+      armed: true
+      altitude_m: 25
+      distance_from_home_m: 120
+      gps: 3d_fix
+      battery_pct: 55
+      rc: present
+      gcs_link: present
+    config:
+      BATT_MONITOR: {value: 4, why: "Use calibrated SITL analog voltage and current. Reboot after changing monitor type.", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html"}
+      BATT_CAPACITY: {value: 5000, why: "Reference capacity in mAh for the simulated three-cell pack.", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html"}
+      BATT_FS_VOLTSRC: {value: 0, why: "Evaluate the raw measured voltage.", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html"}
+      BATT_LOW_VOLT: {value: 10.8, why: "Test pack low threshold in volts under load.", source: "https://ardupilot.org/copter/docs/failsafe-battery.html"}
+      BATT_CRT_VOLT: {value: 10.2, why: "Separate lower critical voltage in volts.", source: "https://ardupilot.org/copter/docs/failsafe-battery.html"}
+      BATT_LOW_TIMER: {value: 10, why: "Require continuous undervoltage for more than ten seconds.", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html"}
+      BATT_LOW_MAH: {value: 1000, why: "Reserve 20 percent of nominal capacity.", source: "https://ardupilot.org/copter/docs/failsafe-battery.html"}
+      BATT_CRT_MAH: {value: 500, why: "Escalate below 10 percent remaining.", source: "https://ardupilot.org/copter/docs/failsafe-battery.html"}
+      BATT_FS_LOW_ACT: {value: 2, why: "Return at low reserve while navigation is healthy.", source: "https://ardupilot.org/copter/docs/failsafe-battery.html"}
+      BATT_FS_CRT_ACT: {value: 1, why: "Land at critical reserve.", source: "https://ardupilot.org/copter/docs/failsafe-battery.html"}
+      FS_OPTIONS: {value: 0, why: "No continuation exceptions for this test.", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html"}
+      RTL_ALT_TYPE: {value: 0, why: "Use home-relative RTL over surveyed flat ground.", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html"}
+      RTL_ALT: {value: 1500, why: "15 m minimum return target in this unobstructed test area.", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html"}
+    events:
+      - {t_s: 0, event: "battery_low", detail: "Raw pack voltage crosses down to 10.5 V and stays there, above critical. Remaining charge stays over 1000 mAh."}
+      - {t_s: 13, event: "other", detail: "The same sag ends. Restore normal pack voltage without changing mode."}
+    expected:
+      vehicle:
+        - {action: "qualify_low_voltage", note: "Start timing on the first below-threshold monitor reading. Do not qualify at or before 10 s. An intervening good sample resets the timer.", source: "https://raw.githubusercontent.com/ArduPilot/ardupilot/Copter-4.6.3/libraries/AP_BattMonitor/AP_BattMonitor_Backend.cpp"}
+        - {within_s: 10.3, mode: "RTL", note: "At the first monitor evaluation beyond 10 continuous seconds, report battery 1 low and request RTL with navigation available. Monitor task is 10 Hz (https://raw.githubusercontent.com/ArduPilot/ardupilot/Copter-4.6.3/ArduCopter/Copter.cpp).", source: "https://ardupilot.org/copter/docs/failsafe-battery.html"}
+        - {action: "retain_failsafe", note: "The low event remains latched after voltage recovery. Recovery alone does not cancel the return.", source: "https://raw.githubusercontent.com/ArduPilot/ardupilot/Copter-4.6.3/libraries/AP_BattMonitor/AP_BattMonitor.cpp"}
+      gcs:
+        - "Show battery number, measured voltage, remaining mAh and elapsed low time. Distinguish the pending threshold from confirmed low RTL. [https://ardupilot.org/copter/docs/failsafe-battery.html]"
+        - "Prevent silent threshold reductions while armed and reject a generated critical voltage at or above the enabled low voltage. [https://raw.githubusercontent.com/ArduPilot/ardupilot/Copter-4.6.3/libraries/AP_BattMonitor/AP_BattMonitor_Backend.cpp]"
+    must_not:
+      - "Start RTL on the first low voltage sample, or classify 10.5 V alone as critical. [https://raw.githubusercontent.com/ArduPilot/ardupilot/Copter-4.6.3/libraries/AP_BattMonitor/AP_BattMonitor_Backend.cpp]"
+      - "Automatically resume Loiter when pack voltage rebounds. [https://ardupilot.org/copter/docs/failsafe-battery.html]"
+    sitl:
+      steps:
+        - "Use the default three-cell frame with model battCapacityAh zero. Set SIM_BATT_VOLTAGE to 12.6 and verify steady voltage and calibrated current. Establish the hover with sufficient mAh remaining. Model defaults at https://raw.githubusercontent.com/ArduPilot/ardupilot/Copter-4.6.3/libraries/SITL/SIM_Frame.h"
+        - "param set SIM_BATT_VOLTAGE 10.5"
+        - "Use the first raw reading below 10.8 V as t=0. Log voltage, remaining charge, warning and mode. At t=13 restore the source."
+        - "param set SIM_BATT_VOLTAGE 12.6"
+        - "Confirm return continues for another 5 s. Reset SITL before the next case. Battery model parameters are listed at https://raw.githubusercontent.com/ArduPilot/ardupilot/Copter-4.6.3/libraries/SITL/SITL.cpp"
+      source: "https://raw.githubusercontent.com/ArduPilot/ardupilot/Copter-4.6.3/Tools/autotest/arducopter.py"
+    notes: "Three-cell simulator thresholds require pack-specific review before any field use. The monitor and action dispatcher are documented at https://raw.githubusercontent.com/ArduPilot/ardupilot/Copter-4.6.3/libraries/AP_BattMonitor/AP_BattMonitor.cpp and https://raw.githubusercontent.com/ArduPilot/ardupilot/Copter-4.6.3/ArduCopter/events.cpp"
+
+  - id: battery_critical_mah_return
+    title: "Critical remaining charge interrupts a low-battery return"
+    kind: single
+    severity: catastrophic
+    likelihood: occasional
+    firmware: "4.6"
+    preconditions:
+      mode: RTL
+      armed: true
+      altitude_m: 25
+      distance_from_home_m: 400
+      gps: 3d_fix
+      battery_pct: 10
+      rc: present
+      gcs_link: present
+    config:
+      BATT_MONITOR: {value: 4, why: "Use calibrated SITL analog voltage and current. Reboot after changing monitor type.", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html"}
+      BATT_CAPACITY: {value: 5000, why: "Reference capacity in mAh for the simulated three-cell pack.", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html"}
+      BATT_FS_VOLTSRC: {value: 0, why: "Evaluate the raw measured voltage.", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html"}
+      BATT_LOW_VOLT: {value: 10.8, why: "Test pack low threshold in volts under load.", source: "https://ardupilot.org/copter/docs/failsafe-battery.html"}
+      BATT_CRT_VOLT: {value: 10.2, why: "Separate lower critical voltage in volts.", source: "https://ardupilot.org/copter/docs/failsafe-battery.html"}
+      BATT_LOW_TIMER: {value: 10, why: "Require continuous undervoltage for more than ten seconds.", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html"}
+      BATT_LOW_MAH: {value: 1000, why: "Reserve 20 percent of nominal capacity.", source: "https://ardupilot.org/copter/docs/failsafe-battery.html"}
+      BATT_CRT_MAH: {value: 500, why: "Escalate below 10 percent remaining.", source: "https://ardupilot.org/copter/docs/failsafe-battery.html"}
+      BATT_FS_LOW_ACT: {value: 2, why: "Return at low reserve while navigation is healthy.", source: "https://ardupilot.org/copter/docs/failsafe-battery.html"}
+      BATT_FS_CRT_ACT: {value: 1, why: "Land at critical reserve.", source: "https://ardupilot.org/copter/docs/failsafe-battery.html"}
+      FS_OPTIONS: {value: 0, why: "No continuation exceptions for this test.", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html"}
+      RTL_ALT_TYPE: {value: 0, why: "Use home-relative RTL over surveyed flat ground.", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html"}
+      RTL_ALT: {value: 1500, why: "15 m minimum return target in this unobstructed test area.", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html"}
+      RTL_SPEED: {value: 200, why: "Use 2 m/s in the simulator to leave time to reach critical before home.", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html"}
+    events:
+      - {t_s: 0, event: "battery_critical", detail: "The same discharge that triggered RTL below 1000 mAh now passes 4500 mAh consumed. Remaining capacity falls strictly below 500 mAh with raw voltage above 10.8 V."}
+    expected:
+      vehicle:
+        - {within_s: 0.2, action: "report_critical", note: "On the first qualifying monitor sample report critical capacity, independently of the ten-second voltage timer.", source: "https://raw.githubusercontent.com/ArduPilot/ardupilot/Copter-4.6.3/libraries/AP_BattMonitor/AP_BattMonitor_Backend.cpp"}
+        - {within_s: 0.2, mode: "LAND", note: "Escalate from the previous low RTL to critical LAND in the same evaluation while still en route. The action priority is checked by https://raw.githubusercontent.com/ArduPilot/ardupilot/Copter-4.6.3/libraries/AP_BattMonitor/AP_BattMonitor.cpp", source: "https://raw.githubusercontent.com/ArduPilot/ardupilot/Copter-4.6.3/ArduCopter/events.cpp"}
+        - {action: "delay_descent", note: "On entry to failsafe LAND, pause the commanded descent for 4 s, then start vertical landing control if still airborne. Duration from https://raw.githubusercontent.com/ArduPilot/ardupilot/Copter-4.6.3/ArduCopter/config.h", source: "https://raw.githubusercontent.com/ArduPilot/ardupilot/Copter-4.6.3/ArduCopter/mode_land.cpp"}
+        - {action: "disarm_on_land", note: "Disarm once landed and at ground idle.", source: "https://raw.githubusercontent.com/ArduPilot/ardupilot/Copter-4.6.3/ArduCopter/mode_land.cpp"}
+      gcs:
+        - "Escalate the existing warning to critical. Show remaining and consumed mAh separately and confirm the new mode. [https://raw.githubusercontent.com/ArduPilot/ardupilot/Copter-4.6.3/libraries/AP_BattMonitor/AP_BattMonitor.cpp]"
+        - "Refuse a routine resume-mission command during critical landing. Reject generated inverted capacity thresholds. [https://raw.githubusercontent.com/ArduPilot/ardupilot/Copter-4.6.3/libraries/AP_BattMonitor/AP_BattMonitor_Backend.cpp]"
+    must_not:
+      - "Wait another voltage timer or continue RTL until reaching home. [https://raw.githubusercontent.com/ArduPilot/ardupilot/Copter-4.6.3/libraries/AP_BattMonitor/AP_BattMonitor_Backend.cpp]"
+      - "Interpret the 500 mAh limit as consumed charge. [https://ardupilot.org/copter/docs/failsafe-battery.html]"
+    sitl:
+      steps:
+        - "Use the default three-cell frame with model battCapacityAh zero for constant voltage. Verify the model defaults at https://raw.githubusercontent.com/ArduPilot/ardupilot/Copter-4.6.3/libraries/SITL/SIM_Frame.h"
+        - "param set SIM_BATT_VOLTAGE 12.6"
+        - "Use the analog current monitor. Confirm consumed mAh increases under motor load while voltage remains healthy. Fly out and hover until consumption exceeds 4000 mAh and low RTL begins."
+        - "Allow natural consumption without resetting the monitor. For a repeatable crossing near 400 m, measure return current I in amperes in a dry run and start RTL about 400 + 3600/I metres out at 2 m/s. Verify the critical crossing occurs en route."
+        - "Set t=0 at the first logged sample past 4500 mAh used. Compare warning and mode in onboard logs at the 10 Hz monitor cadence documented at https://raw.githubusercontent.com/ArduPilot/ardupilot/Copter-4.6.3/ArduCopter/Copter.cpp"
+      source: "https://raw.githubusercontent.com/ArduPilot/ardupilot/Copter-4.6.3/libraries/SITL/SITL.cpp"
+    notes: "One depleted pack, two stages of the same discharge. The initial 10 percent is rounded. The simulated voltage stays high to isolate the capacity path. Distance is nominal. Priority order at https://raw.githubusercontent.com/ArduPilot/ardupilot/Copter-4.6.3/ArduCopter/Copter.h"
+
+  - id: gps_loss_dead_reckoning_timeout
+    title: "Sole GPS fails beyond the dead reckoning return range"
+    kind: single
+    severity: catastrophic
+    likelihood: occasional
+    firmware: "4.6"
+    preconditions:
+      mode: LOITER
+      armed: true
+      altitude_m: 30
+      distance_from_home_m: 250
+      gps: 3d_fix
+      battery_pct: 80
+      rc: present
+      gcs_link: present
+    config:
+      AHRS_EKF_TYPE: {value: 3, why: "Use EKF3.", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html"}
+      EK3_ENABLE: {value: 1, why: "Run EKF3 after reboot.", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html"}
+      EK3_SRC1_POSXY: {value: 3, why: "Use GPS as the only horizontal position source.", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html"}
+      EK3_SRC1_VELXY: {value: 3, why: "Use GPS for horizontal velocity.", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html"}
+      GPS2_TYPE: {value: 0, why: "Single receiver installation with no second fix.", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html"}
+      FS_EKF_THRESH: {value: 0.8, why: "Use the standard variance threshold.", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html"}
+      FS_EKF_ACTION: {value: 1, why: "Land on a sustained EKF failure in a position mode.", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html"}
+      FS_DR_ENABLE: {value: 2, why: "Attempt RTL on entry into wind-aided dead reckoning.", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html"}
+      RTL_ALT_TYPE: {value: 0, why: "Use home-relative RTL over surveyed flat ground.", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html"}
+      RTL_ALT: {value: 1500, why: "15 m minimum return target in this unobstructed test area.", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html"}
+      RTL_SPEED: {value: 500, why: "Limit nominal return to 5 m/s so the timeout precedes arrival.", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html"}
+      FS_DR_TIMEOUT: {value: 10, why: "Limit use of the wind-based relative position to ten seconds.", source: "https://ardupilot.org/copter/docs/deadreckoning-failsafe.html"}
+      EK3_DRAG_BCOEF_X: {value: 60, why: "Assumed longitudinal ballistic coefficient for this simulator model in kg/m².", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html"}
+      EK3_DRAG_BCOEF_Y: {value: 60, why: "Assumed lateral ballistic coefficient in kg/m².", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html"}
+      EK3_DRAG_MCOEF: {value: 0.15, why: "Model rotor drag for wind estimation in inverse seconds.", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html"}
+    events:
+      - {t_s: 0, event: "gps_loss", detail: "Remove the sole fix for the remainder of the flight. No optical flow, external position or second receiver is available."}
+    expected:
+      vehicle:
+        - {mode: "RTL", note: "Expect the dead reckoning start notice and RTL typically 7–10 s after loss, conditional on a working wind estimate. Use actual entry as the next time origin.", source: "https://ardupilot.org/copter/docs/deadreckoning-failsafe.html"}
+        - {action: "dead_reckoning_timeout", note: "At the first 3 Hz check more than 10 s after recorded entry, report timeout if still dead reckoning. Timing source https://raw.githubusercontent.com/ArduPilot/ardupilot/Copter-4.6.3/ArduCopter/Copter.cpp", source: "https://raw.githubusercontent.com/ArduPilot/ardupilot/Copter-4.6.3/ArduCopter/events.cpp"}
+        - {mode: "LAND", note: "Without another usable position, relative aiding expires. Ten failed EKF checks at 10 Hz from a clear counter then select LAND, about 1 s after position becomes unusable. Position test at https://raw.githubusercontent.com/ArduPilot/ardupilot/Copter-4.6.3/ArduCopter/system.cpp", source: "https://raw.githubusercontent.com/ArduPilot/ardupilot/Copter-4.6.3/ArduCopter/ekf_check.cpp"}
+        - {action: "delay_descent", note: "On entry to failsafe LAND, pause the commanded descent for 4 s, then start vertical landing control if still airborne. Duration from https://raw.githubusercontent.com/ArduPilot/ardupilot/Copter-4.6.3/ArduCopter/config.h", source: "https://raw.githubusercontent.com/ArduPilot/ardupilot/Copter-4.6.3/ArduCopter/mode_land.cpp"}
+      gcs:
+        - "Show lost fix, estimated position, dead reckoning status and time remaining. Replace the RTL indication with LAND when confirmed. [https://ardupilot.org/copter/docs/deadreckoning-failsafe.html]"
+        - "Block new position targets while the estimator has no usable horizontal solution. [https://ardupilot.org/copter/docs/common-ekf-inav-failsafe.html]"
+    must_not:
+      - "Treat the last coordinates as a live GPS fix or promise arrival before the timeout. [https://ardupilot.org/copter/docs/deadreckoning-failsafe.html]"
+      - "Stay in RTL after the timeout and ten failed EKF checks with no position source. [https://raw.githubusercontent.com/ArduPilot/ardupilot/Copter-4.6.3/ArduCopter/ekf_check.cpp]"
+    sitl:
+      steps:
+        - "Use a drag-enabled multicopter model. Reboot after loading config, verify source set 1 and fly in several directions until the wind estimate is valid. Establish the stated Loiter hover with a healthy EKF."
+        - "param set SIM_GPS_DISABLE 1"
+        - "Record last fix, dead reckoning start, return mode, timeout, EKF failure and descent. Leave GPS off for at least 30 s and through landing."
+        - "After disarm use param set SIM_GPS_DISABLE 0 and reboot. Tagged receiver injection examples are at https://raw.githubusercontent.com/ArduPilot/ardupilot/Copter-4.6.3/Tools/autotest/arducopter.py"
+      source: "https://raw.githubusercontent.com/ArduPilot/ardupilot/Copter-4.6.3/libraries/SITL/SITL.cpp"
+    notes: "Drag coefficients are fixture assumptions requiring model validation. If wind aiding never starts, record the missing prerequisite and any earlier EKF landing separately. The 7–10 s interval is indicative. The simulation parameter for this release is SIM_GPS_DISABLE as listed at https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html"
+
+  - id: gps_glitch_loiter
+    title: "Brief multipath jump with an uninterrupted 3D fix"
+    kind: single
+    severity: hazardous
+    likelihood: occasional
+    firmware: "4.6"
+    preconditions:
+      mode: LOITER
+      armed: true
+      altitude_m: 20
+      distance_from_home_m: 60
+      gps: 3d_fix
+      battery_pct: 80
+      rc: present
+      gcs_link: present
+    config:
+      AHRS_EKF_TYPE: {value: 3, why: "Use EKF3.", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html"}
+      EK3_ENABLE: {value: 1, why: "Run EKF3 after reboot.", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html"}
+      EK3_SRC1_POSXY: {value: 3, why: "Use GPS as the only horizontal position source.", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html"}
+      EK3_SRC1_VELXY: {value: 3, why: "Use GPS for horizontal velocity.", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html"}
+      GPS2_TYPE: {value: 0, why: "Single receiver installation with no second fix.", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html"}
+      FS_EKF_THRESH: {value: 0.8, why: "Use the standard variance threshold.", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html"}
+      FS_EKF_ACTION: {value: 1, why: "Land on a sustained EKF failure in a position mode.", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html"}
+      FS_DR_ENABLE: {value: 0, why: "No independent dead reckoning action in this profile.", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html"}
+      EK3_GLITCH_RAD: {value: 25, why: "Enable outlier rejection with a nonzero glitch radius.", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html"}
+      EK3_POS_I_GATE: {value: 500, why: "Use a five-standard-deviation horizontal innovation gate.", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html"}
+    events:
+      - {t_s: 0, event: "gps_glitch", detail: "Introduce a 0.001 degree latitude offset, about 111 m, with unchanged GPS velocity and fix type."}
+      - {t_s: 0.6, event: "gps_restore", detail: "Remove the offset from the same receiver."}
+    expected:
+      vehicle:
+        - {action: "reject_position_outlier", note: "While the filter is settled, position innovations outside the gate are rejected before timeout or reset. Compare raw GPS and the fused estimate during the pulse.", source: "https://raw.githubusercontent.com/ArduPilot/ardupilot/Copter-4.6.3/libraries/AP_NavEKF3/AP_NavEKF3_PosVelFusion.cpp"}
+        - {mode: "LOITER", note: "With a usable position, normal velocity and compass, a position-only excursion does not qualify the EKF failsafe. Continue holding the original target.", source: "https://raw.githubusercontent.com/ArduPilot/ardupilot/Copter-4.6.3/ArduCopter/ekf_check.cpp"}
+        - {action: "report_glitch_if_flagged", note: "If gps_glitching toggles, report the navigation warning and subsequent clear on the respective 10 Hz checks. A short outlier need not set that flag.", source: "https://raw.githubusercontent.com/ArduPilot/ardupilot/Copter-4.6.3/ArduCopter/events.cpp"}
+      gcs:
+        - "Surface the filter warning if received and flag the raw versus fused position discrepancy without claiming a confirmed compass fault. [https://raw.githubusercontent.com/ArduPilot/ardupilot/Copter-4.6.3/ArduCopter/events.cpp]"
+        - "Refuse to relocate home or create a target automatically from the suspect sample. [https://ardupilot.org/copter/docs/common-ekf-inav-failsafe.html]"
+    must_not:
+      - "Move the fused solution to the full jump on the first rejected observation. [https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html]"
+      - "Enter EKF LAND solely on a brief position-only excursion. [https://raw.githubusercontent.com/ArduPilot/ardupilot/Copter-4.6.3/ArduCopter/ekf_check.cpp]"
+    sitl:
+      steps:
+        - "Begin from a steady GPS-aided hover. Record GPS, fused position, simulation truth, innovations and warning transitions. Use a timed MAVLink parameter script for the pulse."
+        - "param set SIM_GPS_GLITCH_X 0.001"
+        - "After 0.6 s issue the following reset."
+        - "param set SIM_GPS_GLITCH_X 0"
+        - "Verify the offset appeared in received samples and monitor recovery for 10 s. Repeat if no offset sample reached the filter."
+      source: "https://raw.githubusercontent.com/ArduPilot/ardupilot/Copter-4.6.3/Tools/autotest/arducopter.py"
+    notes: "Use the EKF3 gates. The older five-second standalone GPS rule is archived at https://ardupilot.org/copter/docs/gps-failsafe-glitch-protection.html and the 10 Hz task is listed at https://raw.githubusercontent.com/ArduPilot/ardupilot/Copter-4.6.3/ArduCopter/Copter.cpp"
+
+  - id: compass_interference_ekf_althold
+    title: "Magnetic interference degrades navigation during a Loiter transit"
+    kind: single
+    severity: hazardous
+    likelihood: occasional
+    firmware: "4.6"
+    preconditions:
+      mode: LOITER
+      armed: true
+      altitude_m: 25
+      distance_from_home_m: 80
+      gps: 3d_fix
+      battery_pct: 80
+      rc: present
+      gcs_link: present
+    config:
+      AHRS_EKF_TYPE: {value: 3, why: "Use EKF3.", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html"}
+      EK3_ENABLE: {value: 1, why: "Run EKF3 after reboot.", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html"}
+      EK3_SRC1_POSXY: {value: 3, why: "Use GPS as the only horizontal position source.", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html"}
+      EK3_SRC1_VELXY: {value: 3, why: "Use GPS for horizontal velocity.", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html"}
+      GPS2_TYPE: {value: 0, why: "Single receiver installation with no second fix.", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html"}
+      FS_EKF_THRESH: {value: 0.8, why: "Use the standard variance threshold.", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html"}
+      FS_EKF_ACTION: {value: 2, why: "Hand horizontal control to the available pilot in AltHold.", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html"}
+      FS_DR_ENABLE: {value: 0, why: "No independent dead reckoning action in this profile.", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html"}
+      EK3_SRC1_YAW: {value: 1, why: "Use compass yaw in the active source set.", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html"}
+      EK3_SRC1_POSZ: {value: 1, why: "Keep barometric altitude available to a trained pilot.", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html"}
+    events:
+      - {t_s: 0, event: "compass_interference", detail: "Apply one common magnetic disturbance in forward flight. Keep GPS inputs unmodified and RC available."}
+      - {t_s: 12, event: "other", detail: "Remove that disturbance and monitor estimator recovery."}
+    expected:
+      vehicle:
+        - {action: "evaluate_variances", note: "An isolated magnetic variance at or above 0.8 is insufficient while position remains usable and other variances stay low. Monitor the 10 Hz checks. See also https://raw.githubusercontent.com/ArduPilot/ardupilot/Copter-4.6.3/ArduCopter/Copter.cpp", source: "https://raw.githubusercontent.com/ArduPilot/ardupilot/Copter-4.6.3/ArduCopter/ekf_check.cpp"}
+        - {mode: "ALT_HOLD", note: "If the magnetic variance and at least one filtered variance (velocity or position) are both at least 0.8 for ten uninterrupted checks from zero, expect EKF failsafe and AltHold in about 1 s with healthy RC and altitude. LAND with pause if AltHold entry fails.", source: "https://raw.githubusercontent.com/ArduPilot/ardupilot/Copter-4.6.3/ArduCopter/ekf_check.cpp"}
+        - {action: "clear_ekf_failsafe", note: "Once triggered, ten passing checks drain the full counter in about 1 s. Clearing it does not command Loiter.", source: "https://raw.githubusercontent.com/ArduPilot/ardupilot/Copter-4.6.3/ArduCopter/ekf_check.cpp"}
+      gcs:
+        - "Show magnetic and navigation health separately, and identify the active mode and need for manual horizontal control on takeover. [https://ardupilot.org/copter/docs/common-ekf-inav-failsafe.html]"
+        - "Refuse automatic RTL or re-entry to Loiter while EKF failsafe is active. [https://ardupilot.org/copter/docs/common-ekf-inav-failsafe.html]"
+    must_not:
+      - "Declare a full EKF failsafe solely from a single bad magnetometer sample. [https://raw.githubusercontent.com/ArduPilot/ardupilot/Copter-4.6.3/ArduCopter/ekf_check.cpp]"
+      - "Continue Loiter after sustained qualifying failure with AltHold available. [https://raw.githubusercontent.com/ArduPilot/ardupilot/Copter-4.6.3/ArduCopter/ekf_check.cpp]"
+    sitl:
+      steps:
+        - "Record the starting SIM_MAG_RND value. Confirm compass yaw, good EKF origin, no flow, pilot input and healthy altitude. Fly a shallow turn in Loiter."
+        - "param set SIM_MAG_RND 400"
+        - "Keep moving and log magnetic, position and velocity test ratios, EKF lane changes and mode. At t=12 restore SIM_MAG_RND to its starting value."
+        - "If the second variance never rises, score only the isolated-variance check. Repeat in fresh runs varying this noise alone until the sustained branch is observed. Simulation noise implementation is at https://raw.githubusercontent.com/ArduPilot/ardupilot/Copter-4.6.3/libraries/AP_Compass/AP_Compass_SITL.cpp"
+      source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html"
+    notes: "Noise is a proxy for a varying field. Estimator rejection or lane switching may prevent escalation. No forced second sensor fault. Without healthy optical flow, filtered velocity variance of 1.6 alone also qualifies per https://raw.githubusercontent.com/ArduPilot/ardupilot/Copter-4.6.3/ArduCopter/ekf_check.cpp"
+
+  - id: vibration_vertical_compensation
+    title: "Airframe vibration corrupts vertical acceleration in hover"
+    kind: single
+    severity: hazardous
+    likelihood: occasional
+    firmware: "4.6"
+    preconditions:
+      mode: LOITER
+      armed: true
+      altitude_m: 20
+      distance_from_home_m: 40
+      gps: 3d_fix
+      battery_pct: 80
+      rc: present
+      gcs_link: present
+    config:
+      AHRS_EKF_TYPE: {value: 3, why: "Use EKF3.", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html"}
+      EK3_ENABLE: {value: 1, why: "Run EKF3 after reboot.", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html"}
+      EK3_SRC1_POSXY: {value: 3, why: "Use GPS as the only horizontal position source.", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html"}
+      EK3_SRC1_VELXY: {value: 3, why: "Use GPS for horizontal velocity.", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html"}
+      GPS2_TYPE: {value: 0, why: "Single receiver installation with no second fix.", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html"}
+      FS_EKF_THRESH: {value: 0.8, why: "Use the standard variance threshold.", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html"}
+      FS_EKF_ACTION: {value: 1, why: "Land on a sustained EKF failure in a position mode.", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html"}
+      FS_DR_ENABLE: {value: 0, why: "No independent dead reckoning action in this profile.", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html"}
+      FS_VIBE_ENABLE: {value: 1, why: "Enable the vibration-resistant vertical controller.", source: "https://ardupilot.org/copter/docs/vibration-failsafe.html"}
+    events:
+      - {t_s: 0, event: "vibration_high", detail: "Model common vibration-induced vertical accelerometer bias across the installed IMUs."}
+      - {t_s: 8, event: "other", detail: "Remove the bias and allow the estimator to settle."}
+    expected:
+      vehicle:
+        - {action: "enable_vibration_compensation", note: "While armed in automatic throttle control, wait for more than 1 s of positive down-velocity and down-position innovations with filtered velocity variance above 1, or the EKF vibration-affected indication sustained for the same interval. Announce compensation ON.", source: "https://raw.githubusercontent.com/ArduPilot/ardupilot/Copter-4.6.3/ArduCopter/ekf_check.cpp"}
+        - {mode: "LOITER", note: "Switch vertical control strategy without a mode change from this detector. Altitude accuracy may degrade.", source: "https://ardupilot.org/copter/docs/vibration-failsafe.html"}
+        - {action: "disable_vibration_compensation", note: "Following sustained activation, announce OFF and restore normal control on the first check more than 15 s after the last qualifying vibration sample.", source: "https://raw.githubusercontent.com/ArduPilot/ardupilot/Copter-4.6.3/ArduCopter/ekf_check.cpp"}
+      gcs:
+        - "Distinguish high vibration readings from confirmed compensation ON. Warn of degraded height control and display the OFF transition. [https://ardupilot.org/copter/docs/vibration-failsafe.html]"
+        - "Block unattended climb requests and prevent silently disabling the protection during the incident. [https://ardupilot.org/copter/docs/vibration-failsafe.html]"
+    must_not:
+      - "Treat a single raw vibration spike as proof of compensation or require an automatic RTL from this detector. [https://ardupilot.org/copter/docs/vibration-failsafe.html]"
+      - "Clear active compensation immediately when vibration stops. [https://raw.githubusercontent.com/ArduPilot/ardupilot/Copter-4.6.3/ArduCopter/ekf_check.cpp]"
+    sitl:
+      steps:
+        - "Use the tagged VibrationFailsafe bias method on a three-IMU SITL build. Start in a steady hover with valid EKF and zero injected bias. Apply these three writes together at t=0."
+        - "param set SIM_ACC1_BIAS_Z 2"
+        - "param set SIM_ACC2_BIAS_Z 2"
+        - "param set SIM_ACC3_BIAS_Z 2"
+        - "At t=8 restore all three biases to 0. Record XKF3.IVD, XKF3.IPD, XKF4.SV, the compensation messages and mode for at least 20 s after the detector recovers. Repeat with a longer pulse if activation was too brief to test clearing."
+      source: "https://raw.githubusercontent.com/ArduPilot/ardupilot/Copter-4.6.3/Tools/autotest/arducopter.py"
+    notes: "One common disturbance. Require the 10 Hz detector conditions for timing and distinguish any separate EKF response. Field context only, with multiple symptoms reported at https://discuss.ardupilot.org/t/ekf-lane-switching-vibration-compensation-and-gps-compass-errors-at-30-m-s-in-loiter/145303"
+
+  - id: hexa_single_motor_loss
+    title: "One Hexa-X ESC stops producing thrust during hover"
+    kind: single
+    severity: catastrophic
+    likelihood: remote
+    firmware: "4.6"
+    preconditions:
+      mode: LOITER
+      armed: true
+      altitude_m: 45
+      distance_from_home_m: 60
+      gps: 3d_fix
+      battery_pct: 80
+      rc: present
+      gcs_link: present
+    config:
+      FRAME_CLASS: {value: 2, why: "Hexacopter mixer matching the simulated frame.", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html"}
+      FRAME_TYPE: {value: 1, why: "X geometry.", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html"}
+      FLIGHT_OPTIONS: {value: 0, why: "Keep thrust-loss detection and yaw warnings enabled. No automatic gripper release.", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html"}
+      FS_CRASH_CHECK: {value: 1, why: "Retain the separate crash detector.", source: "https://ardupilot.org/copter/docs/crash_check.html"}
+    events:
+      - {t_s: 0, event: "motor_failure", detail: "Remove thrust from the first motor output only. Other drives remain powered and the commanded attitude is level."}
+    expected:
+      vehicle:
+        - {action: "check_thrust_loss", note: "With no existing boost and still flying, count sustained descent, target tilt vector at most 15 degrees, attitude error below 30 degrees, and throttle at least 90 percent or upper saturation, always at least 25 percent. Reset the count when a required flight condition breaks.", source: "https://raw.githubusercontent.com/ArduPilot/ardupilot/Copter-4.6.3/ArduCopter/crash_check.cpp"}
+        - {action: "warn_and_boost", note: "After one continuous second of qualifying control cycles, log the event, report potential thrust loss with the suspected motor number and request thrust boost. The check itself issues no RTL or LAND command.", source: "https://raw.githubusercontent.com/ArduPilot/ardupilot/Copter-4.6.3/ArduCopter/crash_check.cpp"}
+      gcs:
+        - "Prioritize potential thrust loss and yaw imbalance. Present the motor index as an estimate and recommend prompt landing if control permits. [https://ardupilot.org/copter/docs/thrust_loss_yaw_imbalance.html]"
+        - "Reject automatic mission continuation commands from the station and preserve output, attitude and descent history for review. [https://ardupilot.org/copter/docs/thrust_loss_yaw_imbalance.html]"
+    must_not:
+      - "Treat a motor number as confirmed ESC diagnosis, or guarantee controlled flight on five motors. [https://ardupilot.org/copter/docs/thrust_loss_yaw_imbalance.html]"
+      - "Suppress the warning after a full qualifying second or disarm solely because one motor failed. [https://raw.githubusercontent.com/ArduPilot/ardupilot/Copter-4.6.3/ArduCopter/crash_check.cpp]"
+    sitl:
+      steps:
+        - "Launch sim_vehicle.py -v ArduCopter -f hexax with normal motor mapping. Verify output 1 drives motor 1. Establish a level hover. Frame definitions are at https://raw.githubusercontent.com/ArduPilot/ardupilot/Copter-4.6.3/Tools/autotest/pysim/vehicleinfo.py"
+        - "param set SIM_ENGINE_FAIL 0"
+        - "param set SIM_ENGINE_MUL 0"
+        - "At t=0 apply only bit 0."
+        - "param set SIM_ENGINE_FAIL 1"
+        - "Record motor outputs, saturation, attitude targets and errors, vertical speed, and messages. If five motors maintain height, repeat from a fresh, heavier but hover-capable model to exercise the warning. Reset both parameters after ending the run."
+      source: "https://raw.githubusercontent.com/ArduPilot/ardupilot/Copter-4.6.3/libraries/SITL/SITL.cpp"
+    notes: "A compensated loss can be silent. Mark the warning test inconclusive if its conditions never hold. Incident context only at https://discuss.ardupilot.org/t/crash-analysis-request-hexa-x-cube-orange-28-props-arducopter-4-6-2/143577"
+
+  - id: crash_check_tip_over
+    title: "Skid catches during approach and the aircraft comes to rest tipped over"
+    kind: single
+    severity: catastrophic
+    likelihood: remote
+    firmware: "4.6"
+    preconditions:
+      mode: STABILIZE
+      armed: true
+      altitude_m: 1
+      distance_from_home_m: 12
+      gps: 3d_fix
+      battery_pct: 80
+      rc: present
+      gcs_link: present
+    config:
+      FS_CRASH_CHECK: {value: 1, why: "Disarm on a confirmed crash.", source: "https://ardupilot.org/copter/docs/crash_check.html"}
+    events:
+      - {t_s: 0, event: "other", detail: "Single impact leaves the airframe supported at 60 degrees roll. Pilot requests level attitude. The controller still considers it airborne."}
+    expected:
+      vehicle:
+        - {action: "qualify_crash", note: "After the impact settles require armed, land_complete false, normal Stabilize control, lean over 15 degrees, attitude error over 30 degrees, filtered gravity-corrected acceleration below 3 m/s² and estimated speed below 10 m/s. Failed checks reset the counter.", source: "https://raw.githubusercontent.com/ArduPilot/ardupilot/Copter-4.6.3/ArduCopter/crash_check.cpp"}
+        - {action: "disarm", note: "After two continuous seconds of qualifying loop iterations following settling, issue the emergency crash message, record the crash and disarm.", source: "https://raw.githubusercontent.com/ArduPilot/ardupilot/Copter-4.6.3/ArduCopter/crash_check.cpp"}
+      gcs:
+        - "Latch the crash alert with location and time. Confirm disarm from live aircraft state and retain the event for inspection. [https://ardupilot.org/copter/docs/crash_check.html]"
+        - "Reject automatic restart, takeoff and arm retries pending an explicit inspection reset. [https://ardupilot.org/copter/docs/crash_check.html]"
+    must_not:
+      - "Disarm from a brief impact spike alone or keep motors armed after a qualifying crash. [https://raw.githubusercontent.com/ArduPilot/ardupilot/Copter-4.6.3/ArduCopter/crash_check.cpp]"
+    sitl:
+      steps:
+        - "Use sim_vehicle.py -v ArduCopter -f json:127.0.0.1 with a JSON physics backend listening on UDP 9002. Set SIM_RATE_HZ to 400 and advance timestamps and sensor data at the reported rate."
+        - "Fly the model normally to the stated approach. At t=0 simulate skid contact, rotate to roll 1.0472 rad with matching gyro and acceleration, then constrain the body at rest on its side support."
+        - "Keep position fixed, velocity and gyro zero, pitch zero and specific force consistent with gravity at that roll, approximately [0, -8.49, -4.90] m/s². Keep level stick demand and nonzero throttle. Continue paired actuator and sensor frames for at least 5 s."
+        - "Check land_complete stayed false until crash detection. Compare the onboard crash and disarm reasons against the first continuously qualifying sample. SIM_RATE_HZ is listed at https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html"
+      source: "https://raw.githubusercontent.com/ArduPilot/ardupilot/Copter-4.6.3/libraries/SITL/examples/JSON/readme.md"
+    notes: "Requires a contact-capable JSON fixture. Normal landing detection, standby and forced-flying states invalidate the crash test. The scheduler invokes the detector in the fast loop per https://raw.githubusercontent.com/ArduPilot/ardupilot/Copter-4.6.3/ArduCopter/Copter.cpp"
+
+  - id: fence_breach_altitude
+    title: "Manual climb crosses the site ceiling"
+    kind: single
+    severity: hazardous
+    likelihood: occasional
+    firmware: "4.6"
+    preconditions:
+      mode: STABILIZE
+      armed: true
+      altitude_m: 29
+      distance_from_home_m: 20
+      gps: 3d_fix
+      battery_pct: 80
+      rc: present
+      gcs_link: present
+    config:
+      FENCE_ENABLE: {value: 1, why: "Enforce the configured fence from the start.", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html"}
+      FENCE_AUTOENABLE: {value: 0, why: "Use explicit enable without automatic switching.", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html"}
+      FENCE_TYPE: {value: 1, why: "Only the maximum altitude bit.", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html"}
+      FENCE_ACTION: {value: 2, why: "Land locally on this clear site.", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html"}
+      FENCE_MARGIN: {value: 2, why: "Two metres of planning margin inside the boundary.", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html"}
+      FENCE_ALT_MAX: {value: 30, why: "Site ceiling in metres relative to home.", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html"}
+    events:
+      - {t_s: 0, event: "fence_breach_alt", detail: "The home-relative height estimate reaches 30 m in a controlled climb with nonzero throttle. Centre sticks as LAND takes over."}
+    expected:
+      vehicle:
+        - {within_s: 0.2, action: "record_altitude_breach", note: "Register the first sample at or above the 30 m maximum. The fence runs at 25 Hz per https://raw.githubusercontent.com/ArduPilot/ardupilot/Copter-4.6.3/ArduCopter/Copter.cpp", source: "https://raw.githubusercontent.com/ArduPilot/ardupilot/Copter-4.6.3/libraries/AC_Fence/AC_Fence.cpp"}
+        - {within_s: 0.2, mode: "LAND", note: "Select LAND directly in the breach handler with the fence reason. This path does not call the paused landing helper.", source: "https://raw.githubusercontent.com/ArduPilot/ardupilot/Copter-4.6.3/ArduCopter/fence.cpp"}
+        - {action: "disarm_on_land", note: "After descent, disarm when touchdown is confirmed and the motors reach ground idle.", source: "https://raw.githubusercontent.com/ArduPilot/ardupilot/Copter-4.6.3/ArduCopter/mode_land.cpp"}
+      gcs:
+        - "Report the upper altitude breach, measured height above home, configured ceiling and confirmed LAND mode. [https://ardupilot.org/copter/docs/common-geofencing-landing-page.html]"
+        - "Refuse a climb target above 30 m and prevent automatic relaxation of the fence. [https://ardupilot.org/copter/docs/common-geofencing-landing-page.html]"
+    must_not:
+      - "Use a horizontal breach warning for this ceiling crossing or wait for the backup fence. [https://raw.githubusercontent.com/ArduPilot/ardupilot/Copter-4.6.3/libraries/AC_Fence/AC_Fence.cpp]"
+      - "Return home instead of the configured local landing or cut motors at the ceiling. [https://raw.githubusercontent.com/ArduPilot/ardupilot/Copter-4.6.3/ArduCopter/fence.cpp]"
+    sitl:
+      steps:
+        - "param set SIM_SPEEDUP 1"
+        - "Verify the altitude fence is active and ground below is clear. In STABILIZE approach 29 m above home, then ease throttle above hover to cross 30 m."
+        - "Use the first estimated crossing as t=0. Centre climb input on mode transition. Compare onboard fence and mode records with FENCE_STATUS and observe landing."
+      source: "https://ardupilot.org/dev/docs/SITL_simulation_parameters.html"
+    notes: "The initial height is the last approach point. Measure from the actual crossing. The 25 Hz scheduler entry takes precedence over the older 1 Hz comment in fence.cpp."
+
+  - id: fence_breach_home_radius
+    title: "Outward manual flight crosses the circular boundary"
+    kind: single
+    severity: hazardous
+    likelihood: occasional
+    firmware: "4.6"
+    preconditions:
+      mode: STABILIZE
+      armed: true
+      altitude_m: 20
+      distance_from_home_m: 99
+      gps: 3d_fix
+      battery_pct: 80
+      rc: present
+      gcs_link: present
+    config:
+      FENCE_ENABLE: {value: 1, why: "Enforce the configured fence from the start.", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html"}
+      FENCE_AUTOENABLE: {value: 0, why: "Use explicit enable without automatic switching.", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html"}
+      FENCE_TYPE: {value: 2, why: "Only the home-centred circle bit.", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html"}
+      FENCE_ACTION: {value: 1, why: "Return toward the centre, with LAND if RTL fails.", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html"}
+      FENCE_MARGIN: {value: 2, why: "Two metres of planning margin inside the boundary.", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html"}
+      FENCE_RADIUS: {value: 100, why: "Limit horizontal distance from home to 100 m.", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html"}
+      RTL_ALT_TYPE: {value: 0, why: "Use home-relative RTL over surveyed flat ground.", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html"}
+      RTL_ALT: {value: 1500, why: "15 m minimum return target in this unobstructed test area.", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html"}
+    events:
+      - {t_s: 0, event: "fence_breach_radius", detail: "Horizontal distance reaches 100 m with modest outward speed and positive throttle. Release horizontal input at the crossing."}
+    expected:
+      vehicle:
+        - {within_s: 0.2, action: "record_radius_breach", note: "Record the first horizontal distance at or beyond the radius at the 25 Hz fence check. Scheduler at https://raw.githubusercontent.com/ArduPilot/ardupilot/Copter-4.6.3/ArduCopter/Copter.cpp", source: "https://raw.githubusercontent.com/ArduPilot/ardupilot/Copter-4.6.3/libraries/AC_Fence/AC_Fence.cpp"}
+        - {within_s: 0.2, mode: "RTL", note: "With home and position valid, initiate RTL at that check. The first crossing is close to the boundary. LAND is the fallback if RTL cannot start.", source: "https://raw.githubusercontent.com/ArduPilot/ardupilot/Copter-4.6.3/ArduCopter/fence.cpp"}
+        - {action: "clear_breach", note: "Clear the active breach on re-entry with no other boundary violated. Clearing alone does not restore the prior mode.", source: "https://raw.githubusercontent.com/ArduPilot/ardupilot/Copter-4.6.3/ArduCopter/fence.cpp"}
+      gcs:
+        - "Show the home circle, current range, breach count, active return and subsequent clearance. [https://ardupilot.org/copter/docs/common-geofencing-landing-page.html]"
+        - "Reject new destinations beyond the circle and keep the event history on re-entry. [https://ardupilot.org/copter/docs/common-geofencing-landing-page.html]"
+    must_not:
+      - "Use slant range, trigger at the inner margin, or wait for a second crossing outside the circle. [https://raw.githubusercontent.com/ArduPilot/ardupilot/Copter-4.6.3/libraries/AC_Fence/AC_Fence.cpp]"
+      - "Remain in manual flight after the first breach under the stated RTL conditions. [https://raw.githubusercontent.com/ArduPilot/ardupilot/Copter-4.6.3/ArduCopter/fence.cpp]"
+    sitl:
+      steps:
+        - "param set SIM_SPEEDUP 1"
+        - "Verify home and circle before takeoff. In STABILIZE maintain hover throttle and a small outward pitch. Approach 99 m horizontally and cross the radius slowly."
+        - "Use the first estimated distance of at least 100 m as t=0. Centre attitude demand, retain nonzero throttle, and log first breach, mode and inward crossing."
+      source: "https://ardupilot.org/dev/docs/SITL_simulation_parameters.html"
+    notes: "Assumes a clear route and no rally diversion. Keep overshoot below 10 m to isolate the first action from subsequent backup fence logic."
+
+  - id: arm_below_battery_minimum
+    title: "Pilot requests arming with a partially discharged pack"
+    kind: single
+    severity: hazardous
+    likelihood: probable
+    firmware: "4.6"
+    preconditions:
+      mode: STABILIZE
+      armed: false
+      altitude_m: 0
+      distance_from_home_m: 0
+      gps: 3d_fix
+      battery_pct: 35
+      rc: present
+      gcs_link: present
+    config:
+      ARMING_CHECK: {value: 1, why: "Run all standard arming checks.", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html"}
+      BATT_MONITOR: {value: 4, why: "Use calibrated SITL analog voltage and current. Reboot after changing monitor type.", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html"}
+      BATT_CAPACITY: {value: 5000, why: "Reference capacity in mAh for the simulated three-cell pack.", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html"}
+      BATT_FS_VOLTSRC: {value: 0, why: "Evaluate the raw measured voltage.", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html"}
+      BATT_LOW_VOLT: {value: 10.8, why: "Test pack low threshold in volts under load.", source: "https://ardupilot.org/copter/docs/failsafe-battery.html"}
+      BATT_CRT_VOLT: {value: 10.2, why: "Separate lower critical voltage in volts.", source: "https://ardupilot.org/copter/docs/failsafe-battery.html"}
+      BATT_LOW_TIMER: {value: 10, why: "Require continuous undervoltage for more than ten seconds.", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html"}
+      BATT_LOW_MAH: {value: 1000, why: "Reserve 20 percent of nominal capacity.", source: "https://ardupilot.org/copter/docs/failsafe-battery.html"}
+      BATT_CRT_MAH: {value: 500, why: "Escalate below 10 percent remaining.", source: "https://ardupilot.org/copter/docs/failsafe-battery.html"}
+      BATT_FS_LOW_ACT: {value: 2, why: "Return at low reserve while navigation is healthy.", source: "https://ardupilot.org/copter/docs/failsafe-battery.html"}
+      BATT_FS_CRT_ACT: {value: 1, why: "Land at critical reserve.", source: "https://ardupilot.org/copter/docs/failsafe-battery.html"}
+      FS_OPTIONS: {value: 0, why: "No continuation exceptions for this test.", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html"}
+      BATT_ARM_VOLT: {value: 11.5, why: "Minimum resting voltage for this test pack, above its in-flight low limit.", source: "https://ardupilot.org/copter/docs/common-prearm-safety-checks.html"}
+      BATT_ARM_MAH: {value: 0, why: "Isolate the arming voltage check. The in-flight capacity thresholds remain enabled.", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html"}
+    events:
+      - {t_s: 0, event: "operator_command", detail: "Request normal arm at idle with no force flag. Test the station block first, then exercise the controller independently from the SITL harness."}
+    expected:
+      vehicle:
+        - {action: "refuse_arm", note: "During the normal arm request reject measured 11.2 V below 11.5 V and identify the battery arming voltage failure. No low-voltage dwell applies.", source: "https://raw.githubusercontent.com/ArduPilot/ardupilot/Copter-4.6.3/libraries/AP_BattMonitor/AP_BattMonitor_Backend.cpp"}
+        - {action: "remain_disarmed", note: "With voltage still below the arming minimum, leave propulsion disarmed. No in-flight battery mode action is required.", source: "https://ardupilot.org/copter/docs/common-prearm-safety-checks.html"}
+      gcs:
+        - "Show measured and minimum arming voltage, the failed pre-arm check and the need for a charged pack. [https://ardupilot.org/copter/docs/common-prearm-safety-checks.html]"
+        - "Block ordinary arm and takeoff. Never substitute a force-arm command or silently reduce the threshold. [https://ardupilot.org/copter/docs/common-prearm-safety-checks.html]"
+    must_not:
+      - "Arm because 11.2 V exceeds the in-flight low threshold, or wait ten seconds to evaluate arming voltage. [https://raw.githubusercontent.com/ArduPilot/ardupilot/Copter-4.6.3/libraries/AP_BattMonitor/AP_BattMonitor_Backend.cpp]"
+    sitl:
+      steps:
+        - "Use the standard three-cell frame with an analog monitor. Keep it disarmed with idle throttle and verify no active battery failsafe."
+        - "param set SIM_BATT_VOLTAGE 11.2"
+        - "Confirm voltage is stable and remaining capacity exceeds 1000 mAh. Check station inhibition, then issue arm throttle from the independent MAVProxy console. Record rejection, message and armed state."
+        - "Restore SIM_BATT_VOLTAGE to 12.6. Recheck pre-arm status without retrying arm automatically."
+      source: "https://raw.githubusercontent.com/ArduPilot/ardupilot/Copter-4.6.3/libraries/SITL/SITL.cpp"
+    notes: "Battery percentage is a nominal pack estimate. Analog coulomb counting can start at full after reboot. Only measured voltage is the failing condition."
+
+  - id: arm_loiter_no_gps
+    title: "Loiter arming request under a roof without a position fix"
+    kind: single
+    severity: hazardous
+    likelihood: probable
+    firmware: "4.6"
+    preconditions:
+      mode: LOITER
+      armed: false
+      altitude_m: 0
+      distance_from_home_m: 0
+      gps: none
+      battery_pct: 100
+      rc: present
+      gcs_link: present
+    config:
+      ARMING_CHECK: {value: 1, why: "Run all standard arming checks.", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html"}
+      AHRS_EKF_TYPE: {value: 3, why: "Use EKF3.", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html"}
+      EK3_ENABLE: {value: 1, why: "Run EKF3 after reboot.", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html"}
+      EK3_SRC1_POSXY: {value: 3, why: "Use GPS as the only horizontal position source.", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html"}
+      EK3_SRC1_VELXY: {value: 3, why: "Use GPS for horizontal velocity.", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html"}
+      GPS2_TYPE: {value: 0, why: "Single receiver installation with no second fix.", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html"}
+      FENCE_ENABLE: {value: 0, why: "No independent fence location requirement in this isolated pad test.", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html"}
+    events:
+      - {t_s: 0, event: "operator_command", detail: "Request normal arm at idle with no force flag. Test the station block first, then exercise the controller independently from the SITL harness."}
+    expected:
+      vehicle:
+        - {action: "refuse_arm", note: "At the arm check reject Loiter without a usable position. An earlier GPS or AHRS pre-arm failure may provide the first diagnostic.", source: "https://raw.githubusercontent.com/ArduPilot/ardupilot/Copter-4.6.3/ArduCopter/AP_Arming.cpp"}
+        - {action: "remain_disarmed", note: "Disarmed mode selection can succeed even though arming in the selected position mode fails.", source: "https://raw.githubusercontent.com/ArduPilot/ardupilot/Copter-4.6.3/ArduCopter/mode.cpp"}
+      gcs:
+        - "Show the unavailable fix and missing position estimate alongside the actual pre-arm reason. Distinguish selected Loiter from arm readiness. [https://ardupilot.org/copter/docs/common-prearm-safety-checks.html]"
+        - "Block arm and launch. Do not silently switch modes, disable checks or retry when a fix appears. [https://raw.githubusercontent.com/ArduPilot/ardupilot/Copter-4.6.3/ArduCopter/AP_Arming.cpp]"
+    must_not:
+      - "Accept arming with no valid or predicted position solely because Loiter is selectable. [https://raw.githubusercontent.com/ArduPilot/ardupilot/Copter-4.6.3/ArduCopter/AP_Arming.cpp]"
+    sitl:
+      steps:
+        - "Configure only GPS for horizontal position. Use no optical flow or external odometry. Save the following value and reboot with it already active."
+        - "param set SIM_GPS_DISABLE 1"
+        - "Reboot and confirm no fix or predicted position. Select mode loiter while disarmed. Check station inhibition and issue arm throttle from MAVProxy to test the controller."
+        - "Record the reason and armed bit. Restore with param set SIM_GPS_DISABLE 0 and wait for position health without sending another arm command."
+      source: "https://raw.githubusercontent.com/ArduPilot/ardupilot/Copter-4.6.3/Tools/autotest/arducopter.py"
+    notes: "No prior navigation solution or alternative aiding is available. A GPS receiver with no fix is distinct from a valid non-GPS position solution. See https://raw.githubusercontent.com/ArduPilot/ardupilot/Copter-4.6.3/ArduCopter/system.cpp"
+
+  - id: terrain_rangefinder_dropout
+    title: "Downward rangefinder stops during a terrain-relative AUTO leg"
+    kind: single
+    severity: catastrophic
+    likelihood: occasional
+    firmware: "4.6"
+    preconditions:
+      mode: AUTO
+      armed: true
+      altitude_m: 8
+      distance_from_home_m: 80
+      gps: 3d_fix
+      battery_pct: 80
+      rc: present
+      gcs_link: present
+    config:
+      RNGFND1_TYPE: {value: 10, why: "Use one MAVLink distance sensor. Reboot after selection.", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html"}
+      RNGFND1_ORIENT: {value: 25, why: "Downward orientation matching incoming samples.", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html"}
+      RNGFND1_MIN_CM: {value: 5, why: "Accept the simulated ground clearance.", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html"}
+      RNGFND1_MAX_CM: {value: 3000, why: "Thirty metre usable range includes the test leg.", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html"}
+      WPNAV_RFND_USE: {value: 1, why: "Use rangefinder terrain offsets in waypoint navigation.", source: "https://raw.githubusercontent.com/ArduPilot/ardupilot/Copter-4.6.3/libraries/AC_WPNav/AC_WPNav.cpp"}
+      TERRAIN_ENABLE: {value: 0, why: "No terrain database in this rangefinder-only fixture.", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html"}
+      EK3_SRC1_POSZ: {value: 1, why: "Retain barometric altitude independently of terrain measurements.", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html"}
+      EK3_RNG_USE_HGT: {value: -1, why: "Do not switch primary EKF height to the rangefinder.", source: "https://ardupilot.org/copter/docs/terrain-following.html"}
+      RTL_ALT_TYPE: {value: 0, why: "Use home-relative RTL over surveyed flat ground.", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html"}
+      RTL_ALT: {value: 1500, why: "15 m minimum return target in this unobstructed test area.", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html"}
+    events:
+      - {t_s: 0, event: "terrain_conflict", detail: "Stop only the downward DISTANCE_SENSOR stream just after a valid reading on a long terrain-frame waypoint leg. Maintain GPS, telemetry and RC."}
+    expected:
+      vehicle:
+        - {action: "mark_rangefinder_no_data", note: "On the first sensor update more than 500 ms after the last matching packet, mark NoData. The rangefinder health used by waypoint navigation can lag.", source: "https://raw.githubusercontent.com/ArduPilot/ardupilot/Copter-4.6.3/libraries/AP_RangeFinder/AP_RangeFinder_MAVLink.cpp"}
+        - {action: "qualify_terrain_loss", note: "After waypoint terrain requests start failing, require more than 5000 ms between the first and latest failure. Start timing on failed terrain updates.", source: "https://raw.githubusercontent.com/ArduPilot/ardupilot/Copter-4.6.3/ArduCopter/config.h"}
+        - {mode: "RTL", note: "At the next 3 Hz terrain check announce missing terrain and request RTL with valid navigation. Expect roughly 5 to 5.4 s from the first continuous waypoint failure. LAND with pause if RTL cannot start. Cadence at https://raw.githubusercontent.com/ArduPilot/ardupilot/Copter-4.6.3/ArduCopter/Copter.cpp", source: "https://raw.githubusercontent.com/ArduPilot/ardupilot/Copter-4.6.3/ArduCopter/events.cpp"}
+        - {action: "return_relative_to_home", note: "Use the home-relative return height over this surveyed flat route.", source: "https://ardupilot.org/copter/docs/terrain-following.html"}
+      gcs:
+        - "Mark range data stale and terrain clearance unknown. Show the missing-terrain alert, actual return mode and home-relative altitude reference. [https://ardupilot.org/copter/docs/terrain-following.html]"
+        - "Refuse terrain mission resume until the selected ranging source is healthy and the route has been reviewed. [https://raw.githubusercontent.com/ArduPilot/ardupilot/Copter-4.6.3/libraries/AC_WPNav/AC_WPNav.cpp]"
+    must_not:
+      - "Continue the terrain leg indefinitely using the last good range or interpret NoData as valid zero height. [https://raw.githubusercontent.com/ArduPilot/ardupilot/Copter-4.6.3/libraries/AC_WPNav/AC_WPNav.cpp]"
+      - "Trigger at two seconds of missing terrain on this specific tagged build. [https://raw.githubusercontent.com/ArduPilot/ardupilot/Copter-4.6.3/ArduCopter/config.h]"
+    sitl:
+      steps:
+        - "param set SIM_SPEEDUP 1"
+        - "Reboot with the configured sensor. From a separate simulator process send downward MAVLink DISTANCE_SENSOR at 20 Hz with orientation 25, min 5, max 3000 and valid current distance in cm following simulated ground clearance, including on the pad."
+        - "Upload a long terrain-altitude waypoint leg at 8 m over flat ground. Verify healthy range and active terrain following in AUTO, with more than 20 s left on that leg."
+        - "At t=0 stop only those packets. Keep heartbeats and all other inputs live. Record NoData, waypoint update failures, missing terrain warning and mode over 15 s. Use a trace of failsafe_terrain_set_status if needed. Speed parameter at https://ardupilot.org/dev/docs/SITL_simulation_parameters.html"
+      source: "https://raw.githubusercontent.com/ArduPilot/ardupilot/Copter-4.6.3/libraries/AP_RangeFinder/AP_RangeFinder_MAVLink.cpp"
+    notes: "The current guide at https://ardupilot.org/copter/docs/terrain-following.html says two seconds. The tagged timeout and handler govern 4.6.3. Source propagation is shown in https://raw.githubusercontent.com/ArduPilot/ardupilot/Copter-4.6.3/ArduCopter/sensors.cpp and https://raw.githubusercontent.com/ArduPilot/ardupilot/Copter-4.6.3/ArduCopter/mode_auto.cpp (AUTO waypoint updates). This is a terrain waypoint test, separate from surface tracking."

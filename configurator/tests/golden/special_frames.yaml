@@ -1,0 +1,345 @@
+# Golden cases: special frame geometries / configurations.
+# Researched independently from ArduPilot wiki, parameter reference (per-version pages),
+# and ArduPilot source (tags Copter-4.6.3 / Copter-4.7.3).
+cases:
+
+  # ---------------------------------------------------------------- Y6B coaxial
+  - id: 3dr_y6b_cubeorangeplus_4s
+    title: "3DR Y6 frame (Y6B layout) + CubeOrange+, 4S, 10x4.7 props, PWM ESCs"
+    firmware: "4.5"
+    vehicle_class: "10in_y6_coax"
+    sources:
+      - "https://www.manualslib.com/manual/1098126/3dr-Y6.html"
+      - "https://ardupilot.org/copter/docs/connect-escs-and-motors.html"
+      - "https://ardupilot.org/copter/docs/common-thecubeorange-overview.html"
+    parts:
+      frame: {layout: y6, motor_order: ardupilot, wheelbase_mm: 600, auw_g: 2300}
+      flight_controller: {model: "CubePilot CubeOrange+ (standard carrier)", ports: {TELEM1: 1, TELEM2: 2, GPS1: 3, GPS2: 4}, can_ports: 2, has_iomcu: true}
+      esc: {model: "3DR 20A ESC (SimonK)", protocol: pwm, firmware: other, bidirectional_dshot: false, serial_telemetry: false, telemetry_port: null, current_a: 20, max_cells: 4}
+      motor: {model: "3DR AC2830-358 850KV", kv: 850, poles: 14, stator: "2830", max_current_a: 18}
+      propeller: {model: "10x4.7 (top and bottom)", diameter_in: 10, pitch_in: 4.7, blades: 2}
+      battery: [{chemistry: lipo, cells: 4, capacity_mah: 5000, c_rating: 25}]
+      power_module: [{type: analog, model: "CubePilot analog power brick", voltage_pin: 14, current_pin: 15, max_cells: 6}]
+      gps: [{model: "Holybro M9N GPS", interface: uart, port: GPS1, protocol: ublox, role: single, has_compass: true}]
+      rc_receiver: {model: "FrSky X8R (SBUS)", protocol: sbus, port: RCIN}
+      telemetry: [{model: "Holybro SiK V3 433/915", type: sik, port: TELEM1, baud: 57600}]
+    expected_params:
+      FRAME_CLASS: {value: 5, why: "Y6", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.5.7.html#frame-class"}
+      FRAME_TYPE: {value: 10, why: "Y6B: all top motors CW, all bottom CCW (FRAME_TYPE value list: 10=Y6B, 11=Y6F); AP_MotorsMatrix::setup_y6_matrix uses frame type for Y6", source: "https://github.com/ArduPilot/ardupilot/blob/Copter-4.6.3/libraries/AP_Motors/AP_MotorsMatrix.cpp"}
+      SERVO1_FUNCTION: {value: 33, why: "Motor1 (front-right top) on MAIN1", source: "https://ardupilot.org/copter/docs/connect-escs-and-motors.html"}
+      SERVO2_FUNCTION: {value: 34, why: "Motor2 (front-right bottom)", source: "https://ardupilot.org/copter/docs/connect-escs-and-motors.html"}
+      SERVO3_FUNCTION: {value: 35, why: "Motor3 (rear top)", source: "https://ardupilot.org/copter/docs/connect-escs-and-motors.html"}
+      SERVO4_FUNCTION: {value: 36, why: "Motor4 (rear bottom)", source: "https://ardupilot.org/copter/docs/connect-escs-and-motors.html"}
+      SERVO5_FUNCTION: {value: 37, why: "Motor5 (front-left top)", source: "https://ardupilot.org/copter/docs/connect-escs-and-motors.html"}
+      SERVO6_FUNCTION: {value: 38, why: "Motor6 (front-left bottom)", source: "https://ardupilot.org/copter/docs/connect-escs-and-motors.html"}
+      MOT_PWM_TYPE: {value: 0, why: "Normal PWM ESCs on IOMCU MAIN outputs", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.5.7.html#mot-pwm-type"}
+      SERIAL1_PROTOCOL: {value: 2, why: "MAVLink2 telemetry radio on TELEM1", source: "https://ardupilot.org/copter/docs/common-thecubeorange-overview.html"}
+      SERIAL3_PROTOCOL: {value: 5, why: "GPS on GPS1 port (SERIAL3)", source: "https://github.com/ArduPilot/ardupilot/blob/Copter-4.6.3/libraries/AP_HAL_ChibiOS/hwdef/CubeOrange/hwdef.inc"}
+      BATT_MONITOR: {value: 4, why: "Analog voltage and current", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.5.7.html#batt-monitor"}
+      BATT_CAPACITY: {value: 5000, why: "5000 mAh pack", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.5.7.html#batt-capacity"}
+      MOT_BAT_VOLT_MAX: {value: 16.8, why: "4.2 V x 4S", source: "https://ardupilot.org/copter/docs/setting-up-for-tuning.html"}
+      MOT_BAT_VOLT_MIN: {value: 13.2, why: "3.3 V x 4S", source: "https://ardupilot.org/copter/docs/setting-up-for-tuning.html"}
+      INS_GYRO_FILTER: {min: 35, max: 50, why: "40 Hz guideline for 10in props", source: "https://ardupilot.org/copter/docs/setting-up-for-tuning.html"}
+      INS_ACCEL_FILTER: {value: 10, why: "wiki initial value 10 Hz", source: "https://ardupilot.org/copter/docs/setting-up-for-tuning.html"}
+      ATC_ACCEL_P_MAX: {min: 90000, max: 120000, why: "1100 deg/s/s (=110000 cdeg/s/s, 4.5 units) for 10in props", source: "https://ardupilot.org/copter/docs/setting-up-for-tuning.html"}
+      ATC_ACCEL_R_MAX: {min: 90000, max: 120000, why: "same as pitch for 10in", source: "https://ardupilot.org/copter/docs/setting-up-for-tuning.html"}
+      ATC_ACCEL_Y_MAX: {min: 15000, max: 27000, why: "200 deg/s/s (=20000 cdeg/s/s) for 10in", source: "https://ardupilot.org/copter/docs/setting-up-for-tuning.html"}
+      MOT_THST_EXPO: {min: 0.6, max: 0.7, why: "0.65 for 10in props", source: "https://ardupilot.org/copter/docs/setting-up-for-tuning.html"}
+    must_not_be:
+      FRAME_TYPE: {value: 11, why: "Y6F (FireFly) motor ordering differs; this airframe is Y6B"}
+      SERIAL3_PROTOCOL: {value: 2, why: "GPS port must not be MAVLink"}
+    notes: >-
+      Y6B factors from AP_MotorsMatrix::setup_y6_matrix (raw roll, pitch, yaw):
+      M1 (-1, 0.5, CW), M2 (-1, 0.5, CCW), M3 (0, -1, CW), M4 (0, -1, CCW), M5 (1, 0.5, CW), M6 (1, 0.5, CCW).
+      Roll factor -1 = right side, so M1/M2 = front-right arm (top/bottom), M3/M4 rear, M5/M6 front-left.
+      The frame-type-configuration wiki page claims FRAME_TYPE is ignored for Y6, but the 4.x source and
+      the FRAME_TYPE value list (10=Y6B, 11=Y6F, other = legacy default Y6) show it is used; trust the source.
+      CubeOrange SERIAL_ORDER: OTG1 USART2(TELEM1) USART3(TELEM2) UART4(GPS1) UART8(GPS2) UART7.
+      Wheelbase/AUW are approximate; 3DR Y6 4S battery choice is an assumption.
+      4.5 accel limits are in centidegrees/s/s (ATC_ACCEL_*); 4.7 renamed them ATC_ACC_* in deg/s/s.
+
+  # ---------------------------------------------------------------- Tricopter
+  - id: tri_300_matekh743slim_dshot
+    title: "300 mm tricopter, Matek H743-SLIM V3, 4S, 6in props, DShot300 motors + tail tilt servo on output 7"
+    firmware: "4.6"
+    vehicle_class: "6in_tricopter"
+    sources:
+      - "https://ardupilot.org/copter/docs/tricopter.html"
+      - "https://ardupilot.org/copter/docs/common-matekh743-wing.html"
+      - "https://github.com/ArduPilot/ardupilot/blob/Copter-4.6.3/libraries/AP_Motors/AP_MotorsTri.cpp"
+    parts:
+      frame: {layout: tri, motor_order: ardupilot, wheelbase_mm: 300, auw_g: 750}
+      flight_controller: {model: "Matek H743-SLIM V3", ports: {TELEM1: 1, TELEM2: 2, GPS1: 3, GPS2: 4, USER_UART8: 5, USER_UART4: 6, USER_UART6: 7}, can_ports: 1, has_iomcu: false}
+      esc: {model: "3x single BLHeli_S 30A ESC", protocol: dshot300, firmware: bluejay, bidirectional_dshot: false, serial_telemetry: false, telemetry_port: null, current_a: 30, max_cells: 4}
+      motor: {model: "T-Motor Velox V2306 V2 1950KV", kv: 1950, poles: 14, stator: "2306", max_current_a: 40}
+      propeller: {model: "HQProp 6x4x3", diameter_in: 6, pitch_in: 4, blades: 3}
+      battery: [{chemistry: lipo, cells: 4, capacity_mah: 1500, c_rating: 100}]
+      power_module: [{type: analog, model: "Matek onboard/FCHUB", voltage_pin: 10, current_pin: 11, volt_mult: 11.0, amp_per_volt: 40.0, max_cells: 6}]
+      gps: [{model: "Matek M10Q-5883", interface: uart, port: GPS1, protocol: ublox, role: single, has_compass: true}]
+      rc_receiver: {model: "RadioMaster RP1 ELRS (CRSF)", protocol: elrs, port: USER_UART4}
+    expected_params:
+      FRAME_CLASS: {value: 7, why: "Tri", source: "https://ardupilot.org/copter/docs/tricopter.html"}
+      SERVO1_FUNCTION: {value: 33, why: "Motor1 (front-right) - AP_MotorsTri uses motors 1, 2 and 4", source: "https://github.com/ArduPilot/ardupilot/blob/Copter-4.6.3/libraries/AP_Motors/AP_MotorsTri.cpp"}
+      SERVO2_FUNCTION: {value: 34, why: "Motor2 (front-left)", source: "https://github.com/ArduPilot/ardupilot/blob/Copter-4.6.3/libraries/AP_Motors/AP_MotorsTri.cpp"}
+      SERVO4_FUNCTION: {value: 36, why: "Motor4 (rear motor)", source: "https://github.com/ArduPilot/ardupilot/blob/Copter-4.6.3/libraries/AP_Motors/AP_MotorsTri.cpp"}
+      SERVO7_FUNCTION: {value: 39, why: "Tail tilt servo = Motor7 function (AP_MOTORS_CH_TRI_YAW = CH_7, default channel 7)", source: "https://ardupilot.org/copter/docs/tricopter.html"}
+      MOT_PWM_TYPE: {value: 5, why: "DShot300 (servo on ch7 is excluded from motor mask, stays PWM; output 7 is in its own timer group 7-10)", source: "https://ardupilot.org/copter/docs/common-matekh743-wing.html"}
+      SERIAL3_PROTOCOL: {value: 5, why: "GPS on USART2 = SERIAL3 (GPS1)", source: "https://ardupilot.org/copter/docs/common-matekh743-wing.html"}
+      SERIAL6_PROTOCOL: {value: 23, why: "CRSF/ELRS receiver on UART4 = SERIAL6, RCIN protocol", source: "https://ardupilot.org/copter/docs/common-matekh743-wing.html"}
+      BATT_MONITOR: {value: 4, why: "Matek analog voltage+current default", source: "https://ardupilot.org/copter/docs/common-matekh743-wing.html"}
+      BATT_CAPACITY: {value: 1500, why: "1500 mAh pack", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html#batt-capacity"}
+      MOT_BAT_VOLT_MAX: {value: 16.8, why: "4.2 V x 4S", source: "https://ardupilot.org/copter/docs/setting-up-for-tuning.html"}
+      MOT_BAT_VOLT_MIN: {value: 13.2, why: "3.3 V x 4S", source: "https://ardupilot.org/copter/docs/setting-up-for-tuning.html"}
+      INS_GYRO_FILTER: {min: 60, max: 80, why: "80 Hz @5in, 40 Hz @10in -> ~6in", source: "https://ardupilot.org/copter/docs/setting-up-for-tuning.html"}
+      INS_ACCEL_FILTER: {value: 10, why: "wiki initial value", source: "https://ardupilot.org/copter/docs/setting-up-for-tuning.html"}
+      MOT_THST_EXPO: {min: 0.55, max: 0.62, why: "0.55 @5in, 0.65 @10in", source: "https://ardupilot.org/copter/docs/setting-up-for-tuning.html"}
+      ATC_ACCEL_P_MAX: {min: 100000, max: 180000, why: "small props: at least the 10in value (110000 cdeg/s/s), capped by param range 180000", source: "https://ardupilot.org/copter/docs/setting-up-for-tuning.html"}
+      ATC_ACCEL_R_MAX: {min: 100000, max: 180000, why: "as pitch", source: "https://ardupilot.org/copter/docs/setting-up-for-tuning.html"}
+    must_not_be:
+      SERVO3_FUNCTION: {value: 35, why: "Tri does not use Motor3; output 3 left free"}
+      SERVO7_FUNCTION: {value: 0, why: "tail servo must be assigned (Motor7) or tri will not initialise"}
+      SERIAL6_PROTOCOL: {value: 2, why: "receiver UART must be RCIN, not MAVLink"}
+    notes: >-
+      Tricopter-specific params per wiki: MOT_YAW_SV_ANGLE (default 30 deg, range 5-80), SERVO7_MIN/MAX/TRIM/REVERSED
+      must be set per servo mechanics - no hardware-derived values, so not asserted. FRAME_TYPE is ignored for Tri
+      (except PLUSREV reverse-tri). AP_MotorsTri::set_frame_class_and_type requires k_motor7 assigned.
+      Matek H743 output groups: 1/2, 3/4/5/6, 7/8/9/10, 11/12, 13 -> motors on 1,2,4 DShot; servo on 7 PWM 50 Hz-ish.
+      ATC_ACCEL range for 6in is extrapolated (wiki only lists 10/20/30in) - low confidence; yaw accel omitted (servo yaw).
+      Exact 6in tri hardware is an illustrative combination of real parts, not a specific published kit.
+
+  # ---------------------------------------------------------------- Octa X
+  - id: tarot_t18_octax_cubeorangeplus_6s
+    title: "Tarot T18 octocopter (Octa X, 8 arms), CubeOrange+, 6S, 18in props, Here3+ DroneCAN"
+    firmware: "4.7"
+    vehicle_class: "18in_octa_heavylift"
+    sources:
+      - "https://ardupilot.org/copter/docs/connect-escs-and-motors.html"
+      - "https://ardupilot.org/copter/docs/common-thecubeorange-overview.html"
+      - "https://github.com/ArduPilot/ardupilot/blob/Copter-4.7.3/libraries/AP_Motors/AP_MotorsMatrix.cpp"
+    parts:
+      frame: {layout: octa_x, motor_order: ardupilot, wheelbase_mm: 1270, auw_g: 14000}
+      flight_controller: {model: "CubePilot CubeOrange+ (ADS-B carrier)", ports: {TELEM1: 1, TELEM2: 2, GPS1: 3, GPS2: 4}, can_ports: 2, has_iomcu: true}
+      esc: {model: "Hobbywing XRotor 40A (PWM)", protocol: pwm, firmware: other, bidirectional_dshot: false, serial_telemetry: false, telemetry_port: null, current_a: 40, max_cells: 6}
+      motor: {model: "Tarot 4114 320KV", kv: 320, poles: 24, stator: "4114", max_current_a: 25}
+      propeller: {model: "Tarot 1855 carbon", diameter_in: 18, pitch_in: 5.5, blades: 2}
+      battery: [{chemistry: lipo, cells: 6, capacity_mah: 22000, c_rating: 25}]
+      power_module: [{type: analog, model: "Mauch PL-200 hall sensor", voltage_pin: 14, current_pin: 15, max_cells: 6}]
+      gps: [{model: "CubePilot Here3+", interface: dronecan, port: CAN1, protocol: dronecan, role: single, has_compass: true}]
+      rc_receiver: {model: "FrSky R-XSR (SBUS)", protocol: sbus, port: RCIN}
+      telemetry: [{model: "RFDesign RFD900x", type: sik, port: TELEM1, baud: 57600}]
+    expected_params:
+      FRAME_CLASS: {value: 3, why: "Octa", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.7.3.html#frame-class"}
+      FRAME_TYPE: {value: 1, why: "X", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.7.3.html#frame-type"}
+      SERVO1_FUNCTION: {value: 33, why: "Motor1 on MAIN1", source: "https://ardupilot.org/copter/docs/connect-escs-and-motors.html"}
+      SERVO2_FUNCTION: {value: 34, why: "Motor2", source: "https://ardupilot.org/copter/docs/connect-escs-and-motors.html"}
+      SERVO3_FUNCTION: {value: 35, why: "Motor3", source: "https://ardupilot.org/copter/docs/connect-escs-and-motors.html"}
+      SERVO4_FUNCTION: {value: 36, why: "Motor4", source: "https://ardupilot.org/copter/docs/connect-escs-and-motors.html"}
+      SERVO5_FUNCTION: {value: 37, why: "Motor5", source: "https://ardupilot.org/copter/docs/connect-escs-and-motors.html"}
+      SERVO6_FUNCTION: {value: 38, why: "Motor6", source: "https://ardupilot.org/copter/docs/connect-escs-and-motors.html"}
+      SERVO7_FUNCTION: {value: 39, why: "Motor7", source: "https://ardupilot.org/copter/docs/connect-escs-and-motors.html"}
+      SERVO8_FUNCTION: {value: 40, why: "Motor8", source: "https://ardupilot.org/copter/docs/connect-escs-and-motors.html"}
+      MOT_PWM_TYPE: {value: 0, why: "Normal PWM ESCs on IOMCU MAIN outputs", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.7.3.html#mot-pwm-type"}
+      SERIAL1_PROTOCOL: {value: 2, why: "MAVLink2 RFD900x on TELEM1", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.7.3.html#serial1-protocol"}
+      CAN_P1_DRIVER: {value: 1, why: "enable CAN1 with driver 1 for Here3+", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.7.3.html#can-p1-driver"}
+      CAN_D1_PROTOCOL: {value: 1, why: "DroneCAN", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.7.3.html#can-d1-protocol"}
+      GPS1_TYPE: {value: 9, why: "DroneCAN GPS (GPS_ -> GPS1_ rename since 4.6)", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.7.3.html#gps1-type"}
+      BATT_MONITOR: {value: 4, why: "Analog voltage and current", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.7.3.html#batt-monitor"}
+      BATT_CAPACITY: {value: 22000, why: "22000 mAh pack", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.7.3.html#batt-capacity"}
+      MOT_BAT_VOLT_MAX: {value: 25.2, why: "4.2 V x 6S", source: "https://ardupilot.org/copter/docs/setting-up-for-tuning.html"}
+      MOT_BAT_VOLT_MIN: {value: 19.8, why: "3.3 V x 6S", source: "https://ardupilot.org/copter/docs/setting-up-for-tuning.html"}
+      INS_GYRO_FILTER: {min: 20, max: 32, why: "40 Hz @10in, 20 Hz @20in -> 18in ~22-26 Hz", source: "https://ardupilot.org/copter/docs/setting-up-for-tuning.html"}
+      INS_ACCEL_FILTER: {value: 10, why: "wiki initial value", source: "https://ardupilot.org/copter/docs/setting-up-for-tuning.html"}
+      ATC_ACC_P_MAX: {min: 500, max: 800, why: "4.7 name/units deg/s/s: 1100 @10in, 500 @20in -> ~620 @18in", source: "https://ardupilot.org/copter/docs/setting-up-for-tuning.html"}
+      ATC_ACC_R_MAX: {min: 500, max: 800, why: "as pitch", source: "https://ardupilot.org/copter/docs/setting-up-for-tuning.html"}
+      ATC_ACC_Y_MAX: {min: 100, max: 160, why: "200 @10in, 100 @20in -> ~120 @18in", source: "https://ardupilot.org/copter/docs/setting-up-for-tuning.html"}
+      MOT_THST_EXPO: {min: 0.7, max: 0.75, why: "0.65 @10in, 0.75 @20in", source: "https://ardupilot.org/copter/docs/setting-up-for-tuning.html"}
+    must_not_be:
+      SERIAL3_PROTOCOL: {value: 5, why: "GPS is on CAN, GPS1 UART not used for a GPS (not strictly harmful, but generator should not claim a UART GPS)"}
+    notes: >-
+      4.7 renamed ATC_ACCEL_{R,P,Y}_MAX -> ATC_ACC_{R,P,Y}_MAX and rescaled to deg/s/s (ArduCopter ReleaseNotes PR:32192,
+      https://github.com/ArduPilot/ardupilot/blob/Copter-4.7.3/ArduCopter/ReleaseNotes.txt). ATC_ACCEL_* must not appear for 4.7.
+      Octa X angles/yaw from setup_octa_matrix: M1 22.5 CW, M2 -157.5 CW, M3 67.5 CCW, M4 157.5 CCW,
+      M5 -22.5 CCW, M6 -112.5 CCW, M7 -67.5 CW, M8 112.5 CW.
+      The must_not_be on SERIAL3_PROTOCOL is soft: CubeOrange default has SERIAL3=GPS(5); a generator that leaves the
+      default is acceptable - drop this check if too strict. AUW, prop and motor (Tarot 4114/1855) are typical T18 specs,
+      not verified against a datasheet.
+
+  # ---------------------------------------------------------------- Quad Plus
+  - id: dji_f450_plus_pixhawk6c_4s
+    title: "DJI F450 Flame Wheel flown in + orientation, E305 propulsion, Pixhawk 6C, 4S"
+    firmware: "4.5"
+    vehicle_class: "450_quad_plus"
+    sources:
+      - "https://www.dji.com/flame-wheel-arf"
+      - "https://ardupilot.org/copter/docs/common-holybro-pixhawk6C.html"
+      - "https://ardupilot.org/copter/docs/connect-escs-and-motors.html"
+    parts:
+      frame: {layout: quad_plus, motor_order: ardupilot, wheelbase_mm: 450, auw_g: 1400}
+      flight_controller: {model: "Holybro Pixhawk 6C", ports: {TELEM1: 1, TELEM2: 2, GPS1: 3, GPS2: 4}, can_ports: 2, has_iomcu: true}
+      esc: {model: "DJI 430 Lite (E305)", protocol: pwm, firmware: other, bidirectional_dshot: false, serial_telemetry: false, telemetry_port: null, current_a: 20, max_cells: 4}
+      motor: {model: "DJI 2312E 960KV", kv: 960, poles: 14, stator: "2312", max_current_a: 15}
+      propeller: {model: "DJI 9450", diameter_in: 9.4, pitch_in: 5.0, blades: 2}
+      battery: [{chemistry: lipo, cells: 4, capacity_mah: 4000, c_rating: 30}]
+      power_module: [{type: analog, model: "Holybro PM02 V3", voltage_pin: 8, current_pin: 4, volt_mult: 18.182, amp_per_volt: 36.364, amp_offset: 0, max_cells: 6}]
+      gps: [{model: "Holybro M10 GPS", interface: uart, port: GPS1, protocol: ublox, role: single, has_compass: true}]
+      rc_receiver: {model: "FrSky X8R (SBUS)", protocol: sbus, port: RCIN}
+      telemetry: [{model: "Holybro SiK V3", type: sik, port: TELEM1, baud: 57600}]
+    expected_params:
+      FRAME_CLASS: {value: 1, why: "Quad", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.5.7.html#frame-class"}
+      FRAME_TYPE: {value: 0, why: "Plus", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.5.7.html#frame-type"}
+      SERVO1_FUNCTION: {value: 33, why: "Motor1 = right arm (90 deg, CCW)", source: "https://ardupilot.org/copter/docs/connect-escs-and-motors.html"}
+      SERVO2_FUNCTION: {value: 34, why: "Motor2 = left arm (-90 deg, CCW)", source: "https://ardupilot.org/copter/docs/connect-escs-and-motors.html"}
+      SERVO3_FUNCTION: {value: 35, why: "Motor3 = front arm (0 deg, CW)", source: "https://ardupilot.org/copter/docs/connect-escs-and-motors.html"}
+      SERVO4_FUNCTION: {value: 36, why: "Motor4 = rear arm (180 deg, CW)", source: "https://ardupilot.org/copter/docs/connect-escs-and-motors.html"}
+      MOT_PWM_TYPE: {value: 0, why: "Normal PWM (DJI 430 Lite)", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.5.7.html#mot-pwm-type"}
+      SERIAL1_PROTOCOL: {value: 2, why: "MAVLink2 on TELEM1 (SERIAL1=UART7)", source: "https://ardupilot.org/copter/docs/common-holybro-pixhawk6C.html"}
+      SERIAL3_PROTOCOL: {value: 5, why: "GPS on GPS1 (SERIAL3=USART1)", source: "https://ardupilot.org/copter/docs/common-holybro-pixhawk6C.html"}
+      BATT_MONITOR: {value: 4, why: "Analog PM02", source: "https://ardupilot.org/copter/docs/common-holybro-pixhawk6C.html"}
+      BATT_VOLT_PIN: {value: 8, why: "Pixhawk 6C power port 1", source: "https://ardupilot.org/copter/docs/common-holybro-pixhawk6C.html"}
+      BATT_CURR_PIN: {value: 4, why: "Pixhawk 6C power port 1", source: "https://ardupilot.org/copter/docs/common-holybro-pixhawk6C.html"}
+      BATT_VOLT_MULT: {min: 18.0, max: 18.2, why: "18.182 per wiki (hwdef 18.18)", source: "https://ardupilot.org/copter/docs/common-holybro-pixhawk6C.html"}
+      BATT_AMP_PERVLT: {min: 36.3, max: 36.4, why: "36.364 per wiki", source: "https://ardupilot.org/copter/docs/common-holybro-pixhawk6C.html"}
+      BATT_CAPACITY: {value: 4000, why: "4000 mAh", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.5.7.html#batt-capacity"}
+      GPS_TYPE: {value: 1, why: "AUTO (4.5 name; GPS1_TYPE only from 4.6)", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.5.7.html#gps-type"}
+      MOT_BAT_VOLT_MAX: {value: 16.8, why: "4.2 V x 4S", source: "https://ardupilot.org/copter/docs/setting-up-for-tuning.html"}
+      MOT_BAT_VOLT_MIN: {value: 13.2, why: "3.3 V x 4S", source: "https://ardupilot.org/copter/docs/setting-up-for-tuning.html"}
+      INS_GYRO_FILTER: {min: 38, max: 50, why: "~40 Hz for ~10in props (9.4in)", source: "https://ardupilot.org/copter/docs/setting-up-for-tuning.html"}
+      INS_ACCEL_FILTER: {value: 10, why: "wiki initial value", source: "https://ardupilot.org/copter/docs/setting-up-for-tuning.html"}
+      ATC_ACCEL_P_MAX: {min: 100000, max: 130000, why: "~110000 cdeg/s/s for 10in", source: "https://ardupilot.org/copter/docs/setting-up-for-tuning.html"}
+      ATC_ACCEL_R_MAX: {min: 100000, max: 130000, why: "as pitch", source: "https://ardupilot.org/copter/docs/setting-up-for-tuning.html"}
+      ATC_ACCEL_Y_MAX: {min: 15000, max: 27000, why: "~20000 cdeg/s/s for 10in", source: "https://ardupilot.org/copter/docs/setting-up-for-tuning.html"}
+      MOT_THST_EXPO: {min: 0.6, max: 0.68, why: "0.55 @5in, 0.65 @10in", source: "https://ardupilot.org/copter/docs/setting-up-for-tuning.html"}
+    must_not_be:
+      FRAME_TYPE: {value: 1, why: "airframe is flown in + orientation, X mixing would be wrong"}
+      GPS1_TYPE: {value: 1, why: "GPS1_TYPE does not exist in 4.5 (name invalid)"}
+    notes: >-
+      Quad Plus from AP_MotorsMatrix::setup_quad_matrix: M1 90 CCW, M2 -90 CCW, M3 0 CW, M4 180 CW.
+      Motors on Pixhawk 6C IO (MAIN) outputs 1-4. GPS_TYPE=1 is the default; any of 1/2 works for a u-blox M10.
+      The must_not_be GPS1_TYPE entry is a name-validity check, the value is irrelevant.
+
+  # ---------------------------------------------------------------- Custom scripted matrix
+  - id: deadcat_quad_scripting_matrix_pixhawk6x
+    title: "Asymmetric 'dead-cat' 10in quad via Lua scripted motor matrix (FRAME_CLASS 15), Pixhawk 6X, 4S"
+    firmware: "4.6"
+    vehicle_class: "10in_custom_quad"
+    sources:
+      - "https://github.com/ArduPilot/ardupilot/blob/Copter-4.6.3/libraries/AP_Scripting/examples/MotorMatrix_setup.lua"
+      - "https://ardupilot.org/copter/docs/connect-escs-and-motors.html"
+      - "https://ardupilot.org/copter/docs/common-holybro-pixhawk6X.html"
+    parts:
+      frame:
+        layout: custom
+        motor_order: custom
+        wheelbase_mm: 520
+        auw_g: 1600
+        custom_motors:
+          - {angle_deg: 35, dist_mm: 270, rotation: ccw}     # motor 1 front-right
+          - {angle_deg: -135, dist_mm: 230, rotation: ccw}   # motor 2 rear-left
+          - {angle_deg: -35, dist_mm: 270, rotation: cw}     # motor 3 front-left
+          - {angle_deg: 135, dist_mm: 230, rotation: cw}     # motor 4 rear-right
+      flight_controller: {model: "Holybro Pixhawk 6X", ports: {TELEM1: 1, TELEM2: 2, GPS1: 3, GPS2: 4, TELEM3: 5, UART4: 6}, can_ports: 2, has_iomcu: true}
+      esc: {model: "T-Motor F35A (BLHeli_32)", protocol: dshot300, firmware: blheli32, bidirectional_dshot: false, serial_telemetry: false, telemetry_port: null, current_a: 35, max_cells: 6}
+      motor: {model: "T-Motor MN2212 KV920", kv: 920, poles: 14, stator: "2212", max_current_a: 15}
+      propeller: {model: "APC 10x4.7 SF", diameter_in: 10, pitch_in: 4.7, blades: 2}
+      battery: [{chemistry: lipo, cells: 4, capacity_mah: 5200, c_rating: 35}]
+      power_module: [{type: i2c_ina, model: "Holybro PM02D (digital)", max_cells: 6}]
+      gps: [{model: "Holybro M10 GPS", interface: uart, port: GPS1, protocol: ublox, role: single, has_compass: true}]
+      rc_receiver: {model: "TBS Crossfire Nano RX", protocol: crsf, port: TELEM2}
+    expected_params:
+      FRAME_CLASS: {value: 15, why: "Scripting Matrix", source: "https://ardupilot.org/copter/docs/connect-escs-and-motors.html"}
+      SCR_ENABLE: {value: 1, why: "Lua scripting required to define the motor matrix", source: "https://ardupilot.org/copter/docs/common-lua-scripts.html"}
+      SERVO1_FUNCTION: {value: 33, why: "Motor1 (script motor index 0)", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html#servo1-function"}
+      SERVO2_FUNCTION: {value: 34, why: "Motor2 (index 1)", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html#servo2-function"}
+      SERVO3_FUNCTION: {value: 35, why: "Motor3 (index 2)", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html#servo3-function"}
+      SERVO4_FUNCTION: {value: 36, why: "Motor4 (index 3)", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html#servo4-function"}
+      MOT_PWM_TYPE: {value: 5, why: "DShot300", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html#mot-pwm-type"}
+      BRD_IO_DSHOT: {value: 1, why: "DShot on Pixhawk 6X IO (MAIN) outputs requires DShot IO firmware", source: "https://ardupilot.org/copter/docs/common-holybro-pixhawk6X.html"}
+      SERIAL2_PROTOCOL: {value: 23, why: "CRSF receiver on TELEM2 (SERIAL2=UART5)", source: "https://ardupilot.org/copter/docs/common-holybro-pixhawk6X.html"}
+      SERIAL3_PROTOCOL: {value: 5, why: "GPS on GPS1 (SERIAL3=USART1)", source: "https://ardupilot.org/copter/docs/common-holybro-pixhawk6X.html"}
+      BATT_MONITOR: {value: 21, why: "INA2xx I2C digital power module (Pixhawk 6X default)", source: "https://ardupilot.org/copter/docs/common-holybro-pixhawk6X.html"}
+      BATT_CAPACITY: {value: 5200, why: "5200 mAh", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html#batt-capacity"}
+      MOT_BAT_VOLT_MAX: {value: 16.8, why: "4.2 V x 4S", source: "https://ardupilot.org/copter/docs/setting-up-for-tuning.html"}
+      MOT_BAT_VOLT_MIN: {value: 13.2, why: "3.3 V x 4S", source: "https://ardupilot.org/copter/docs/setting-up-for-tuning.html"}
+      INS_GYRO_FILTER: {min: 35, max: 50, why: "40 Hz @10in", source: "https://ardupilot.org/copter/docs/setting-up-for-tuning.html"}
+      INS_ACCEL_FILTER: {value: 10, why: "wiki initial value", source: "https://ardupilot.org/copter/docs/setting-up-for-tuning.html"}
+      ATC_ACCEL_P_MAX: {min: 90000, max: 120000, why: "110000 cdeg/s/s @10in (4.6 name/units)", source: "https://ardupilot.org/copter/docs/setting-up-for-tuning.html"}
+      ATC_ACCEL_R_MAX: {min: 90000, max: 120000, why: "as pitch", source: "https://ardupilot.org/copter/docs/setting-up-for-tuning.html"}
+      ATC_ACCEL_Y_MAX: {min: 15000, max: 27000, why: "20000 cdeg/s/s @10in", source: "https://ardupilot.org/copter/docs/setting-up-for-tuning.html"}
+      MOT_THST_EXPO: {min: 0.6, max: 0.7, why: "0.65 @10in", source: "https://ardupilot.org/copter/docs/setting-up-for-tuning.html"}
+    must_not_be:
+      SCR_ENABLE: {value: 0, why: "scripting matrix cannot initialise without Lua"}
+      SERIAL2_PROTOCOL: {value: 2, why: "TELEM2 carries the RC receiver, not MAVLink"}
+      GPS_TYPE: {value: 1, why: "GPS_TYPE renamed GPS1_TYPE in 4.6 (name invalid)"}
+    notes: >-
+      Motor factors per AP_MotorsMatrix::add_motor(angle): roll = cos(angle+90 deg), pitch = cos(angle),
+      yaw = +1 CCW / -1 CW (AP_MOTORS_MATRIX_YAW_FACTOR_CCW=1, CW=-1), source
+      https://github.com/ArduPilot/ardupilot/blob/Copter-4.6.3/libraries/AP_Motors/AP_MotorsMatrix.cpp and AP_MotorsMatrix.h.
+      Expected raw factors (roll, pitch, yaw, testing_order) for the Lua script
+      MotorsMatrix:add_motor_raw(idx, roll, pitch, yaw, order):
+      M1 idx0 angle 35: (-0.5736, 0.8192, +1, 1);
+      M2 idx1 angle -135: (0.7071, -0.7071, +1, 3);
+      M3 idx2 angle -35: (0.5736, 0.8192, -1, 4);
+      M4 idx3 angle 135: (-0.7071, -0.7071, -1, 2).
+      Angle-only convention ignores arm length; a distance-weighted variant would scale by dist_mm.
+      AP_MotorsMatrix::normalise_rpy_factors() then rescales so the max |roll|,|pitch|,|yaw| factor is 0.5.
+      The script (APM/scripts/*.lua on SD) must call MotorsMatrix:init(4). FRAME_TYPE is not used.
+      Motors on IO (MAIN) 1-4; BRD_IO_DSHOT needed for DShot there. Dead-cat geometry numbers are an illustrative design.
+
+  # ---------------------------------------------------------------- motors starting at output 5
+  - id: tarot650_quadx_durandal_motors_on_5_8
+    title: "Tarot 650 Sport quad X, Holybro Durandal, motors on MAIN 5-8, 2-axis servo gimbal + gripper on MAIN 1-3, 6S"
+    firmware: "4.7"
+    vehicle_class: "15in_quad_payload"
+    sources:
+      - "https://ardupilot.org/copter/docs/common-durandal-overview.html"
+      - "https://ardupilot.org/copter/docs/common-mount-targeting.html"
+      - "https://ardupilot.org/copter/docs/common-gripper-servo.html"
+    parts:
+      frame: {layout: quad_x, motor_order: ardupilot, wheelbase_mm: 650, auw_g: 3200}
+      flight_controller: {model: "Holybro Durandal", ports: {TELEM1: 1, TELEM2: 2, GPS1: 3, GPS2: 4, TELEM3: 5}, can_ports: 2, has_iomcu: true}
+      esc: {model: "T-Motor Air 40A", protocol: pwm, firmware: other, bidirectional_dshot: false, serial_telemetry: false, telemetry_port: null, current_a: 40, max_cells: 6}
+      motor: {model: "T-Motor MN3508 KV380", kv: 380, poles: 24, stator: "3508", max_current_a: 20}
+      propeller: {model: "T-Motor 15x5 carbon", diameter_in: 15, pitch_in: 5, blades: 2}
+      battery: [{chemistry: lipo, cells: 6, capacity_mah: 10000, c_rating: 25}]
+      power_module: [{type: analog, model: "Holybro PM02 V3", voltage_pin: 16, current_pin: 17, volt_mult: 18.182, amp_per_volt: 36.364, max_cells: 6}]
+      gps: [{model: "Holybro M9N GPS", interface: uart, port: GPS1, protocol: ublox, role: single, has_compass: true}]
+      rc_receiver: {model: "RadioMaster RP3 ELRS", protocol: elrs, port: TELEM2}
+      telemetry: [{model: "Holybro SiK V3", type: sik, port: TELEM1, baud: 57600}]
+    expected_params:
+      FRAME_CLASS: {value: 1, why: "Quad", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.7.3.html#frame-class"}
+      FRAME_TYPE: {value: 1, why: "X", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.7.3.html#frame-type"}
+      SERVO5_FUNCTION: {value: 33, why: "Motor1 on MAIN5", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.7.3.html#servo5-function"}
+      SERVO6_FUNCTION: {value: 34, why: "Motor2 on MAIN6", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.7.3.html#servo6-function"}
+      SERVO7_FUNCTION: {value: 35, why: "Motor3 on MAIN7", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.7.3.html#servo7-function"}
+      SERVO8_FUNCTION: {value: 36, why: "Motor4 on MAIN8", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.7.3.html#servo8-function"}
+      SERVO1_FUNCTION: {value: 8, why: "Mount1Roll servo", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.7.3.html#servo1-function"}
+      SERVO2_FUNCTION: {value: 7, why: "Mount1Pitch servo", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.7.3.html#servo2-function"}
+      SERVO3_FUNCTION: {value: 28, why: "Gripper servo", source: "https://ardupilot.org/copter/docs/common-gripper-servo.html"}
+      MNT1_TYPE: {value: 1, why: "Servo gimbal", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.7.3.html#mnt1-type"}
+      GRIP_ENABLE: {value: 1, why: "gripper fitted", source: "https://ardupilot.org/copter/docs/common-gripper-servo.html"}
+      GRIP_TYPE: {value: 1, why: "Servo gripper", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.7.3.html#grip-type"}
+      MOT_PWM_TYPE: {value: 0, why: "Normal PWM ESCs on IOMCU outputs", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.7.3.html#mot-pwm-type"}
+      SERIAL1_PROTOCOL: {value: 2, why: "MAVLink2 on TELEM1 (SERIAL1=USART2)", source: "https://ardupilot.org/copter/docs/common-durandal-overview.html"}
+      SERIAL2_PROTOCOL: {value: 23, why: "ELRS/CRSF receiver on TELEM2 (SERIAL2=USART3)", source: "https://ardupilot.org/copter/docs/common-durandal-overview.html"}
+      SERIAL3_PROTOCOL: {value: 5, why: "GPS on GPS1 (SERIAL3=USART1)", source: "https://ardupilot.org/copter/docs/common-durandal-overview.html"}
+      BATT_MONITOR: {value: 4, why: "Analog PM02 (hwdef HAL_BATT_MONITOR_DEFAULT 4, volt pin 16, curr pin 17)", source: "https://github.com/ArduPilot/ardupilot/blob/Copter-4.6.3/libraries/AP_HAL_ChibiOS/hwdef/Durandal/hwdef.dat"}
+      BATT_CAPACITY: {value: 10000, why: "10000 mAh", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.7.3.html#batt-capacity"}
+      MOT_BAT_VOLT_MAX: {value: 25.2, why: "4.2 V x 6S", source: "https://ardupilot.org/copter/docs/setting-up-for-tuning.html"}
+      MOT_BAT_VOLT_MIN: {value: 19.8, why: "3.3 V x 6S", source: "https://ardupilot.org/copter/docs/setting-up-for-tuning.html"}
+      INS_GYRO_FILTER: {min: 25, max: 40, why: "40 Hz @10in, 20 Hz @20in -> ~30 Hz @15in", source: "https://ardupilot.org/copter/docs/setting-up-for-tuning.html"}
+      INS_ACCEL_FILTER: {value: 10, why: "wiki initial value", source: "https://ardupilot.org/copter/docs/setting-up-for-tuning.html"}
+      ATC_ACC_P_MAX: {min: 600, max: 1000, why: "4.7 deg/s/s: 1100 @10in, 500 @20in -> ~800 @15in", source: "https://ardupilot.org/copter/docs/setting-up-for-tuning.html"}
+      ATC_ACC_R_MAX: {min: 600, max: 1000, why: "as pitch", source: "https://ardupilot.org/copter/docs/setting-up-for-tuning.html"}
+      ATC_ACC_Y_MAX: {min: 110, max: 190, why: "200 @10in, 100 @20in -> ~150 @15in", source: "https://ardupilot.org/copter/docs/setting-up-for-tuning.html"}
+      MOT_THST_EXPO: {min: 0.65, max: 0.75, why: "0.65 @10in, 0.75 @20in", source: "https://ardupilot.org/copter/docs/setting-up-for-tuning.html"}
+    must_not_be:
+      SERVO1_FUNCTION: {value: 33, why: "output 1 is the gimbal roll servo, not a motor"}
+      SERVO2_FUNCTION: {value: 34, why: "output 2 is the gimbal pitch servo"}
+      SERVO3_FUNCTION: {value: 35, why: "output 3 is the gripper"}
+      SERVO4_FUNCTION: {value: 36, why: "output 4 not a motor in this build"}
+      ATC_ACCEL_P_MAX: {value: 110000, why: "pre-4.7 name/units; renamed ATC_ACC_P_MAX in deg/s/s in 4.7"}
+    notes: >-
+      Durandal: MAIN 1-8 are IOMCU outputs (SERVO1-8); FMU AUX are SERVO9+. Motors kept PWM so no BRD_IO_DSHOT needed.
+      SERVO4 left at 0 (spare / MAVLink-controlled). Gimbal servo ranges (MNT1_ROLL_MIN etc., deg in 4.x) and GRIP_GRAB/RELEASE
+      PWM depend on mechanics, not asserted. MN3508/15in on 6S Tarot 650 is a common pairing; AUW approximate.
+      Any value for SERVO1..4_FUNCTION in 33..40 should be treated as a failure (generalisation of must_not_be).

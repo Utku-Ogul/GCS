@@ -1,0 +1,363 @@
+# Golden cases: small / FPV ArduCopter builds.
+# Researched independently from ArduPilot wiki, parameter reference, hwdef sources,
+# Mission Planner initial-parameter calculator source and manufacturer listings.
+#
+# Shared references used below:
+#   P46  = https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.0.html
+#   P47  = https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.7.0.html
+#   TUNE = https://ardupilot.org/copter/docs/setting-up-for-tuning.html
+#          (MOT_THST_EXPO 0.55 @5in / 0.65 @10in; INS_GYRO_FILTER 80Hz @5in / 40Hz @10in;
+#           ATC_ACC_P/R_MAX 1100 deg/s/s @10in; ATC_ACC_Y_MAX 200 @10in; INS_ACCEL_FILTER 10;
+#           ATC_RAT_YAW_FLTE 2; MOT_BAT_VOLT_MAX 4.2V*cells, MOT_BAT_VOLT_MIN 3.3V*cells LiPo)
+#   MPIP = https://github.com/ArduPilot/MissionPlanner/blob/master/GCSViews/ConfigurationView/ConfigInitialParams.cs
+#          (gyro = max(20, round(289.22*d^-0.838)); expo = min(round(0.15686*ln(d)+0.23693,2),0.8);
+#           ATC_ACCEL_P_MAX = max(10000, -2.613267d^3+343.39216d^2-15083.7121d+235771) [cdeg/s/s, /100 in 4.7];
+#           ATC_ACCEL_Y_MAX = max(8000, -900d+36000) [cdeg/s/s];
+#           BATT_ARM_VOLT=(cells-1)*0.1+(cellmin+0.3)*cells; BATT_CRT_VOLT=(cellmin+0.2)*cells;
+#           BATT_LOW_VOLT=(cellmin+0.3)*cells; LiPo 4.2/3.3, LiIon 4.1/2.8 per cell)
+# Where the wiki table and the MP formula disagree, a range spanning both is given.
+
+cases:
+  # ---------------------------------------------------------------------------
+  - id: fpv5_matekh743slim_6s_am32_bdshot_elrs
+    title: "5in 6S freestyle, Matek H743-SLIM V3 (MatekH743-bdshot fw), AM32 4in1 bidir DShot600, ELRS on UART6"
+    firmware: "4.6"
+    vehicle_class: "5in_freestyle"
+    sources:
+      - "https://ardupilot.org/copter/docs/common-matekh743-wing.html"
+      - "https://github.com/ArduPilot/ardupilot/blob/master/libraries/AP_HAL_ChibiOS/hwdef/MatekH743/hwdef.dat"
+      - "https://github.com/ArduPilot/ardupilot/blob/master/libraries/AP_HAL_ChibiOS/hwdef/MatekH743-bdshot/hwdef.dat"
+      - "https://github.com/ArduPilot/ardupilot/blob/master/libraries/AP_HAL_ChibiOS/hwdef/MatekH743-bdshot/defaults.parm"
+      - "https://www.progressiverc.com/products/iflight-xing2-2207-1855kv-brushless-motor"
+    parts:
+      frame: {layout: quad_x, motor_order: betaflight, wheelbase_mm: 225, auw_g: 650}
+      flight_controller:
+        model: "Matek H743-SLIM V3 (firmware MatekH743-bdshot)"
+        ports: {USB: 0, UART7_TELEM1: 1, UART1_TELEM2: 2, UART2_GPS1: 3, UART3_GPS2: 4, UART8: 5, UART4: 6, UART6: 7}
+        can_ports: 1
+        has_iomcu: false
+      esc: {model: "6S AM32 4in1 ESC (55A class), current sensor output wired to FC CURR pad",
+            protocol: dshot600, firmware: am32, bidirectional_dshot: true, serial_telemetry: false,
+            telemetry_port: null, current_a: 55, max_cells: 6}
+      motor: {model: "iFlight XING2 2207 1855KV", kv: 1855, poles: 14, stator: "2207", max_current_a: 40}
+      propeller: {model: "5.1in tri-blade (e.g. 5.1x4.6x3)", diameter_in: 5.1, pitch_in: 4.6, blades: 3}
+      battery: [{chemistry: lipo, cells: 6, capacity_mah: 1300, c_rating: 100}]
+      power_module: [{type: analog, model: "FC voltage divider + ESC current sensor", voltage_pin: 10, current_pin: 11,
+                      volt_mult: 11.0, amp_per_volt: null, amp_offset: 0, max_cells: 6}]
+      rc_receiver: {model: "ExpressLRS 2.4GHz receiver (CRSF output)", protocol: elrs, port: UART6}
+    expected_params:
+      FRAME_CLASS: {value: 1, why: "Quad", source: "https://ardupilot.org/copter/docs/frame-type-configuration.html"}
+      FRAME_TYPE: {value: 12, why: "BetaFlightX motor order (12 = BetaFlightX)", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.0.html"}
+      MOT_PWM_TYPE: {value: 6, why: "DShot600", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.0.html"}
+      SERVO_DSHOT_ESC: {value: 1, why: "AM32 -> 'BLHeli32/Kiss/AM32' (3 = +EDT would also be valid only with EDT-capable firmware)", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.0.html"}
+      SERVO_BLH_BDMASK: {bits_set: [0, 1, 2, 3], why: "bi-directional DShot on motor outputs 1-4 (bdshot firmware: outputs 1-8 bidir capable)", source: "https://ardupilot.org/copter/docs/common-esc-telemetry.html"}
+      SERVO_BLH_POLES: {value: 14, why: "XING2 2207 is 12N14P -> 14 magnets", source: "https://ardupilot.org/copter/docs/common-esc-telemetry.html"}
+      INS_HNTCH_ENABLE: {value: 1, why: "enable harmonic notch", source: "https://ardupilot.org/copter/docs/common-esc-telem-based-notch.html"}
+      INS_HNTCH_MODE: {value: 3, why: "ESC telemetry (bidir DShot RPM) based notch", source: "https://ardupilot.org/copter/docs/common-esc-telem-based-notch.html"}
+      INS_HNTCH_REF: {value: 1, why: "REF=1 for ESC telemetry tracking", source: "https://ardupilot.org/copter/docs/common-esc-telem-based-notch.html"}
+      SERIAL7_PROTOCOL: {value: 23, why: "ELRS/CRSF receiver on UART6 = SERIAL7 (bdshot firmware makes Rx6 a UART RX)", source: "https://ardupilot.org/copter/docs/common-matekh743-wing.html"}
+      SERIAL7_OPTIONS: {value: 0, why: "CRSF on SERIAL7 needs Tx6+Rx6 with SERIAL7_OPTIONS 0", source: "https://ardupilot.org/copter/docs/common-matekh743-wing.html"}
+      RSSI_TYPE: {value: 3, why: "ReceiverProtocol RSSI for CRSF/ELRS", source: "https://ardupilot.org/copter/docs/common-tbs-rc.html"}
+      RC_OPTIONS: {bits_set: [13], why: "ELRS uses 420kbaud CRSF", source: "https://ardupilot.org/copter/docs/common-tbs-rc.html"}
+      BATT_MONITOR: {value: 4, why: "analog voltage and current", source: "https://ardupilot.org/copter/docs/common-matekh743-wing.html"}
+      BATT_VOLT_PIN: {value: 10, why: "board battery voltage pin", source: "https://ardupilot.org/copter/docs/common-matekh743-wing.html"}
+      BATT_CURR_PIN: {value: 11, why: "board current pin", source: "https://ardupilot.org/copter/docs/common-matekh743-wing.html"}
+      BATT_VOLT_MULT: {min: 10.5, max: 11.0, why: "wiki lists 10.5, hwdef HAL_BATT_VOLT_SCALE is 11.0", source: "https://github.com/ArduPilot/ardupilot/blob/master/libraries/AP_HAL_ChibiOS/hwdef/MatekH743/hwdef.dat"}
+      BATT_CAPACITY: {value: 1300, why: "1300mAh pack", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.0.html"}
+      MOT_BAT_VOLT_MAX: {min: 25.1, max: 25.3, why: "4.2V x 6 = 25.2", source: "https://ardupilot.org/copter/docs/setting-up-for-tuning.html"}
+      MOT_BAT_VOLT_MIN: {min: 19.7, max: 19.9, why: "3.3V x 6 = 19.8", source: "https://ardupilot.org/copter/docs/setting-up-for-tuning.html"}
+      BATT_LOW_VOLT: {min: 21.5, max: 21.7, why: "MP formula (3.3+0.3)*6 = 21.6", source: "https://github.com/ArduPilot/MissionPlanner/blob/master/GCSViews/ConfigurationView/ConfigInitialParams.cs"}
+      BATT_CRT_VOLT: {min: 20.9, max: 21.1, why: "MP formula (3.3+0.2)*6 = 21.0", source: "https://github.com/ArduPilot/MissionPlanner/blob/master/GCSViews/ConfigurationView/ConfigInitialParams.cs"}
+      BATT_ARM_VOLT: {min: 22.0, max: 22.2, why: "MP formula 5*0.1+(3.3+0.3)*6 = 22.1", source: "https://github.com/ArduPilot/MissionPlanner/blob/master/GCSViews/ConfigurationView/ConfigInitialParams.cs"}
+      INS_GYRO_FILTER: {min: 70, max: 85, why: "wiki 80Hz for 5in; MP formula gives 74 for 5.1in", source: "https://ardupilot.org/copter/docs/setting-up-for-tuning.html"}
+      INS_ACCEL_FILTER: {value: 10, why: "initial tuning value", source: "https://ardupilot.org/copter/docs/setting-up-for-tuning.html"}
+      MOT_THST_EXPO: {min: 0.45, max: 0.6, why: "wiki 0.55 for 5in; MP formula 0.49 for 5.1in", source: "https://ardupilot.org/copter/docs/setting-up-for-tuning.html"}
+      ATC_ACCEL_P_MAX: {min: 140000, max: 180000, why: "MP formula 167400 cdeg/s/s for 5.1in (4.6 units: centideg/s/s, max 180000)", source: "https://github.com/ArduPilot/MissionPlanner/blob/master/GCSViews/ConfigurationView/ConfigInitialParams.cs"}
+      ATC_ACCEL_R_MAX: {min: 140000, max: 180000, why: "same as pitch", source: "https://github.com/ArduPilot/MissionPlanner/blob/master/GCSViews/ConfigurationView/ConfigInitialParams.cs"}
+      ATC_ACCEL_Y_MAX: {min: 27000, max: 36000, why: "MP formula 31400 cdeg/s/s for 5.1in", source: "https://github.com/ArduPilot/MissionPlanner/blob/master/GCSViews/ConfigurationView/ConfigInitialParams.cs"}
+      ATC_RAT_YAW_FLTE: {value: 2, why: "initial tuning value", source: "https://ardupilot.org/copter/docs/setting-up-for-tuning.html"}
+    must_not_be:
+      SERVO_DSHOT_ESC: {value: 2, why: "2 is BLHeli_S/Bluejay; this ESC runs AM32"}
+      MOT_PWM_TYPE: {value: 0, why: "normal PWM would disable DShot / bidir RPM telemetry"}
+      ATC_ACC_P_MAX: {value: 1100, why: "ATC_ACC_*_MAX is the 4.7 name; 4.6 uses ATC_ACCEL_*_MAX in centideg/s/s"}
+    notes: >-
+      H743-SLIM has no on-board current sensor; BATT_AMP_PERVLT depends on the 4in1 ESC's current-sensor scale
+      and is intentionally not asserted (board default 40). Wiki battery page says BATT_VOLT_MULT 10.5 but hwdef
+      default is 11.0, hence the range. No GPS/compass (acro/stabilize/althold build). INS_HNTCH_FREQ/BW depend
+      on measured hover RPM ("below hover frequency, above INS_GYRO_FILTER") and are not asserted.
+
+  # ---------------------------------------------------------------------------
+  - id: whoop3_speedybeef405mini_4s_bluejay_rpmnotch
+    title: "3in ducted cinewhoop 4S, SpeedyBee F405 Mini stack, BLS 4in1 on Bluejay bidir DShot, RPM notch, ELRS"
+    firmware: "4.7"
+    vehicle_class: "3in_cinewhoop"
+    sources:
+      - "https://ardupilot.org/copter/docs/common-speedybeef405-mini.html"
+      - "https://github.com/ArduPilot/ardupilot/blob/master/libraries/AP_HAL_ChibiOS/hwdef/SpeedyBeeF405Mini/hwdef.dat"
+      - "https://www.getfpv.com/t-motor-f1507-v1-2700kv-3800kv-motor-cinewhoop-version.html"
+    parts:
+      frame: {layout: quad_x, motor_order: betaflight, wheelbase_mm: 142, auw_g: 330}
+      flight_controller:
+        model: "SpeedyBee F405 Mini"
+        ports: {USB: 0, UART1: 1, UART2: 2, UART3: 3, UART4_BT: 4, UART5_ESC: 5, UART6: 6}
+        can_ports: 0
+        has_iomcu: false
+      esc: {model: "SpeedyBee F405 Mini stack BLS 4in1 (BLHeli_S, flashed Bluejay)", protocol: dshot600, firmware: bluejay,
+            bidirectional_dshot: true, serial_telemetry: false, telemetry_port: null, current_a: 35, max_cells: 6}
+      motor: {model: "T-Motor F1507 3800KV (cinewhoop)", kv: 3800, poles: 14, stator: "1507", max_current_a: 20}
+      propeller: {model: "3in ducted 5-blade (e.g. Gemfan D76)", diameter_in: 3, pitch_in: 2.0, blades: 5}
+      battery: [{chemistry: lipo, cells: 4, capacity_mah: 850, c_rating: 95}]
+      power_module: [{type: analog, model: "FC voltage divider + stack ESC current sensor", voltage_pin: 10, current_pin: 11,
+                      volt_mult: 11.0, amp_per_volt: 40.0, amp_offset: 0, max_cells: 6}]
+      rc_receiver: {model: "ExpressLRS 2.4GHz receiver (CRSF output) on RX2/TX2", protocol: elrs, port: UART2}
+    expected_params:
+      FRAME_CLASS: {value: 1, why: "Quad", source: "https://ardupilot.org/copter/docs/frame-type-configuration.html"}
+      FRAME_TYPE: {value: 12, why: "BetaFlightX", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.7.0.html"}
+      MOT_PWM_TYPE: {value: 6, why: "DShot600", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.7.0.html"}
+      SERVO_DSHOT_ESC: {value: 2, why: "BLHeli_S/BlueJay (4 = +EDT only if EDT-enabled Bluejay)", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.7.0.html"}
+      SERVO_BLH_BDMASK: {bits_set: [0, 1, 2, 3], why: "channels 1-4 support bi-directional DShot on this board", source: "https://ardupilot.org/copter/docs/common-speedybeef405-mini.html"}
+      SERVO_BLH_POLES: {value: 14, why: "F1507 is 12N14P", source: "https://ardupilot.org/copter/docs/common-esc-telemetry.html"}
+      INS_HNTCH_ENABLE: {value: 1, why: "enable harmonic notch", source: "https://ardupilot.org/copter/docs/common-esc-telem-based-notch.html"}
+      INS_HNTCH_MODE: {value: 3, why: "ESC telemetry (RPM) based", source: "https://ardupilot.org/copter/docs/common-esc-telem-based-notch.html"}
+      INS_HNTCH_REF: {value: 1, why: "REF=1 for ESC telemetry", source: "https://ardupilot.org/copter/docs/common-esc-telem-based-notch.html"}
+      SERIAL2_PROTOCOL: {value: 23, why: "receiver on UART2 (RX2+TX2 for CRSF/ELRS), DMA-enabled", source: "https://ardupilot.org/copter/docs/common-speedybeef405-mini.html"}
+      RSSI_TYPE: {value: 3, why: "ReceiverProtocol", source: "https://ardupilot.org/copter/docs/common-tbs-rc.html"}
+      RC_OPTIONS: {bits_set: [13], why: "ELRS 420kbaud", source: "https://ardupilot.org/copter/docs/common-tbs-rc.html"}
+      BATT_MONITOR: {value: 4, why: "analog V+I", source: "https://ardupilot.org/copter/docs/common-speedybeef405-mini.html"}
+      BATT_VOLT_PIN: {value: 10, why: "board wiki", source: "https://ardupilot.org/copter/docs/common-speedybeef405-mini.html"}
+      BATT_CURR_PIN: {value: 11, why: "board wiki", source: "https://ardupilot.org/copter/docs/common-speedybeef405-mini.html"}
+      BATT_VOLT_MULT: {value: 11.0, why: "board wiki", source: "https://ardupilot.org/copter/docs/common-speedybeef405-mini.html"}
+      BATT_AMP_PERVLT: {value: 40, why: "board wiki value, appropriate for the stack ESC", source: "https://ardupilot.org/copter/docs/common-speedybeef405-mini.html"}
+      BATT_CAPACITY: {value: 850, why: "850mAh", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.7.0.html"}
+      MOT_BAT_VOLT_MAX: {min: 16.7, max: 16.9, why: "4.2 x 4", source: "https://ardupilot.org/copter/docs/setting-up-for-tuning.html"}
+      MOT_BAT_VOLT_MIN: {min: 13.1, max: 13.3, why: "3.3 x 4", source: "https://ardupilot.org/copter/docs/setting-up-for-tuning.html"}
+      BATT_LOW_VOLT: {min: 14.3, max: 14.5, why: "MP formula (3.3+0.3)*4 = 14.4", source: "https://github.com/ArduPilot/MissionPlanner/blob/master/GCSViews/ConfigurationView/ConfigInitialParams.cs"}
+      BATT_CRT_VOLT: {min: 13.9, max: 14.1, why: "MP formula (3.3+0.2)*4 = 14.0", source: "https://github.com/ArduPilot/MissionPlanner/blob/master/GCSViews/ConfigurationView/ConfigInitialParams.cs"}
+      BATT_ARM_VOLT: {min: 14.6, max: 14.8, why: "MP formula 3*0.1+3.6*4 = 14.7", source: "https://github.com/ArduPilot/MissionPlanner/blob/master/GCSViews/ConfigurationView/ConfigInitialParams.cs"}
+      INS_GYRO_FILTER: {min: 80, max: 120, why: "MP formula 115 for 3in; wiki gives 80 at 5in (smaller props -> higher)", source: "https://github.com/ArduPilot/MissionPlanner/blob/master/GCSViews/ConfigurationView/ConfigInitialParams.cs"}
+      INS_ACCEL_FILTER: {value: 10, why: "initial tuning value", source: "https://ardupilot.org/copter/docs/setting-up-for-tuning.html"}
+      MOT_THST_EXPO: {min: 0.35, max: 0.55, why: "MP formula 0.41 for 3in; wiki 0.55 at 5in is the upper bound", source: "https://github.com/ArduPilot/MissionPlanner/blob/master/GCSViews/ConfigurationView/ConfigInitialParams.cs"}
+      ATC_ACC_P_MAX: {min: 1500, max: 1950, why: "4.7 name/units deg/s/s; MP formula 193500 cdeg/s/s /100 = 1935, param max is 1800", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.7.0.html"}
+      ATC_ACC_R_MAX: {min: 1500, max: 1950, why: "same as pitch", source: "https://github.com/ArduPilot/MissionPlanner/blob/master/GCSViews/ConfigurationView/ConfigInitialParams.cs"}
+      ATC_ACC_Y_MAX: {min: 280, max: 370, why: "MP formula 33300 cdeg/s/s /100 = 333 deg/s/s", source: "https://github.com/ArduPilot/MissionPlanner/blob/master/GCSViews/ConfigurationView/ConfigInitialParams.cs"}
+      ATC_RAT_YAW_FLTE: {value: 2, why: "initial tuning value", source: "https://ardupilot.org/copter/docs/setting-up-for-tuning.html"}
+    must_not_be:
+      SERVO_DSHOT_ESC: {value: 1, why: "1 is BLHeli32/AM32; ESC runs Bluejay"}
+      ATC_ACCEL_P_MAX: {value: 193500, why: "4.6 name/units; 4.7 uses ATC_ACC_P_MAX in deg/s/s"}
+    notes: >-
+      F405 board with limited flash; harmonic notch and bidir DShot are supported on channels 1-4 per wiki.
+      Stock stack ESC is BLHeli_S; bidir requires Bluejay (assumed flashed). MOT_PWM_TYPE 5 (DShot300) would also
+      be a defensible choice; the build specifies DShot600. ATC_ACC_P/R_MAX: MP formula exceeds the documented
+      1800 max for 3in props, so either a clamped (1800) or raw (1935) value is accepted.
+
+  # ---------------------------------------------------------------------------
+  - id: lr7_mambah743v4_liion6s_m10_elrs_mavlink
+    title: "7in long range, Diatone Mamba H743 v4, BLHeli32 bidir DShot, M10 GPS+compass, ELRS in MAVLink mode, 6S Li-ion"
+    firmware: "4.7"
+    vehicle_class: "7in_long_range"
+    sources:
+      - "https://ardupilot.org/copter/docs/common-mambaH743v4.html"
+      - "https://github.com/ArduPilot/ardupilot/blob/master/libraries/AP_HAL_ChibiOS/hwdef/MambaH743v4/hwdef.dat"
+      - "https://ardupilot.org/copter/docs/common-tbs-rc.html"
+      - "https://www.expresslrs.org/software/mavlink/"
+      - "https://www.progressiverc.com/products/iflight-xing2-2809-1250kv-brushless-motor"
+    parts:
+      frame: {layout: quad_x, motor_order: betaflight, wheelbase_mm: 315, auw_g: 1050}
+      flight_controller:
+        model: "Diatone Mamba H743 v4"
+        ports: {USB: 0, USART1: 1, USART2: 2, USART3: 3, UART4: 4, UART5: 5, USART6_ESC: 6, UART7: 7, UART8: 8}
+        can_ports: 0
+        has_iomcu: false
+      esc: {model: "Diatone Mamba 4in1 BLHeli32 ESC (stack)", protocol: dshot600, firmware: blheli32,
+            bidirectional_dshot: true, serial_telemetry: false, telemetry_port: null, current_a: 55, max_cells: 6}
+      motor: {model: "iFlight XING2 2809 1250KV", kv: 1250, poles: 14, stator: "2809", max_current_a: 50}
+      propeller: {model: "7in tri-blade 7x4x3", diameter_in: 7, pitch_in: 4, blades: 3}
+      battery: [{chemistry: liion, cells: 6, capacity_mah: 4500, c_rating: 10}]
+      power_module: [{type: analog, model: "FC voltage divider + ESC current sensor", voltage_pin: 11, current_pin: 13,
+                      volt_mult: 11.1, amp_per_volt: null, amp_offset: 0, max_cells: 6}]
+      gps: [{model: "u-blox M10 GPS with QMC5883L compass (e.g. Matek M10Q-5883)", interface: uart, port: USART2,
+             protocol: ublox, role: single, has_compass: true, antenna_pos_m: [0, 0, 0]}]
+      rc_receiver: {model: "ExpressLRS 2.4GHz receiver, MAVLink mode (RC + telemetry)", protocol: elrs, port: USART1}
+      telemetry: [{model: "same ELRS link, MAVLink mode", type: elrs_mavlink, port: USART1, baud: 460800}]
+    expected_params:
+      FRAME_CLASS: {value: 1, why: "Quad", source: "https://ardupilot.org/copter/docs/frame-type-configuration.html"}
+      FRAME_TYPE: {value: 12, why: "BetaFlightX", source: "https://ardupilot.org/copter/docs/common-mambaH743v4.html"}
+      MOT_PWM_TYPE: {value: 6, why: "DShot600", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.7.0.html"}
+      SERVO_DSHOT_ESC: {value: 1, why: "BLHeli32", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.7.0.html"}
+      SERVO_BLH_BDMASK: {bits_set: [0, 1, 2, 3], why: "channels 1-8 support bidir DShot; motors on 1-4", source: "https://ardupilot.org/copter/docs/common-mambaH743v4.html"}
+      SERVO_BLH_POLES: {value: 14, why: "XING2 2809 is 12N14P", source: "https://ardupilot.org/copter/docs/common-esc-telemetry.html"}
+      INS_HNTCH_ENABLE: {value: 1, why: "enable", source: "https://ardupilot.org/copter/docs/common-esc-telem-based-notch.html"}
+      INS_HNTCH_MODE: {value: 3, why: "ESC telemetry", source: "https://ardupilot.org/copter/docs/common-esc-telem-based-notch.html"}
+      INS_HNTCH_REF: {value: 1, why: "ESC telemetry", source: "https://ardupilot.org/copter/docs/common-esc-telem-based-notch.html"}
+      SERIAL1_PROTOCOL: {value: 2, why: "ELRS in MAVLink mode -> MAVLink2 on receiver UART", source: "https://ardupilot.org/copter/docs/common-tbs-rc.html"}
+      SERIAL1_BAUD: {min: 115, max: 460, why: "ArduPilot wiki says 115, ExpressLRS docs say 460 (must match RX setting)", source: "https://www.expresslrs.org/software/mavlink/"}
+      RSSI_TYPE: {value: 5, why: "TelemetryRadioRSSI for ELRS MAVLink mode", source: "https://ardupilot.org/copter/docs/common-tbs-rc.html"}
+      SERIAL2_PROTOCOL: {value: 5, why: "GPS on USART2 (board default GPS port)", source: "https://ardupilot.org/copter/docs/common-mambaH743v4.html"}
+      GPS1_TYPE: {min: 1, max: 2, why: "Auto or uBlox for an M10 receiver (4.6+ name GPS1_TYPE)", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.7.0.html"}
+      COMPASS_ENABLE: {value: 1, why: "external I2C compass in GPS module", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.7.0.html"}
+      BATT_MONITOR: {value: 4, why: "analog V+I", source: "https://ardupilot.org/copter/docs/common-mambaH743v4.html"}
+      BATT_VOLT_PIN: {value: 11, why: "board wiki", source: "https://ardupilot.org/copter/docs/common-mambaH743v4.html"}
+      BATT_CURR_PIN: {value: 13, why: "board wiki", source: "https://ardupilot.org/copter/docs/common-mambaH743v4.html"}
+      BATT_VOLT_MULT: {value: 11.1, why: "board wiki", source: "https://ardupilot.org/copter/docs/common-mambaH743v4.html"}
+      BATT_CAPACITY: {value: 4500, why: "6S1P 21700 4500mAh pack", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.7.0.html"}
+      MOT_BAT_VOLT_MAX: {min: 24.5, max: 25.3, why: "Li-ion: MP 4.1V/cell (24.6) .. param doc 4.2V/cell (25.2)", source: "https://github.com/ArduPilot/MissionPlanner/blob/master/GCSViews/ConfigurationView/ConfigInitialParams.cs"}
+      MOT_BAT_VOLT_MIN: {min: 16.7, max: 19.9, why: "Li-ion MP 2.8V/cell (16.8) .. param doc 3.3V/cell (19.8)", source: "https://github.com/ArduPilot/MissionPlanner/blob/master/GCSViews/ConfigurationView/ConfigInitialParams.cs"}
+      BATT_LOW_VOLT: {min: 18.5, max: 19.9, why: "MP formula (cellmin+0.3)*6 with Li-ion cellmin 2.8-3.0 V", source: "https://github.com/ArduPilot/MissionPlanner/blob/master/GCSViews/ConfigurationView/ConfigInitialParams.cs"}
+      BATT_CRT_VOLT: {min: 17.9, max: 19.3, why: "MP formula (cellmin+0.2)*6 with cellmin 2.8-3.0 V", source: "https://github.com/ArduPilot/MissionPlanner/blob/master/GCSViews/ConfigurationView/ConfigInitialParams.cs"}
+      BATT_ARM_VOLT: {min: 19.0, max: 20.4, why: "MP formula 0.5+(cellmin+0.3)*6 with cellmin 2.8-3.0 V", source: "https://github.com/ArduPilot/MissionPlanner/blob/master/GCSViews/ConfigurationView/ConfigInitialParams.cs"}
+      INS_GYRO_FILTER: {min: 50, max: 75, why: "MP formula 57 for 7in; wiki 80@5in/40@10in interpolates ~64-72", source: "https://ardupilot.org/copter/docs/setting-up-for-tuning.html"}
+      INS_ACCEL_FILTER: {value: 10, why: "initial tuning", source: "https://ardupilot.org/copter/docs/setting-up-for-tuning.html"}
+      MOT_THST_EXPO: {min: 0.5, max: 0.62, why: "MP 0.54 for 7in; wiki 0.55@5in..0.65@10in interpolates ~0.59", source: "https://ardupilot.org/copter/docs/setting-up-for-tuning.html"}
+      ATC_ACC_P_MAX: {min: 1100, max: 1650, why: "4.7 units deg/s/s; MP 1461 for 7in; wiki 1100 at 10in", source: "https://ardupilot.org/copter/docs/setting-up-for-tuning.html"}
+      ATC_ACC_R_MAX: {min: 1100, max: 1650, why: "same as pitch", source: "https://ardupilot.org/copter/docs/setting-up-for-tuning.html"}
+      ATC_ACC_Y_MAX: {min: 200, max: 330, why: "MP 297 for 7in; wiki 200 at 10in", source: "https://ardupilot.org/copter/docs/setting-up-for-tuning.html"}
+      ATC_RAT_YAW_FLTE: {value: 2, why: "initial tuning", source: "https://ardupilot.org/copter/docs/setting-up-for-tuning.html"}
+    must_not_be:
+      SERIAL1_PROTOCOL: {value: 23, why: "board default RCIN must be changed to MAVLink2 for ELRS MAVLink mode"}
+      RSSI_TYPE: {value: 3, why: "MAVLink mode uses TelemetryRadioRSSI (5), not ReceiverProtocol"}
+      GPS_TYPE: {value: 2, why: "pre-4.6 name; 4.7 uses GPS1_TYPE"}
+    notes: >-
+      Mamba H743v4 has no on-board current sensor; wiki says BATT_AMP_PERVLT 64 'will depend on external current
+      sensor', so it is not asserted. Li-ion cell limits differ between sources (MP Li-ion preset 4.1/2.8 V,
+      param descriptions 4.2/3.3 V), hence wide ranges. SERIAL1_BAUD unit is kbaud code (115=115200, 460=460800).
+
+  # ---------------------------------------------------------------------------
+  - id: toothpick35_betafpv_f405_4s_bluejay_sub250
+    title: "3.5in toothpick sub-250g, BETAFPV F405 4S 20A Toothpick AIO V5, Bluejay bidir DShot, external ELRS on UART6"
+    firmware: "4.6"
+    vehicle_class: "3.5in_toothpick_sub250"
+    sources:
+      - "https://ardupilot.org/copter/docs/common-betafpvf405.html"
+      - "https://github.com/ArduPilot/ardupilot/blob/master/libraries/AP_HAL_ChibiOS/hwdef/BETAFPV-F405/hwdef.dat"
+      - "https://github.com/ArduPilot/ardupilot/blob/master/libraries/AP_HAL_ChibiOS/hwdef/BETAFPV-F405/defaults.parm"
+      - "https://www.progressiverc.com/products/t-motor-f1404-brushless-motor"
+    parts:
+      frame: {layout: quad_x, motor_order: betaflight, wheelbase_mm: 150, auw_g: 180}
+      flight_controller:
+        model: "BETAFPV F405 4S 20A Toothpick Brushless FC V5 (AIO)"
+        ports: {USB: 0, USART1_GPS: 1, USART3_RCIN: 3, UART4_DISPLAYPORT: 4, UART5: 5, USART6: 6}
+        can_ports: 0
+        has_iomcu: false
+      esc: {model: "integrated 20A 4in1 (Bluejay)", protocol: dshot600, firmware: bluejay,
+            bidirectional_dshot: true, serial_telemetry: false, telemetry_port: null, current_a: 20, max_cells: 4}
+      motor: {model: "T-Motor F1404 3800KV", kv: 3800, poles: 12, stator: "1404", max_current_a: 15}
+      propeller: {model: "3.5in tri-blade", diameter_in: 3.5, pitch_in: 2.5, blades: 3}
+      battery: [{chemistry: lipo, cells: 4, capacity_mah: 650, c_rating: 75}]
+      power_module: [{type: analog, model: "AIO on-board voltage + current sensor", voltage_pin: 12, current_pin: 11,
+                      volt_mult: 11.0, amp_per_volt: 70.8, amp_offset: 0, max_cells: 4}]
+      rc_receiver: {model: "ExpressLRS 2.4GHz nano receiver (CRSF) on TX6/RX6", protocol: elrs, port: USART6}
+    expected_params:
+      FRAME_CLASS: {value: 1, why: "Quad", source: "https://ardupilot.org/copter/docs/common-betafpvf405.html"}
+      FRAME_TYPE: {value: 12, why: "BetaFlightX", source: "https://ardupilot.org/copter/docs/common-betafpvf405.html"}
+      MOT_PWM_TYPE: {value: 6, why: "DShot600 (board defaults.parm)", source: "https://github.com/ArduPilot/ardupilot/blob/master/libraries/AP_HAL_ChibiOS/hwdef/BETAFPV-F405/defaults.parm"}
+      SERVO_DSHOT_ESC: {value: 2, why: "BLHeli_S/BlueJay (board defaults)", source: "https://github.com/ArduPilot/ardupilot/blob/master/libraries/AP_HAL_ChibiOS/hwdef/BETAFPV-F405/defaults.parm"}
+      SERVO_BLH_BDMASK: {bits_set: [0, 1, 2, 3], why: "bidir DShot on the 4 integrated ESC channels (defaults 15)", source: "https://github.com/ArduPilot/ardupilot/blob/master/libraries/AP_HAL_ChibiOS/hwdef/BETAFPV-F405/defaults.parm"}
+      SERVO_BLH_AUTO: {value: 1, why: "board defaults", source: "https://github.com/ArduPilot/ardupilot/blob/master/libraries/AP_HAL_ChibiOS/hwdef/BETAFPV-F405/defaults.parm"}
+      SERVO_BLH_POLES: {value: 12, why: "T-Motor F1404 is 9N12P -> 12 magnets (not default 14)", source: "https://www.progressiverc.com/products/t-motor-f1404-brushless-motor"}
+      INS_HNTCH_ENABLE: {value: 1, why: "enable", source: "https://ardupilot.org/copter/docs/common-esc-telem-based-notch.html"}
+      INS_HNTCH_MODE: {value: 3, why: "ESC telemetry (bidir RPM)", source: "https://ardupilot.org/copter/docs/common-esc-telem-based-notch.html"}
+      INS_HNTCH_REF: {value: 1, why: "ESC telemetry", source: "https://ardupilot.org/copter/docs/common-esc-telem-based-notch.html"}
+      SERIAL6_PROTOCOL: {value: 23, why: "external ELRS on full UART6 (DMA capable, required for CRSF on F4)", source: "https://ardupilot.org/copter/docs/common-tbs-rc.html"}
+      RSSI_TYPE: {value: 3, why: "ReceiverProtocol", source: "https://ardupilot.org/copter/docs/common-tbs-rc.html"}
+      RC_OPTIONS: {bits_set: [13], why: "ELRS 420kbaud", source: "https://ardupilot.org/copter/docs/common-tbs-rc.html"}
+      BATT_MONITOR: {value: 4, why: "analog V+I", source: "https://ardupilot.org/copter/docs/common-betafpvf405.html"}
+      BATT_VOLT_PIN: {value: 12, why: "board wiki", source: "https://ardupilot.org/copter/docs/common-betafpvf405.html"}
+      BATT_CURR_PIN: {value: 11, why: "board wiki", source: "https://ardupilot.org/copter/docs/common-betafpvf405.html"}
+      BATT_VOLT_MULT: {value: 11.0, why: "board wiki", source: "https://ardupilot.org/copter/docs/common-betafpvf405.html"}
+      BATT_AMP_PERVLT: {value: 70.8, why: "wiki: must be changed from the hwdef default (19.6) to 70.8", source: "https://ardupilot.org/copter/docs/common-betafpvf405.html"}
+      BATT_CAPACITY: {value: 650, why: "650mAh", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.0.html"}
+      MOT_BAT_VOLT_MAX: {min: 16.7, max: 16.9, why: "4.2 x 4", source: "https://ardupilot.org/copter/docs/setting-up-for-tuning.html"}
+      MOT_BAT_VOLT_MIN: {min: 13.1, max: 13.3, why: "3.3 x 4", source: "https://ardupilot.org/copter/docs/setting-up-for-tuning.html"}
+      BATT_LOW_VOLT: {min: 14.3, max: 14.5, why: "MP formula 14.4", source: "https://github.com/ArduPilot/MissionPlanner/blob/master/GCSViews/ConfigurationView/ConfigInitialParams.cs"}
+      BATT_CRT_VOLT: {min: 13.9, max: 14.1, why: "MP formula 14.0", source: "https://github.com/ArduPilot/MissionPlanner/blob/master/GCSViews/ConfigurationView/ConfigInitialParams.cs"}
+      BATT_ARM_VOLT: {min: 14.6, max: 14.8, why: "MP formula 14.7", source: "https://github.com/ArduPilot/MissionPlanner/blob/master/GCSViews/ConfigurationView/ConfigInitialParams.cs"}
+      INS_GYRO_FILTER: {min: 80, max: 110, why: "MP formula 101 for 3.5in; wiki 80 at 5in", source: "https://github.com/ArduPilot/MissionPlanner/blob/master/GCSViews/ConfigurationView/ConfigInitialParams.cs"}
+      INS_ACCEL_FILTER: {value: 10, why: "initial tuning", source: "https://ardupilot.org/copter/docs/setting-up-for-tuning.html"}
+      MOT_THST_EXPO: {min: 0.38, max: 0.55, why: "MP 0.43 for 3.5in; wiki 0.55 at 5in upper bound", source: "https://github.com/ArduPilot/MissionPlanner/blob/master/GCSViews/ConfigurationView/ConfigInitialParams.cs"}
+      ATC_ACCEL_P_MAX: {min: 160000, max: 187000, why: "MP 187000 cdeg/s/s for 3.5in (param max 180000)", source: "https://github.com/ArduPilot/MissionPlanner/blob/master/GCSViews/ConfigurationView/ConfigInitialParams.cs"}
+      ATC_ACCEL_R_MAX: {min: 160000, max: 187000, why: "same as pitch", source: "https://github.com/ArduPilot/MissionPlanner/blob/master/GCSViews/ConfigurationView/ConfigInitialParams.cs"}
+      ATC_ACCEL_Y_MAX: {min: 28000, max: 36000, why: "MP 32800 cdeg/s/s for 3.5in", source: "https://github.com/ArduPilot/MissionPlanner/blob/master/GCSViews/ConfigurationView/ConfigInitialParams.cs"}
+      ATC_RAT_YAW_FLTE: {value: 2, why: "initial tuning", source: "https://ardupilot.org/copter/docs/setting-up-for-tuning.html"}
+    must_not_be:
+      SERVO_BLH_POLES: {value: 14, why: "9N12P motor has 12 poles"}
+      SERVO_DSHOT_ESC: {value: 1, why: "integrated ESC is Bluejay (BLHeli_S family)"}
+      BATT_AMP_PERVLT: {value: 19.6, why: "hwdef default that the wiki says must be changed"}
+    notes: >-
+      Toothpick variant has no internal ELRS and no baro/compass; wiki recommends ACRO/STABILIZE only (no GPS fitted).
+      Its SBUS pad is inverted onto UART3 RX (SERIAL3 default RCIN); a CRSF/ELRS receiver needs a full UART, so UART6
+      is used here — receiver port choice is a build assumption. Battery 4S 650mAh with F1404 3800KV keeps AUW < 250 g.
+
+  # ---------------------------------------------------------------------------
+  - id: fpv5_kakuteh7v1_tekko32_esc_serial_telem_gps
+    title: "5in 6S, Holybro Kakute H7 V1 + Tekko32 F4 4in1 (BLHeli32) ESC telemetry wire on R7, ELRS on UART6 (BRD_ALT_CONFIG=1), M10 GPS"
+    firmware: "4.6"
+    vehicle_class: "5in_freestyle_gps"
+    sources:
+      - "https://ardupilot.org/copter/docs/common-holybro-kakuteh7.html"
+      - "https://github.com/ArduPilot/ardupilot/blob/master/libraries/AP_HAL_ChibiOS/hwdef/KakuteH7/hwdef.dat"
+      - "https://github.com/ArduPilot/ardupilot/blob/master/libraries/AP_HAL_ChibiOS/hwdef/KakuteH7/defaults.parm"
+      - "https://ardupilot.org/copter/docs/common-esc-telemetry.html"
+      - "https://www.getfpv.com/t-motor-velox-v2-v2207-1750kv-1950kv-2550kv-motor.html"
+    parts:
+      frame: {layout: quad_x, motor_order: betaflight, wheelbase_mm: 220, auw_g: 700}
+      flight_controller:
+        model: "Holybro Kakute H7 V1 (firmware KakuteH7, non-bdshot)"
+        ports: {USB: 0, UART1_TELEM1: 1, UART3_GPS: 3, UART4: 4, UART6: 6, UART7_ESC_RX: 7}
+        can_ports: 0
+        has_iomcu: false
+      esc: {model: "Holybro Tekko32 F4 4in1 50A (BLHeli32)", protocol: dshot600, firmware: blheli32,
+            bidirectional_dshot: false, serial_telemetry: true, telemetry_port: UART7, current_a: 50, max_cells: 6}
+      motor: {model: "T-Motor Velox V2207 V2 1750KV", kv: 1750, poles: 14, stator: "2207", max_current_a: 42}
+      propeller: {model: "5in tri-blade 5x4.3x3", diameter_in: 5, pitch_in: 4.3, blades: 3}
+      battery: [{chemistry: lipo, cells: 6, capacity_mah: 1100, c_rating: 120}]
+      power_module: [{type: analog, model: "FC voltage divider + Tekko32 current sensor", voltage_pin: 10, current_pin: 11,
+                      volt_mult: 11.0, amp_per_volt: 59.5, amp_offset: 0, max_cells: 6}]
+      gps: [{model: "u-blox M10 GPS with compass", interface: uart, port: UART3, protocol: ublox, role: single,
+             has_compass: true, antenna_pos_m: [0, 0, 0]}]
+      rc_receiver: {model: "ExpressLRS 2.4GHz receiver (CRSF) on R6/T6", protocol: elrs, port: UART6}
+    expected_params:
+      FRAME_CLASS: {value: 1, why: "Quad", source: "https://ardupilot.org/copter/docs/common-holybro-kakuteh7.html"}
+      FRAME_TYPE: {value: 12, why: "BetaFlightX", source: "https://ardupilot.org/copter/docs/common-holybro-kakuteh7.html"}
+      MOT_PWM_TYPE: {value: 6, why: "DShot600", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.0.html"}
+      SERVO_DSHOT_ESC: {value: 1, why: "BLHeli32", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.0.html"}
+      SERIAL7_PROTOCOL: {value: 16, why: "ESC telemetry wire on R7 (UART7 = SERIAL7)", source: "https://ardupilot.org/copter/docs/common-holybro-kakuteh7.html"}
+      SERVO_BLH_TRATE: {min: 10, max: 100, why: "default 10; may be raised to 100 when used for harmonic notch; must be >0", source: "https://ardupilot.org/copter/docs/common-esc-telemetry.html"}
+      SERVO_BLH_POLES: {value: 14, why: "Velox V2207 V2 is 12N14P (also used for serial-telemetry eRPM->RPM)", source: "https://github.com/ArduPilot/ardupilot/blob/master/libraries/AP_BLHeli/AP_BLHeli.cpp"}
+      INS_HNTCH_ENABLE: {value: 1, why: "enable", source: "https://ardupilot.org/copter/docs/common-esc-telem-based-notch.html"}
+      INS_HNTCH_MODE: {value: 3, why: "ESC telemetry via serial telemetry wire", source: "https://ardupilot.org/copter/docs/common-esc-telem-based-notch.html"}
+      INS_HNTCH_REF: {value: 1, why: "ESC telemetry", source: "https://ardupilot.org/copter/docs/common-esc-telem-based-notch.html"}
+      BRD_ALT_CONFIG: {value: 1, why: "turns R6 into true UART RX for CRSF/ELRS", source: "https://ardupilot.org/copter/docs/common-holybro-kakuteh7.html"}
+      SERIAL6_PROTOCOL: {value: 23, why: "RC input on SERIAL6", source: "https://ardupilot.org/copter/docs/common-holybro-kakuteh7.html"}
+      SERIAL6_OPTIONS: {value: 0, why: "CRSF: set SERIAL6_OPTIONS 0", source: "https://ardupilot.org/copter/docs/common-holybro-kakuteh7.html"}
+      RSSI_TYPE: {value: 3, why: "ReceiverProtocol", source: "https://ardupilot.org/copter/docs/common-tbs-rc.html"}
+      RC_OPTIONS: {bits_set: [13], why: "ELRS 420kbaud", source: "https://ardupilot.org/copter/docs/common-tbs-rc.html"}
+      SERIAL3_PROTOCOL: {value: 5, why: "GPS on UART3", source: "https://ardupilot.org/copter/docs/common-holybro-kakuteh7.html"}
+      GPS1_TYPE: {min: 1, max: 2, why: "Auto or uBlox (4.6 name)", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.0.html"}
+      COMPASS_ENABLE: {value: 1, why: "compass in GPS module on I2C", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.0.html"}
+      BATT_MONITOR: {value: 4, why: "analog V+I (KakuteH7 hwdef does not set a monitor default)", source: "https://ardupilot.org/copter/docs/common-holybro-kakuteh7.html"}
+      BATT_VOLT_PIN: {value: 10, why: "board wiki", source: "https://ardupilot.org/copter/docs/common-holybro-kakuteh7.html"}
+      BATT_CURR_PIN: {value: 11, why: "board wiki", source: "https://ardupilot.org/copter/docs/common-holybro-kakuteh7.html"}
+      BATT_VOLT_MULT: {value: 11.0, why: "board wiki", source: "https://ardupilot.org/copter/docs/common-holybro-kakuteh7.html"}
+      BATT_AMP_PERVLT: {value: 59.5, why: "wiki value for Holybro Tekko32 F4 4in1", source: "https://ardupilot.org/copter/docs/common-holybro-kakuteh7.html"}
+      BATT_CAPACITY: {value: 1100, why: "1100mAh", source: "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.0.html"}
+      MOT_BAT_VOLT_MAX: {min: 25.1, max: 25.3, why: "4.2 x 6", source: "https://ardupilot.org/copter/docs/setting-up-for-tuning.html"}
+      MOT_BAT_VOLT_MIN: {min: 19.7, max: 19.9, why: "3.3 x 6", source: "https://ardupilot.org/copter/docs/setting-up-for-tuning.html"}
+      BATT_LOW_VOLT: {min: 21.5, max: 21.7, why: "MP formula 21.6", source: "https://github.com/ArduPilot/MissionPlanner/blob/master/GCSViews/ConfigurationView/ConfigInitialParams.cs"}
+      BATT_CRT_VOLT: {min: 20.9, max: 21.1, why: "MP formula 21.0", source: "https://github.com/ArduPilot/MissionPlanner/blob/master/GCSViews/ConfigurationView/ConfigInitialParams.cs"}
+      BATT_ARM_VOLT: {min: 22.0, max: 22.2, why: "MP formula 22.1", source: "https://github.com/ArduPilot/MissionPlanner/blob/master/GCSViews/ConfigurationView/ConfigInitialParams.cs"}
+      INS_GYRO_FILTER: {min: 70, max: 85, why: "wiki 80 for 5in; MP 75", source: "https://ardupilot.org/copter/docs/setting-up-for-tuning.html"}
+      INS_ACCEL_FILTER: {value: 10, why: "initial tuning", source: "https://ardupilot.org/copter/docs/setting-up-for-tuning.html"}
+      MOT_THST_EXPO: {min: 0.45, max: 0.6, why: "wiki 0.55 for 5in; MP 0.49", source: "https://ardupilot.org/copter/docs/setting-up-for-tuning.html"}
+      ATC_ACCEL_P_MAX: {min: 140000, max: 180000, why: "MP 168600 cdeg/s/s for 5in", source: "https://github.com/ArduPilot/MissionPlanner/blob/master/GCSViews/ConfigurationView/ConfigInitialParams.cs"}
+      ATC_ACCEL_R_MAX: {min: 140000, max: 180000, why: "same as pitch", source: "https://github.com/ArduPilot/MissionPlanner/blob/master/GCSViews/ConfigurationView/ConfigInitialParams.cs"}
+      ATC_ACCEL_Y_MAX: {min: 27000, max: 36000, why: "MP 31500 cdeg/s/s for 5in", source: "https://github.com/ArduPilot/MissionPlanner/blob/master/GCSViews/ConfigurationView/ConfigInitialParams.cs"}
+      ATC_RAT_YAW_FLTE: {value: 2, why: "initial tuning", source: "https://ardupilot.org/copter/docs/setting-up-for-tuning.html"}
+    must_not_be:
+      SERVO_BLH_BDMASK: {value: 15, why: "standard KakuteH7 firmware/ESC wiring uses serial telemetry, not bidir DShot"}
+      SERVO_BLH_TRATE: {value: 0, why: "0 disables ESC telemetry requests"}
+      SERIAL7_PROTOCOL: {value: 23, why: "UART7 is the ESC telemetry input"}
+      GPS_TYPE: {value: 1, why: "pre-4.6 name; 4.6 uses GPS1_TYPE"}
+    notes: >-
+      KakuteH7 defaults.parm sets SERIAL1_PROTOCOL 33 (DJI) and SERIAL7_PROTOCOL 16. ELRS could alternatively go
+      on UART4 (SERIAL4) instead of R6/T6 with BRD_ALT_CONFIG; the build places it on UART6. SERVO_BLH_AUTO is not
+      asserted (copter motor outputs are included in the BLHeli motor mask automatically in AP_BLHeli::init).

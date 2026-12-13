@@ -1,0 +1,35 @@
+id: rangefinder
+title: Mesafe Sensörü (Lidar/Radar)
+required: false
+max_instances: 2
+fields:
+  - {id: rng_type, label: Tip, type: select, default: 20, param: "RNGFND{n}_TYPE", options: [
+      {value: 20, label: "Benewake TFmini / TFmini Plus / TF-Luna (seri)"}, {value: 19, label: "Benewake TF02 (seri)"},
+      {value: 27, label: "Benewake TF03 (seri)"}, {value: 25, label: "Benewake TFmini Plus (I2C)"},
+      {value: 8, label: "LightWare (seri)"}, {value: 32, label: "MSP (ör. Matek 3901-L0X)"}, {value: 7, label: "LightWare (I2C)"},
+      {value: 16, label: "VL53L0X / VL53L1X (I2C)"}, {value: 15, label: "Garmin LidarLite v3 (I2C)"},
+      {value: 21, label: "Garmin LidarLite v3HP (I2C)"}, {value: 11, label: "Ainstein US-D1 radar (seri)"},
+      {value: 33, label: "Ainstein US-D1 radar (CAN)"}, {value: 37, label: "Nooploop TOFSense (seri)"},
+      {value: 35, label: "TeraRanger (seri)"}, {value: 14, label: "TeraRanger (I2C)"},
+      {value: 10, label: MAVLink}, {value: 24, label: DroneCAN}, {value: 34, label: Benewake CAN}]}
+  - {id: port, label: Seri port, type: port, default: GPS2, show_if: {rng_type: [20, 19, 27, 8, 11, 37, 35, 32]}}
+  - {id: baud, label: Baud, type: select, default: 115, show_if: {rng_type: [20, 19, 27, 8, 11, 37, 35, 32]}, options: [
+      {value: 115, label: "115200"}, {value: 921, label: "921600"}, {value: 57, label: "57600"}, {value: 19, label: "19200"}]}
+  - {id: addr, label: "I2C adresi (ondalık, boş = varsayılan)", type: number, default: null, min: 0, max: 127, step: 1,
+     param: "RNGFND{n}_ADDR", show_if: {rng_type: [25, 7, 16, 15, 21, 14]}}
+  - {id: can_port, label: CAN portu, type: select, default: 1, show_if: {rng_type: [24, 33, 34]}, options: [{value: 1, label: CAN1}, {value: 2, label: CAN2}]}
+  - {id: min_m, label: Min mesafe, type: number, default: null, required: true, min: 0, max: 50, step: 0.01, unit: m, param: "RNGFND{n}_MIN"}
+  - {id: max_m, label: Max mesafe, type: number, default: null, required: true, min: 0.1, max: 700, step: 0.1, unit: m, param: "RNGFND{n}_MAX"}
+  - {id: orient, label: Yön, type: select, default: 25, param: "RNGFND{n}_ORIENT", options: [
+      {value: 25, label: Aşağı}, {value: 0, label: İleri}, {value: 4, label: Geri}, {value: 2, label: Sağ}, {value: 6, label: Sol}, {value: 24, label: Yukarı}]}
+  - {id: gnd_clear_m, label: "Yerdeyken ölçülen mesafe (boş = varsayılan)", type: number, default: null, min: 0, max: 1, step: 0.01, unit: m,
+     param: "RNGFND{n}_GNDCLR", show_if: {orient: 25}}
+  # --- gelişmiş
+  - {id: scaling, label: "Ölçek (analog)", type: number, default: null, advanced: true, min: 0, max: 100, step: 0.01, param: "RNGFND{n}_SCALING"}
+  - {id: offset, label: "Ofset (analog)", type: number, default: null, advanced: true, min: -10, max: 10, step: 0.01, unit: V, param: "RNGFND{n}_OFFSET"}
+  - {id: pos_x, label: "Konum X (ileri +)", type: number, default: null, advanced: true, min: -5, max: 5, step: 0.01, unit: m, param: "RNGFND{n}_POS_X"}
+  - {id: pos_y, label: "Konum Y (sağ +)", type: number, default: null, advanced: true, min: -5, max: 5, step: 0.01, unit: m, param: "RNGFND{n}_POS_Y"}
+  - {id: pos_z, label: "Konum Z (aşağı +)", type: number, default: null, advanced: true, min: -5, max: 5, step: 0.01, unit: m, param: "RNGFND{n}_POS_Z"}
+  - {id: rng_hgt, label: "EKF yükseklik için kullan (bu hızın altında)", type: number, default: null, advanced: true, min: -1, max: 70, step: 1, unit: "%", param: EK3_RNG_USE_HGT,
+     help: "-1 kapalı. Düz zeminde alçak uçuşta barometre yerine mesafe sensörü."}
+presets: []

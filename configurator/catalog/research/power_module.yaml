@@ -1,0 +1,191 @@
+# Güç modülü araştırma verisi. Analog katsayılar üretici/ArduPilot belgesinden alınmıştır.
+presets:
+  - id: holybro_pm02_v3
+    name: Holybro PM02 V3 (analog, 12S)
+    vendor: Holybro
+    specs: {type: analog, rated_current: "60A (120A <60s)", connector: "XT60, 6pin GH"}
+    values: {monitor: 4, volt_mult: 18.182, amp_per_volt: 36.364, max_current_a: 60, max_cells: 12}
+    sources:
+      - https://docs.holybro.com/power-module-and-pdb/power-module/analog-power-module-setup
+      - https://docs.px4.io/main/en/power_module/holybro_pm02.html
+    notes: "Holybro: PM08 hariç tüm analog PM'lerde 18.182 / 36.364."
+
+  - id: holybro_pm06_v2
+    name: Holybro PM06 V2 (analog, 2-10S)
+    vendor: Holybro
+    specs: {type: analog, pcb_current: "120A", ubec: "5V 3A"}
+    values: {monitor: 4, volt_mult: 18.182, amp_per_volt: 36.364, max_current_a: 120, max_cells: 10}
+    sources:
+      - https://docs.px4.io/main/en/power_module/holybro_pm06_pixhawk4mini_power_module.html
+      - https://docs.holybro.com/power-module-and-pdb/power-module/analog-power-module-setup
+
+  - id: holybro_pm06_v2_14s
+    name: Holybro PM06 V2 14S (analog, 2-14S)
+    vendor: Holybro
+    specs: {type: analog, pcb_current: "120A", ubec: "5V 3A"}
+    values: {monitor: 4, volt_mult: 18.182, amp_per_volt: 36.364, max_current_a: 120, max_cells: 14}
+    sources:
+      - https://docs.px4.io/main/en/power_module/holybro_pm06_pixhawk4mini_power_module.html
+      - https://docs.holybro.com/power-module-and-pdb/power-module/analog-power-module-setup
+
+  - id: holybro_pm07
+    name: Holybro PM07 (analog PDB, 2-12S)
+    vendor: Holybro
+    specs: {type: analog PDB, total_output: "120A max", ubec: "5V 3A"}
+    values: {monitor: 4, volt_mult: 18.182, amp_per_volt: 36.364, max_current_a: 120, max_cells: 12}
+    sources:
+      - https://docs.px4.io/main/en/power_module/holybro_pm07_pixhawk4_power_module.html
+      - https://docs.holybro.com/power-module-and-pdb/power-module/analog-power-module-setup
+
+  - id: holybro_pm08_analog
+    name: Holybro PM08 (analog, 14S 200A)
+    vendor: Holybro
+    specs: {type: analog, cont_current: "200A", cells: "2-14S"}
+    values: {monitor: 4, volt_mult: 18.182, amp_per_volt: 72, max_current_a: 200, max_cells: 14}
+    sources:
+      - https://docs.holybro.com/power-module-and-pdb/power-module/analog-power-module-setup
+      - https://docs.holybro.com/power-module-and-pdb/power-module/digital-power-module-pm-setup
+    verify: true
+    notes: "AMP_PERVLT=72 kaynaklı; gerilim çarpanı genel Holybro değeri (18.182), PM08 için ayrıca teyit edilmedi."
+
+  - id: holybro_pm08_can
+    name: Holybro PM08-CAN (DroneCAN, 14S 200A)
+    vendor: Holybro
+    specs: {type: DroneCAN, cont_current: "200A", cells: "2-14S", extra_params: "CAN_P1_DRIVER=1, BATT_OPTIONS=1"}
+    values: {monitor: 8, can_port: 1, max_current_a: 200, max_cells: 14}
+    sources:
+      - https://docs.holybro.com/power-module-and-pdb/power-module/dronecan-power-module-setup
+      - https://holybro.com/collections/power-modules-pdbs/products/dronecan-pm08-power-module-14s-200a
+    notes: "Holybro BATT_OPTIONS=1 öneriyor; kalibrasyon PM düğüm parametrelerinde."
+
+  - id: holybro_pm02d
+    name: Holybro PM02D (dijital I2C, INA228)
+    vendor: Holybro
+    specs: {type: "I2C INA228 (eski 6S sürüm INA226)", rated_current: "60A (120A <60s)", sense_range: "164A", i2c_addr: "65 (6S) / 69 (12S-14S), 0=oto"}
+    values: {monitor: 21, max_current_a: 60}
+    need_input: [max_cells]
+    sources:
+      - https://docs.px4.io/main/en/power_module/holybro_pm02d.html
+      - https://docs.holybro.com/power-module-and-pdb/power-module/digital-power-module-pm-setup
+    notes: "6S ve 12S/14S sürümleri var; hücre sayısını sürüme göre girin. BATT_I2C_BUS=1."
+
+  - id: holybro_pm03d
+    name: Holybro PM03D (dijital I2C PDB, 6S)
+    vendor: Holybro
+    specs: {type: I2C, rated_current: "60A (120A <60s)", sense_range: "164A", bec: "2x5.2V + 8/12V"}
+    values: {monitor: 21, max_current_a: 60, max_cells: 6}
+    sources:
+      - https://docs.px4.io/main/en/power_module/holybro_pm03d.html
+      - https://docs.holybro.com/power-module-and-pdb/power-module/digital-power-module-pm-setup
+
+  - id: ark_pab_pm
+    name: ARK PAB Power Module (I2C INA226)
+    vendor: ARK Electronics
+    specs: {type: "I2C INA226, 0.5 mOhm şönt", cont_current: "60A @20C", max_input: "33V"}
+    values: {monitor: 21, max_current_a: 60}
+    need_input: [max_cells]
+    sources:
+      - https://docs.px4.io/main/en/power_module/ark_pab_power_module.html
+      - https://ardupilot.org/copter/docs/common-ark-power-modules.html
+    notes: "Hücre sayısı yayınlanmamış; giriş max 33V."
+
+  - id: ark_12s_pab_pm
+    name: ARK 12S PAB Power Module (I2C INA238)
+    vendor: ARK Electronics
+    specs: {type: "I2C INA238, 0.1 mOhm şönt", max_input: "66V", extra_params: "BATT_SHUNT=0.0001"}
+    values: {monitor: 21}
+    need_input: [max_current_a, max_cells]
+    sources:
+      - https://ardupilot.org/copter/docs/common-ark-power-modules.html#ark-12s-pab-power-module
+      - https://docs.px4.io/main/en/power_module/ark_12s_pab_power_module.html
+    verify: true
+    notes: "ArduPilot: BATTx_SHUNT=0.0001 ayarlanmalı (şemada alan yok, elle girin)."
+
+  - id: cuav_hv_pm
+    name: CUAV HV PM (analog, 3-14S)
+    vendor: CUAV
+    specs: {type: analog, max_current: "60A", input: "10-60V", bec: "5V 5A"}
+    values: {monitor: 4, volt_mult: 18, amp_per_volt: 24, max_current_a: 60, max_cells: 14}
+    sources:
+      - https://ardupilot.org/copter/docs/common-hv-pm.html
+
+  - id: cuav_can_pmu
+    name: CUAV CAN PMU (DroneCAN, 2-15S)
+    vendor: CUAV
+    specs: {type: DroneCAN, max_current: "110A", input: "6-62V"}
+    values: {monitor: 8, can_port: 1, max_current_a: 110, max_cells: 15}
+    sources:
+      - https://ardupilot.org/copter/docs/common-can-pmu.html
+
+  - id: matek_fchub_12s
+    name: Matek FCHUB-12S (440A sensör, 3-12S)
+    vendor: Matek
+    specs: {type: analog PDB, sensor: "440A / 3.3V", divider: "1K:20K", bec: "5V 5A, 12V 4A"}
+    values: {monitor: 4, volt_mult: 21.0, amp_per_volt: 133.3, max_current_a: 440, max_cells: 12}
+    sources:
+      - https://www.mateksys.com/downloads/Manual/FCHUB-12S-V2_Manual.pdf
+      - http://www.mateksys.com/?portfolio=fchub-12s
+    notes: "440A sensör ölçüm aralığıdır, sürekli akım değil."
+
+  - id: matek_fchub_6s
+    name: Matek FCHUB-6S (184A sensör)
+    vendor: Matek
+    specs: {type: analog PDB, sensor: "184A", bec: "5V & 10V"}
+    values: {monitor: 4, max_current_a: 184, max_cells: 6}
+    need_input: [volt_mult, amp_per_volt]
+    sources:
+      - http://www.mateksys.com/?portfolio=fchub-6s
+    verify: true
+    notes: "Katsayılar sayfada yok (PDF kılavuza bakın); kalibrasyon gerekli."
+
+  - id: matek_pm12s_3
+    name: Matek PM12S-3 (9-55V)
+    vendor: Matek
+    specs: {type: analog, input: "9-55V", divider: "1K:20K (V=1/21 Vin)"}
+    values: {monitor: 4, volt_mult: 21.0}
+    need_input: [amp_per_volt, max_current_a, max_cells]
+    sources:
+      - http://www.mateksys.com/?portfolio=pm12s-3
+    verify: true
+    notes: "VOLT_MULT 1/21 bölücü oranından; akım katsayısı yayınlanmamış."
+
+  - id: mauch_hs_050_lv
+    name: Mauch HS-050-LV (50A, 2-6S)
+    vendor: Mauch
+    specs: {type: analog Hall, input: "2-6S / max 28V"}
+    values: {monitor: 4, max_current_a: 50, max_cells: 6}
+    need_input: [volt_mult, amp_per_volt]
+    sources:
+      - https://ardupilot.org/copter/docs/common-mauch-power-modules.html
+    notes: "Katsayılar her sensörün test kağıdında (final test result)."
+
+  - id: mauch_hs_100_hv
+    name: Mauch HS-100-HV (100A, 4-14S)
+    vendor: Mauch
+    specs: {type: analog Hall, input: "4-14S / max 60V"}
+    values: {monitor: 4, max_current_a: 100, max_cells: 14}
+    need_input: [volt_mult, amp_per_volt]
+    sources:
+      - https://ardupilot.org/copter/docs/common-mauch-power-modules.html
+    notes: "Katsayılar sensörle gelen test kağıdından girilmeli."
+
+  - id: mauch_hs_200_hv
+    name: Mauch HS-200-HV (200A, 4-14S)
+    vendor: Mauch
+    specs: {type: analog Hall, input: "4-14S / max 60V"}
+    values: {monitor: 4, max_current_a: 200, max_cells: 14}
+    need_input: [volt_mult, amp_per_volt]
+    sources:
+      - https://ardupilot.org/copter/docs/common-mauch-power-modules.html
+    notes: "Katsayılar sensörle gelen test kağıdından girilmeli."
+
+  - id: pm_3dr_common
+    name: 3DR / klon analog PM (4S, 90A)
+    vendor: 3DR (klon)
+    specs: {type: analog şönt, max_input: "18V (4S)", note: "90A, ölçüm ~60A"}
+    values: {monitor: 4, max_current_a: 90, max_cells: 4}
+    need_input: [volt_mult, amp_per_volt]
+    sources:
+      - https://ardupilot.org/copter/docs/common-3dr-power-module.html
+    verify: true
+    notes: "ArduPilot sayfası katsayı vermiyor; klonlar farklı, kalibre edin."

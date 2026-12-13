@@ -1,0 +1,274 @@
+# =============================================================================
+# Parça özellik şeması + hazır şablonlar (presets)
+#
+# Her kategori:
+#   fields  : kullanıcının gireceği özellikler (formu bu tanım oluşturur)
+#   presets : bilinen parçalar; seçilince alanları doldurur, kullanıcı değiştirebilir
+#
+# Alan tipleri: number | select | bool | port | portmap
+#   show_if : {alan: değer}  veya  {alan: [değer1, değer2]}  -> koşullu alan
+#   port    : uçuş kontrolcüsünün seri port listesinden seçim
+#
+# Parametre üretimi YALNIZCA alan değerlerine bakar (app/rules.py);
+# preset adı/kimliği hesaba girmez. Yeni parça eklemek = buraya preset eklemek.
+# =============================================================================
+
+categories:
+
+  # ---------------------------------------------------------------------------
+  - id: frame
+    title: Gövde (Frame)
+    required: true
+    fields:
+      - {id: frame_class, label: Gövde sınıfı, type: select, default: 1, options: [
+          {value: 1, label: Quad (4 motor)}, {value: 2, label: Hexa (6 motor)},
+          {value: 3, label: Octa (8 motor)}, {value: 4, label: OctaQuad X8 (8 motor)},
+          {value: 5, label: Y6 (6 motor)}, {value: 7, label: Tri (3 motor)}]}
+      - {id: frame_type, label: Motor düzeni, type: select, default: 1, options: [
+          {value: 1, label: X}, {value: 0, label: Plus (+)}, {value: 3, label: H},
+          {value: 2, label: V}, {value: 12, label: BetaFlight X},
+          {value: 10, label: Y6B}, {value: 11, label: Y6F}]}
+    presets:
+      - {id: holybro_x500v2, name: Holybro X500 V2, values: {frame_class: 1, frame_type: 1}}
+      - {id: f450, name: DJI F450 / klon, values: {frame_class: 1, frame_type: 1}}
+      - {id: s500, name: S500, values: {frame_class: 1, frame_type: 1}}
+      - {id: tarot680, name: Tarot 680 Pro (Hexa), values: {frame_class: 2, frame_type: 1}}
+      - {id: fpv5_bfx, name: 5" FPV (BetaFlight X sıralı), values: {frame_class: 1, frame_type: 12}}
+
+  # ---------------------------------------------------------------------------
+  - id: flight_controller
+    title: Uçuş Kontrolcüsü
+    required: true
+    fields:
+      - {id: ports, label: "Seri portlar (etiket=SERIALn)", type: portmap,
+         default: "TELEM1=1, TELEM2=2, GPS1=3, GPS2=4",
+         help: Kart üzerindeki port etiketi ile ArduPilot SERIAL numarası eşlemesi}
+      - {id: iomcu, label: "Ana çıkışlar IO işlemcisinde (Cube/Pixhawk MAIN)", type: bool, default: false}
+      - {id: can_ports, label: CAN port sayısı, type: number, default: 0, min: 0, max: 3, step: 1}
+    presets:
+      - id: cube_orange_plus
+        name: CubePilot Cube Orange+
+        values: {ports: "TELEM1=1, TELEM2=2, GPS1=3, GPS2=4", iomcu: true, can_ports: 2}
+      - id: pixhawk6c
+        name: Holybro Pixhawk 6C
+        values: {ports: "TELEM1=1, TELEM2=2, GPS1=3, GPS2=4, TELEM3=5", iomcu: true, can_ports: 2}
+      - id: pixhawk6x
+        name: Holybro Pixhawk 6X
+        values: {ports: "TELEM1=1, TELEM2=2, GPS1=3, GPS2=4, TELEM3=5", iomcu: true, can_ports: 2}
+      - id: matek_h743
+        name: Matek H743-WING/SLIM/MINI
+        values: {ports: "UART7=1, UART1=2, UART2=3, UART3=4, UART8=5, UART4=6, UART6=7", iomcu: false, can_ports: 1}
+      - id: sitl
+        name: ArduPilot SITL (simülasyon)
+        values: {ports: "SERIAL1=1, SERIAL2=2, SERIAL3=3, SERIAL4=4, SERIAL5=5", iomcu: false, can_ports: 0}
+
+  # ---------------------------------------------------------------------------
+  - id: esc
+    title: ESC
+    required: true
+    fields:
+      - {id: protocol, label: Protokol, type: select, default: pwm, options: [
+          {value: pwm, label: PWM (standart)}, {value: oneshot125, label: OneShot125},
+          {value: dshot150, label: DShot150}, {value: dshot300, label: DShot300},
+          {value: dshot600, label: DShot600}]}
+      - {id: firmware, label: ESC yazılımı, type: select, default: blheli32,
+         show_if: {protocol: [dshot150, dshot300, dshot600]}, options: [
+          {value: blheli32, label: BLHeli32 / AM32 / Kiss}, {value: blheli_s, label: BLHeli_S / Bluejay}]}
+      - {id: bidir, label: Çift yönlü DShot (RPM telemetrisi), type: bool, default: false,
+         show_if: {protocol: [dshot150, dshot300, dshot600]}}
+      - {id: edt, label: Extended DShot Telemetry (EDT), type: bool, default: false,
+         show_if: {protocol: [dshot150, dshot300, dshot600]}}
+      - {id: pwm_min, label: PWM min (0 = varsayılan), type: number, default: 0, min: 0, max: 2000, step: 1, unit: µs,
+         show_if: {protocol: [pwm, oneshot125]}}
+      - {id: pwm_max, label: PWM max (0 = varsayılan), type: number, default: 0, min: 0, max: 2200, step: 1, unit: µs,
+         show_if: {protocol: [pwm, oneshot125]}}
+    presets:
+      - {id: generic_pwm, name: Genel PWM ESC (SimonK/BLHeli PWM), values: {protocol: pwm}}
+      - {id: blheli32_4in1, name: "BLHeli32 4in1 (DShot600, bdshot)", values: {protocol: dshot600, firmware: blheli32, bidir: true}}
+      - {id: am32_4in1, name: "AM32 4in1 (DShot300, bdshot+EDT)", values: {protocol: dshot300, firmware: blheli32, bidir: true, edt: true}}
+      - {id: bluejay, name: "BLHeli_S + Bluejay (DShot300, bdshot)", values: {protocol: dshot300, firmware: blheli_s, bidir: true}}
+
+  # ---------------------------------------------------------------------------
+  - id: motor
+    title: Motor
+    required: true
+    fields:
+      - {id: kv, label: KV, type: number, default: 920, min: 50, max: 5000, step: 1, unit: rpm/V}
+      - {id: poles, label: Mıknatıs kutup sayısı, type: number, default: 14, min: 2, max: 60, step: 2,
+         help: "Stator/mıknatıs gösteriminde P harfli sayı (ör. 12N14P -> 14). RPM telemetrisi için gerekli"}
+      - {id: tmotor_curve, label: "T-Motor eğrisi (MOT_THST_EXPO=0.2)", type: bool, default: false}
+    presets:
+      - {id: generic_2212_920, name: Genel 2212 920KV, values: {kv: 920, poles: 14}}
+      - {id: holybro_2216_880, name: Holybro 2216 880KV (X500 V2), values: {kv: 880, poles: 14}}
+      - {id: tmotor_mn3110_470, name: T-Motor MN3110 470KV, values: {kv: 470, poles: 14, tmotor_curve: true}}
+      - {id: tmotor_mn4014_330, name: T-Motor MN4014 330KV, values: {kv: 330, poles: 24, tmotor_curve: true}}
+      - {id: fpv_2207_1950, name: 2207 1950KV (5" FPV), values: {kv: 1950, poles: 14}}
+
+  # ---------------------------------------------------------------------------
+  - id: propeller
+    title: Pervane
+    required: true
+    fields:
+      - {id: diameter_in, label: Çap, type: number, default: 10, min: 2, max: 40, step: 0.1, unit: inç}
+      - {id: pitch_in, label: Hatve (bilgi), type: number, default: 4.5, min: 1, max: 20, step: 0.1, unit: inç}
+    presets:
+      - {id: p5x4.3, name: 5x4.3, values: {diameter_in: 5, pitch_in: 4.3}}
+      - {id: p7x3.5, name: 7x3.5, values: {diameter_in: 7, pitch_in: 3.5}}
+      - {id: p9x4.5, name: 9x4.5, values: {diameter_in: 9, pitch_in: 4.5}}
+      - {id: p10x4.5, name: 10x4.5, values: {diameter_in: 10, pitch_in: 4.5}}
+      - {id: p13x4.4, name: 13x4.4, values: {diameter_in: 13, pitch_in: 4.4}}
+      - {id: p15x5.5, name: 15x5.5, values: {diameter_in: 15, pitch_in: 5.5}}
+
+  # ---------------------------------------------------------------------------
+  - id: battery
+    title: Batarya
+    required: true
+    fields:
+      - {id: chemistry, label: Kimya, type: select, default: lipo, options: [
+          {value: lipo, label: "LiPo (4.20 / 3.30 V)"}, {value: lipohv, label: "LiPo HV (4.35 / 3.30 V)"},
+          {value: liion, label: "Li-Ion (4.10 / 2.80 V)"}]}
+      - {id: cells, label: Hücre sayısı (S), type: number, default: 4, min: 1, max: 14, step: 1}
+      - {id: capacity_mah, label: Kapasite, type: number, default: 5000, min: 100, max: 100000, step: 50, unit: mAh}
+      - {id: cell_max_v, label: "Hücre max gerilim (0 = kimyaya göre)", type: number, default: 0, min: 0, max: 4.5, step: 0.01, unit: V}
+      - {id: cell_min_v, label: "Hücre min gerilim (0 = kimyaya göre)", type: number, default: 0, min: 0, max: 4.0, step: 0.01, unit: V}
+    presets:
+      - {id: lipo3s2200, name: LiPo 3S 2200mAh, values: {chemistry: lipo, cells: 3, capacity_mah: 2200}}
+      - {id: lipo4s1500, name: LiPo 4S 1500mAh, values: {chemistry: lipo, cells: 4, capacity_mah: 1500}}
+      - {id: lipo4s5200, name: LiPo 4S 5200mAh, values: {chemistry: lipo, cells: 4, capacity_mah: 5200}}
+      - {id: lipo6s5000, name: LiPo 6S 5000mAh, values: {chemistry: lipo, cells: 6, capacity_mah: 5000}}
+      - {id: lipo6s10000, name: LiPo 6S 10000mAh, values: {chemistry: lipo, cells: 6, capacity_mah: 10000}}
+      - {id: liion6s2p, name: Li-Ion 6S2P 21700 (8400mAh), values: {chemistry: liion, cells: 6, capacity_mah: 8400}}
+
+  # ---------------------------------------------------------------------------
+  - id: power_module
+    title: Güç Modülü
+    required: true
+    fields:
+      - {id: monitor, label: Ölçüm tipi, type: select, default: 4, options: [
+          {value: 4, label: Analog gerilim + akım}, {value: 3, label: Yalnız analog gerilim},
+          {value: 21, label: "Dijital I2C (INA226/INA2xx)"}, {value: 8, label: DroneCAN BatteryInfo},
+          {value: 0, label: Yok}]}
+      - {id: volt_mult, label: BATT_VOLT_MULT, type: number, default: 10.1, min: 0, max: 100, step: 0.001,
+         show_if: {monitor: [3, 4]}}
+      - {id: amp_per_volt, label: BATT_AMP_PERVLT, type: number, default: 17.0, min: 0, max: 500, step: 0.001, unit: A/V,
+         show_if: {monitor: 4}}
+      - {id: needs_calibration, label: "Değerler kalibre edilmedi (uyar)", type: bool, default: true,
+         show_if: {monitor: [3, 4]}}
+    presets:
+      - {id: pm_3dr, name: 3DR tipi analog PM (90A), values: {monitor: 4, volt_mult: 10.1, amp_per_volt: 17.0}}
+      - {id: holybro_pm02d, name: Holybro PM02D / PM06D (I2C dijital), values: {monitor: 21}}
+      - {id: dronecan_pm, name: DroneCAN güç modülü (ör. CAN PMU), values: {monitor: 8}}
+      - {id: sitl_pm, name: SITL (simülasyon), values: {monitor: 4, volt_mult: 10.1, amp_per_volt: 17.0, needs_calibration: false}}
+
+  # ---------------------------------------------------------------------------
+  - id: gps
+    title: GPS / Pusula
+    required: false
+    fields:
+      - {id: interface, label: Bağlantı, type: select, default: uart, options: [
+          {value: uart, label: Seri (UART)}, {value: can, label: DroneCAN}, {value: builtin, label: Dahili / SITL}]}
+      - {id: gps_type, label: GPS tipi, type: select, default: 1, show_if: {interface: [uart, builtin]}, options: [
+          {value: 1, label: Otomatik}, {value: 2, label: u-blox}, {value: 5, label: NMEA},
+          {value: 10, label: Septentrio (SBF)}, {value: 24, label: Unicore NMEA}]}
+      - {id: port, label: Port, type: port, default: GPS1, show_if: {interface: uart}}
+      - {id: baud, label: Baud, type: select, default: 230, show_if: {interface: uart}, options: [
+          {value: 38, label: "38400"}, {value: 57, label: "57600"}, {value: 115, label: "115200"},
+          {value: 230, label: "230400"}, {value: 460, label: "460800"}]}
+    presets:
+      - {id: holybro_m10, name: Holybro M10 GPS, values: {interface: uart, gps_type: 1, port: GPS1, baud: 230}}
+      - {id: matek_m10q, name: Matek M10Q-5883, values: {interface: uart, gps_type: 1, port: GPS1, baud: 230}}
+      - {id: here3, name: CubePilot Here3+ / Here4 (DroneCAN), values: {interface: can}}
+      - {id: mosaic, name: Septentrio mosaic-X5, values: {interface: uart, gps_type: 10, port: GPS1, baud: 115}}
+      - {id: sitl_gps, name: SITL GPS, values: {interface: builtin, gps_type: 1}}
+
+  # ---------------------------------------------------------------------------
+  - id: rc_receiver
+    title: RC Alıcı
+    required: false
+    fields:
+      - {id: protocol, label: Protokol, type: select, default: crsf, options: [
+          {value: crsf, label: TBS Crossfire (CRSF)}, {value: elrs, label: ExpressLRS (CRSF)},
+          {value: sbus, label: SBUS (RCIN pini)}, {value: ppm, label: PPM (RCIN pini)},
+          {value: none, label: "Yok (yalnız MAVLink/joystick)"}]}
+      - {id: port, label: Port, type: port, default: TELEM2, show_if: {protocol: [crsf, elrs]}}
+    presets:
+      - {id: elrs, name: ExpressLRS alıcı, values: {protocol: elrs, port: TELEM2}}
+      - {id: crossfire, name: TBS Crossfire Nano RX, values: {protocol: crsf, port: TELEM2}}
+      - {id: frsky_sbus, name: FrSky (SBUS), values: {protocol: sbus}}
+      - {id: none, name: RC yok (joystick / MAVLink), values: {protocol: none}}
+
+  # ---------------------------------------------------------------------------
+  - id: telemetry
+    title: Telemetri Radyosu
+    required: false
+    fields:
+      - {id: port, label: Port, type: port, default: TELEM1}
+      - {id: protocol, label: Protokol, type: select, default: 2, options: [
+          {value: 2, label: MAVLink2}, {value: 1, label: MAVLink1}]}
+      - {id: baud, label: Baud, type: select, default: 57, options: [
+          {value: 57, label: "57600"}, {value: 115, label: "115200"}, {value: 460, label: "460800"},
+          {value: 921, label: "921600"}]}
+    presets:
+      - {id: sik, name: SiK 433/915 MHz, values: {port: TELEM1, protocol: 2, baud: 57}}
+      - {id: rfd900x, name: RFD900x, values: {port: TELEM1, protocol: 2, baud: 57}}
+      - {id: esp_wifi, name: ESP32/ESP8266 WiFi köprüsü, values: {port: TELEM1, protocol: 2, baud: 921}}
+
+  # ---------------------------------------------------------------------------
+  - id: companion
+    title: Görev Bilgisayarı
+    required: false
+    fields:
+      - {id: port, label: Port, type: port, default: TELEM2}
+      - {id: baud, label: Baud, type: select, default: 921, options: [
+          {value: 115, label: "115200"}, {value: 460, label: "460800"}, {value: 921, label: "921600"}]}
+    presets:
+      - {id: jetson, name: NVIDIA Jetson (UART), values: {port: TELEM2, baud: 921}}
+      - {id: rpi, name: Raspberry Pi (UART), values: {port: TELEM2, baud: 921}}
+
+  # ---------------------------------------------------------------------------
+  - id: rangefinder
+    title: Mesafe Sensörü (Lidar)
+    required: false
+    fields:
+      - {id: rng_type, label: Tip, type: select, default: 20, options: [
+          {value: 20, label: "Benewake TFmini / TFmini Plus (seri)"}, {value: 19, label: "Benewake TF02 (seri)"},
+          {value: 27, label: "Benewake TF03 (seri)"}, {value: 8, label: "LightWare (seri)"},
+          {value: 7, label: "LightWare (I2C)"}, {value: 25, label: "Benewake TFmini Plus (I2C)"},
+          {value: 16, label: "VL53L0X / VL53L1X (I2C)"}, {value: 24, label: DroneCAN}]}
+      - {id: port, label: Port, type: port, default: GPS2, show_if: {rng_type: [20, 19, 27, 8]}}
+      - {id: baud, label: Baud, type: select, default: 115, show_if: {rng_type: [20, 19, 27, 8]}, options: [
+          {value: 115, label: "115200"}, {value: 19, label: "19200"}, {value: 57, label: "57600"}]}
+      - {id: min_m, label: Min mesafe, type: number, default: 0.1, min: 0, max: 10, step: 0.01, unit: m}
+      - {id: max_m, label: Max mesafe, type: number, default: 12, min: 0.5, max: 200, step: 0.1, unit: m}
+      - {id: orient, label: Yön, type: select, default: 25, options: [
+          {value: 25, label: Aşağı}, {value: 0, label: İleri}, {value: 4, label: Geri}, {value: 24, label: Yukarı}]}
+    presets:
+      - {id: tfmini_plus, name: Benewake TFmini Plus (UART), values: {rng_type: 20, port: GPS2, baud: 115, min_m: 0.1, max_m: 12}}
+      - {id: tf02_pro, name: Benewake TF02 Pro (UART), values: {rng_type: 19, port: GPS2, baud: 115, min_m: 0.1, max_m: 22}}
+      - {id: lw20, name: LightWare LW20/C (I2C), values: {rng_type: 7, min_m: 0.1, max_m: 100}}
+      - {id: vl53l1x, name: VL53L1X (I2C), values: {rng_type: 16, min_m: 0.05, max_m: 4}}
+
+# =============================================================================
+# Genel seçenekler (parça değil)
+# =============================================================================
+options:
+  - {id: initial_tune, label: "Başlangıç ayarı (pervane/bataryaya göre filtre & ivme limitleri)", type: bool, default: true}
+  - {id: failsafes, label: "Önerilen failsafe'ler (batarya: RTL/Land, RC kaybı: RTL)", type: bool, default: true}
+  - {id: fence, label: "Geofence aç", type: bool, default: true}
+  - {id: fence_alt_max, label: Fence max irtifa, type: number, default: 120, min: 10, max: 1000, step: 1, unit: m, show_if: {fence: true}}
+  - {id: fence_radius, label: Fence yarıçap, type: number, default: 150, min: 30, max: 10000, step: 10, unit: m, show_if: {fence: true}}
+
+# =============================================================================
+# İlk açılışta yüklenen örnek yapı (kategori -> preset id). Opsiyonel olanlar takılı gelir.
+# =============================================================================
+starter:
+  frame: holybro_x500v2
+  flight_controller: pixhawk6c
+  esc: blheli32_4in1
+  motor: holybro_2216_880
+  propeller: p10x4.5
+  battery: lipo4s5200
+  power_module: holybro_pm02d
+  gps: holybro_m10
+  rc_receiver: elrs
+  telemetry: sik

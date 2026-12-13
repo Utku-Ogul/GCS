@@ -1,0 +1,181 @@
+# ESC araştırma verisi.
+presets:
+  - id: tmotor_f55a_pro2_blheli32
+    name: T-Motor F55A Pro II 4in1 (BLHeli32)
+    vendor: T-Motor
+    specs: {type: 4in1, burst: "75A", bec: "10V 2A", protocols: "DShot150/300/600/1200"}
+    values: {protocol: dshot600, firmware: blheli32, bidir: true, max_current_a: 55, cells_max: 6}
+    sources:
+      - https://www.getfpv.com/t-motor-f55a-pro-ii-55a-3-6s-blheli32-4-in-1-esc-w-bec.html
+    verify: true
+    notes: "Çift yönlü DShot BLHeli32 sürümüne bağlı (32.7+). 3-6S."
+
+  - id: tmotor_f55a_pro2_am32
+    name: T-Motor F55A Pro II 4in1 (AM32)
+    vendor: T-Motor
+    specs: {type: 4in1, burst: "75A", bec: "10V 2A"}
+    values: {protocol: dshot600, firmware: blheli32, bidir: true, max_current_a: 55, cells_max: 6}
+    sources:
+      - https://www.getfpv.com/t-motor-f55a-pro-ii-55a-3-6s-am32-4-in-1-esc-w-bec-30x30.html
+    notes: "AM32 bidir DShot destekler; EDT için güncel AM32 sürümü gerekli."
+
+  - id: holybro_tekko32_f4_50a_blheli32
+    name: Holybro Tekko32 F4 4in1 50A (BLHeli32)
+    vendor: Holybro
+    specs: {type: 4in1, burst: "60A", current_sensor: analog}
+    values: {protocol: dshot600, firmware: blheli32, bidir: true, max_current_a: 50, cells_max: 6}
+    sources:
+      - https://cdn.shopify.com/s/files/1/0604/5905/7341/files/Holybro_Tekko32_F4_4in1_50A_ESC_spec_7f900ab6-7c29-483f-86a9-260c69b669fd.pdf
+    notes: "4-6S. Seri telemetri kablosu da var."
+
+  - id: holybro_tekko32_f4_50a_am32
+    name: Holybro Tekko32 F4 4in1 50A (AM32)
+    vendor: Holybro
+    specs: {type: 4in1, target: AM32_TEKKO32_4IN1_F421}
+    values: {protocol: dshot600, firmware: blheli32, bidir: true, edt: true, max_current_a: 50, cells_max: 6}
+    sources:
+      - https://www.getfpv.com/drone-brands/holybro/holybro-tekko32-50a-4-6s-am32-4-in-1-esc-30-5x30-5-f4-mcu.html
+    verify: true
+    notes: "EDT AM32 sürümüne bağlı; doğrulayın."
+
+  - id: holybro_tekko32_f4_metal_65a_am32
+    name: Holybro Tekko32 F4 Metal 4in1 65A (AM32)
+    vendor: Holybro
+    specs: {type: 4in1, burst: "75A"}
+    values: {protocol: dshot600, firmware: blheli32, bidir: true, edt: true, max_current_a: 65, cells_max: 6}
+    sources:
+      - https://holybro.com/products/tekko32-f4-metal-4in1-65a-esc-65a
+      - https://cdn.shopify.com/s/files/1/1126/9610/files/Holybro_Tekko32_F4_Metal_4in1_65A_ESC_Spec.pdf
+    verify: true
+    notes: "EDT AM32 sürümüne bağlı; doğrulayın."
+
+  - id: speedybee_bls_50a_4in1
+    name: SpeedyBee BLS 50A 4in1 (BLHeli_S)
+    vendor: SpeedyBee
+    specs: {type: 4in1, burst: "55A 5s", firmware_stock: "BLHeli_S JH50"}
+    values: {protocol: dshot600, firmware: blheli_s, bidir: false, max_current_a: 50, cells_max: 6}
+    sources:
+      - https://www.getfpv.com/speedybee-50a-3-6s-blheli-s-4-in-1-esc-30x30.html
+    notes: "Stok BLHeli_S'de bidir yok; Bluejay yüklenirse bidir açılabilir."
+
+  - id: holybro_blheli_s_20a
+    name: Holybro BLHeli_S 20A (X500 V2 kiti)
+    vendor: Holybro
+    specs: {type: tekli, burst: "30A 10s", firmware_stock: "BLHeli_S A-H-30", bec: yok}
+    values: {protocol: dshot300, firmware: blheli_s, bidir: false, max_current_a: 20, cells_max: 4}
+    sources:
+      - https://docs.holybro.com/drone-development-kit/px4-development-kit-x500v2
+      - https://www.flyingtech.co.uk/product/holybro-blheli-s-esc-20a-2-4s-speed-controller/
+    verify: true
+    notes: "DShot desteği bayi listesinden; PWM ile de çalışır. 2-4S."
+
+  - id: ark_4in1_esc
+    name: ARK 4IN1 ESC (AM32)
+    vendor: ARK Electronics
+    specs: {type: 4in1, burst: "75A", mcu: "STM32F0 AM32", mr30_limit: "30A cont"}
+    values: {protocol: dshot600, firmware: blheli32, bidir: true, edt: true, max_current_a: 50, cells_max: 8}
+    sources:
+      - https://ardupilot.org/copter/docs/common-ark-4in1-esc.html
+      - https://docs.px4.io/main/en/esc/ark_4in1_esc.html
+    notes: "3-8S. MR30 konnektörlü sürümde 30A sürekli."
+
+  - id: tmotor_alpha_60a_12s
+    name: T-Motor Alpha 60A 12S (PWM, FOC)
+    vendor: T-Motor
+    specs: {type: tekli FOC, peak: "80A 10s", input: "18-50.4V"}
+    values: {protocol: pwm, pwm_min: 1100, pwm_max: 1940, max_current_a: 60, cells_max: 12}
+    sources:
+      - https://store.tmotor.com/product/alpha-60a-12s-esc.html
+      - https://www.ligpower.com/product/alpha-60a-12s-esc.html
+      - https://discuss.ardupilot.org/t/alpha-60a-escs-are-not-calibrating/96878
+    verify: true
+    notes: "Gaz aralığı sabit, kalibrasyon yok. Bazı Alpha sürümleri 1100-1900; modele göre doğrulayın."
+
+  - id: tmotor_flame_60a_12s
+    name: T-Motor Flame 60A 12S (PWM)
+    vendor: T-Motor
+    specs: {type: tekli, peak: "80A 10s"}
+    values: {protocol: pwm, max_current_a: 60, cells_max: 12}
+    sources:
+      - https://store.tmotor.com/product/flame-60a-12s-V2-esc.html
+    notes: "Gaz aralığı kalibrasyonu gerekir (ESC kalibrasyonu yapın)."
+
+  - id: hobbywing_xrotor_pro_40a
+    name: Hobbywing XRotor Pro 40A (PWM)
+    vendor: Hobbywing
+    specs: {type: tekli, peak: "60A", bec: yok}
+    values: {protocol: pwm, max_current_a: 40, cells_max: 6}
+    sources:
+      - https://www.hobbywing.com/en/products/xrotor-pro-40a120
+    notes: "3-6S. Gaz aralığı kalibre edilebilir."
+
+  - id: hobbywing_x6_plus_esc
+    name: Hobbywing XRotor X6 Plus (entegre, PWM)
+    vendor: Hobbywing
+    specs: {type: entegre motor+ESC, peak: "80A", rated_power: "700W in"}
+    values: {protocol: pwm, pwm_min: 1050, pwm_max: 1950, cells_max: 14}
+    need_input: [max_current_a]
+    sources:
+      - https://www.hobbywing.com/en/products/xrotor-x6-plus269
+    notes: "1050-1950us sabit, programlanamaz. 12-14S. Sürekli akım yayınlanmamış."
+
+  - id: hobbywing_x6_plus_g2_esc
+    name: Hobbywing X6 Plus G2 (entegre, PWM)
+    vendor: Hobbywing
+    specs: {type: entegre motor+ESC, peak: "80A 3s"}
+    values: {protocol: pwm, pwm_min: 1050, pwm_max: 1950, max_current_a: 25, cells_max: 14}
+    sources:
+      - https://www.hobbywing.com/en/products/x6-plus-g2
+      - https://www.hobbywing.com/en/news/info/107
+    notes: "Hobbywing ArduPilot önerisi MOT_PWM_MIN=1050 / MAX=1950."
+
+  - id: hobbywing_x8108_esc
+    name: Hobbywing XRotor X8 (8108, entegre, PWM)
+    vendor: Hobbywing
+    specs: {type: entegre motor+ESC, peak: "80A"}
+    values: {protocol: pwm, pwm_min: 1100, pwm_max: 1940, max_current_a: 20, cells_max: 12}
+    sources:
+      - https://www.hobbywing.com/en/products/xrotor-x8108
+    notes: "12S. 1100-1940us sabit."
+
+  - id: hobbywing_x9_plus_g2l_esc
+    name: Hobbywing X9 Plus G2L (entegre, PWM)
+    vendor: Hobbywing
+    specs: {type: "entegre, XRotor 150A-FOC", peak: "150A 3s"}
+    values: {protocol: pwm, pwm_min: 1050, pwm_max: 1950, max_current_a: 40, cells_max: 14}
+    sources:
+      - https://www.hobbywing.com/en/products/xrotor-x9-plus-g2l
+    notes: "12-14S."
+
+  - id: zubax_myxa
+    name: Zubax Myxa (DroneCAN FOC)
+    vendor: Zubax
+    specs: {type: tekli FOC, input: "13-51V (4-12S Li-ion)", power: "400-1200W (varyanta göre)"}
+    values: {protocol: dronecan, can_port: 1, cells_max: 12}
+    need_input: [max_current_a]
+    sources:
+      - https://zubax.com/products/myxa
+      - https://files.zubax.com/products/com.zubax.telega/Zubax_Myxa_Datasheet.pdf
+    notes: "Telega motor ayarı gerekir; DroneCAN firmware seçilmeli."
+
+  - id: speedybee_bls_35a_mini_v2
+    name: SpeedyBee BLS 35A Mini V2 4in1 (20x20, BLHeli_S)
+    vendor: SpeedyBee
+    specs: {type: 4in1, burst: "45A 5s", firmware_stock: "BLHeli_S J-H-40", mount: "20x20"}
+    values: {protocol: dshot600, firmware: blheli_s, bidir: false, max_current_a: 35, cells_max: 6}
+    sources:
+      - https://www.getfpv.com/speedybee-mini-v2-35a-blheli-s-4-in-1-esc-20x20.html
+      - https://www.racedayquads.com/products/speedybee-mini-v2-bls-35a-3-6s-20x20-4in1-esc
+    verify: true
+    notes: "3-6S. Stok BLHeli_S'de bidir yok; Bluejay yüklenirse bidir açılabilir. Akım sensörü: SpeedyBee scale 250 / offset -500 (BF birimi)."
+
+  - id: hobbywing_xrotor_pro_80a_hv_v3
+    name: Hobbywing XRotor Pro 80A HV V3 (6-14S, PWM)
+    vendor: Hobbywing
+    specs: {type: tekli, peak: "100A 10s", bec: yok, weight: "195 g"}
+    values: {protocol: pwm, max_current_a: 80, cells_max: 14}
+    sources:
+      - https://www.flyingtech.co.uk/product/hobbywing-xrotor-pro-80a-v3-6-14s-opto-multirotor-esc/
+      - https://rcdrone.top/products/hobbywing-xrotor-pro-80a-hv-v3-esc
+    verify: true
+    notes: "Bayi verisi; resmi veri sayfası bulunamadı. Gaz aralığı kalibrasyonu yapın."

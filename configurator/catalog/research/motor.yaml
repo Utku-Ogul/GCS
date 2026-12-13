@@ -1,0 +1,277 @@
+# Motor araştırma verisi. poles = mıknatıs kutup sayısı (NxxP'deki P).
+# max_current_a = üreticinin 180 s / tepe değeri (bilgi).
+presets:
+  - id: tmotor_mn2212_v2_kv920
+    name: T-Motor MN2212 V2 KV920
+    vendor: T-Motor
+    specs: {config: 9N12P, test_prop: "P15x5 önerilen"}
+    values: {kv: 920, poles: 12, tmotor_curve: true, max_current_a: 15, cells_min: 2, cells_max: 4}
+    sources: [https://store.tmotor.com/product/mn2212-v2-motor-navigator-type.html]
+
+  - id: tmotor_mn2212_v2_kv780
+    name: T-Motor MN2212 V2 KV780
+    vendor: T-Motor
+    specs: {config: 9N12P}
+    values: {kv: 780, poles: 12, tmotor_curve: true, max_current_a: 13, cells_min: 2, cells_max: 4}
+    sources: [https://store.tmotor.com/product/mn2212-v2-motor-navigator-type.html]
+
+  - id: tmotor_mn3110_kv470
+    name: T-Motor MN3110 KV470
+    vendor: T-Motor
+    specs: {config: 12N14P}
+    values: {kv: 470, poles: 14, tmotor_curve: true, max_current_a: 15, cells_min: 3, cells_max: 6}
+    sources: [https://www.ligpower.com/product/mn3110-motor-navigator-type.html]
+
+  - id: tmotor_mn3110_kv700
+    name: T-Motor MN3110 KV700
+    vendor: T-Motor
+    specs: {config: 12N14P}
+    values: {kv: 700, poles: 14, tmotor_curve: true, max_current_a: 21, cells_min: 3, cells_max: 6}
+    sources: [https://www.ligpower.com/product/mn3110-motor-navigator-type.html]
+
+  - id: tmotor_mn3508_kv380
+    name: T-Motor MN3508 KV380
+    vendor: T-Motor
+    specs: {config: 12N14P, prop: "P15x5"}
+    values: {kv: 380, poles: 14, tmotor_curve: true, max_current_a: 14, cells_min: 3, cells_max: 6}
+    sources: [https://store.tmotor.com/goods-354-MN3508.html]
+
+  - id: tmotor_mn3508_kv580
+    name: T-Motor MN3508 KV580
+    vendor: T-Motor
+    specs: {config: 12N14P}
+    values: {kv: 580, poles: 14, tmotor_curve: true, max_current_a: 18, cells_min: 3, cells_max: 4}
+    sources: [https://store.tmotor.com/goods-354-MN3508.html]
+
+  - id: tmotor_mn4014_kv330
+    name: T-Motor MN4014 KV330
+    vendor: T-Motor
+    specs: {config: 18N24P}
+    values: {kv: 330, poles: 24, tmotor_curve: true, max_current_a: 25, cells_min: 4, cells_max: 8}
+    sources: [https://store.tmotor.com/product/mn4014-kv330-motor-navigator-type.html]
+
+  - id: tmotor_mn4014_kv400
+    name: T-Motor MN4014 KV400
+    vendor: T-Motor
+    specs: {config: 18N24P}
+    values: {kv: 400, poles: 24, tmotor_curve: true, max_current_a: 30, cells_min: 4, cells_max: 8}
+    sources: [https://store.tmotor.com/product/mn4014-kv400-motor-navigator-type.html]
+
+  - id: tmotor_mn5008_kv340
+    name: T-Motor MN5008 Antigravity KV340
+    vendor: T-Motor
+    specs: {config: 24N28P, esc: "AIR 40A"}
+    values: {kv: 340, poles: 28, tmotor_curve: true, max_current_a: 35, cells_min: 6, cells_max: 6}
+    sources: [https://www.ligpower.com/product/mn5008-kv340-motor-antigravity-type.html]
+
+  - id: tmotor_mn501s_kv240
+    name: T-Motor MN501-S KV240
+    vendor: T-Motor
+    specs: {config: 24N28P, props: "14-15 / 20-22 inç"}
+    values: {kv: 240, poles: 28, tmotor_curve: true, max_current_a: 25, cells_min: 6, cells_max: 12}
+    sources: [https://store.tmotor.com/cn/product/mn501-s-kv240-motor-navigator-type.html]
+
+  - id: tmotor_mn601s_kv320
+    name: T-Motor MN601-S KV320
+    vendor: T-Motor
+    specs: {config: 24N28P, prop: "P20x6", esc: "Flame 70A 6S"}
+    values: {kv: 320, poles: 28, tmotor_curve: true, max_current_a: 50, cells_min: 6, cells_max: 6}
+    sources: [https://store.tmotor.com/product/mn601-s-kv320-motor-navigator-type.html]
+
+  - id: tmotor_mn601s_kv170
+    name: T-Motor MN601-S KV170
+    vendor: T-Motor
+    specs: {config: 24N28P, prop: "20-21 inç"}
+    values: {kv: 170, poles: 28, tmotor_curve: true, max_current_a: 30, cells_min: 6, cells_max: 12}
+    sources: [https://store.tmotor.com/product/mn601-s-kv320-motor-navigator-type.html]
+
+  - id: tmotor_u8ii_kv100
+    name: T-Motor U8 II KV100
+    vendor: T-Motor
+    specs: {config: 36N42P, prop: "G28x9.2", esc: "Alpha 60A 12S"}
+    values: {kv: 100, poles: 42, tmotor_curve: true, max_current_a: 29.3, cells_min: 12, cells_max: 12}
+    sources: [https://www.ligpower.com/product/u8-v2-u-efficiency-kv100.html]
+    verify: true
+    notes: "36N42P ortak tablo bloğunda; KV100'e özel teyit edilmedi."
+
+  - id: holybro_2216_kv920
+    name: Holybro 2216 KV920 (X500 V2 kiti)
+    vendor: Holybro
+    specs: {prop: "1045", kit: "X500 V2, 4S önerilir"}
+    values: {kv: 920}
+    need_input: [poles]
+    sources:
+      - https://docs.holybro.com/drone-development-kit/px4-development-kit-x500v2
+      - https://www.flyingtech.co.uk/product/holybro-brushless-motor-2216-920kv-cw-ccw
+    notes: "Kutup sayısı yayınlanmamış; mıknatısları sayın (2216 tipik 14)."
+
+  - id: iflight_xing2_2207_1855
+    name: iFlight XING2 2207 1855KV
+    vendor: iFlight
+    specs: {config: 12N14P}
+    values: {kv: 1855, poles: 14}
+    need_input: [cells_max]
+    sources:
+      - https://shop.iflight.com/xing2-2207-4s-6s-fpv-motor-unibell-pro1464
+      - https://www.getfpv.com/iflight-xing2-2207-motor-1855kv-2755kv.html
+    notes: "Hücre bilgisi bayilerde çelişkili (4S/6S)."
+
+  - id: iflight_xing2_2306_1755
+    name: iFlight XING2 2306 1755KV
+    vendor: iFlight
+    specs: {config: 12N14P}
+    values: {kv: 1755, poles: 14}
+    need_input: [cells_max]
+    sources:
+      - https://shop.iflight.com/xing2-2306-4s-6s-fpv-motor-unibell-pro1465
+      - https://www.getfpv.com/iflight-xing2-2306-1755kv-2555kv-motor.html
+
+  - id: iflight_xing2_2809_1250
+    name: iFlight XING2 2809 1250KV
+    vendor: iFlight
+    specs: {config: 12N14P, peak: "50A"}
+    values: {kv: 1250, poles: 14, max_current_a: 50, cells_min: 4, cells_max: 6}
+    sources: [https://www.racedayquads.com/products/iflight-xing2-2809-1250kv-motor]
+    verify: true
+    notes: "Değerler bayi sayfasından."
+
+  - id: sunnysky_x2216_880
+    name: SunnySky X2216 880KV
+    vendor: SunnySky
+    specs: {config: 12N14P, esc: "50A"}
+    values: {kv: 880, poles: 14, cells_min: 3, cells_max: 4}
+    sources: [https://www.buddyrc.com/products/sunnysky-x2216-brushless-motors]
+
+  - id: sunnysky_x2212_980
+    name: SunnySky X2212 980KV
+    vendor: SunnySky
+    specs: {stator: "22 mm, 12 oluk, 14 kutup", esc: "20-30A"}
+    values: {kv: 980, poles: 14, cells_min: 3, cells_max: 4}
+    sources: [https://www.buddyrc.com/products/sunnysky-x2212-brushless-motors]
+    verify: true
+    notes: "Bayi kaynakları stator yüksekliği/hücrede çelişkili."
+
+  - id: dji_2312e_960
+    name: DJI 2312E 960KV (E305)
+    vendor: DJI
+    specs: {stator: "23x12 mm", system: "E305, 1-2.5 kg kopter"}
+    values: {kv: 960}
+    need_input: [poles]
+    sources: [https://www.dji.com/e305]
+    notes: "Kutup sayısı yayınlanmamış."
+
+  - id: kde5215xf_330
+    name: KDE Direct KDE5215XF-330
+    vendor: KDE Direct
+    specs: {config: 24S22P}
+    values: {kv: 330, poles: 22, max_current_a: 62, cells_min: 4, cells_max: 8}
+    sources: [https://www.kdedirect.com/products/kde5215xf-330]
+    notes: "8S LiHV'ye kadar."
+
+  - id: kde4215xf_465
+    name: KDE Direct KDE4215XF-465
+    vendor: KDE Direct
+    values: {kv: 465}
+    need_input: [poles, max_current_a, cells_max]
+    sources: [https://www.kdedirect.com/products/kde4215xf-465]
+    verify: true
+    notes: "Sayfaya erişilemedi; KV model adından."
+
+  - id: hobbywing_x6_plus_motor
+    name: Hobbywing XRotor X6 Plus 150KV (entegre)
+    vendor: Hobbywing
+    specs: {stator: "62x18 mm", prop: "MFP 24x8.0"}
+    values: {kv: 150, cells_min: 12, cells_max: 14}
+    need_input: [poles]
+    sources: [https://www.hobbywing.com/en/products/xrotor-x6-plus269]
+
+  - id: hobbywing_x6_plus_g2_motor
+    name: Hobbywing X6 Plus G2 150KV (entegre)
+    vendor: Hobbywing
+    specs: {config: 28N24P, prop: "MFP 24x8.0 katlanır"}
+    values: {kv: 150, poles: 24, cells_min: 12, cells_max: 14}
+    sources: [https://www.hobbywing.com/en/products/x6-plus-g2]
+
+  - id: hobbywing_x8108_100
+    name: Hobbywing XRotor X8 8108 100KV (entegre)
+    vendor: Hobbywing
+    specs: {config: 36N40P, prop: "MFP 30x11"}
+    values: {kv: 100, poles: 40, cells_min: 12, cells_max: 12}
+    sources: [https://www.hobbywing.com/en/products/xrotor-x8108]
+
+  - id: hobbywing_x9_plus_g2l_80
+    name: Hobbywing X9 Plus G2L 80KV (entegre)
+    vendor: Hobbywing
+    specs: {config: 36N40P, stator: "96x20 mm", prop: "43x14"}
+    values: {kv: 80, poles: 40, cells_min: 12, cells_max: 14}
+    sources: [https://www.hobbywing.com/en/products/xrotor-x9-plus-g2l]
+
+  - id: betafpv_1506_3000
+    name: BETAFPV 1506 3000KV (cinewhoop)
+    vendor: BETAFPV
+    specs: {shaft: "1.5 mm", weight: "14 g (üretici) / 16.2 g (inceleme)", use: "Pavo30 3\" cinewhoop"}
+    values: {kv: 3000, cells_min: 3, cells_max: 6}
+    need_input: [poles]
+    sources:
+      - https://betafpv.com/products/1506-3000kv-brushless-motors
+      - https://www.firstquadcopter.com/reviews/betafpv-1506-3000kv-motor/
+    verify: true
+    notes: "Oluk/kutup düzeni yayınlanmamış; mıknatısları sayın."
+
+  - id: iflight_xing2_1404_3800
+    name: iFlight XING2 1404 3800KV (toothpick / 3-3.5")
+    vendor: iFlight
+    specs: {weight: "~8.5 g (kablosuz)", kv_options: "3000 / 3800 / 4600"}
+    values: {kv: 3800}
+    need_input: [poles, cells_max]
+    sources:
+      - https://shop.iflight.com/xing2-1404-toothpick-ultralight-build-unibell-pro1482
+      - https://www.getfpv.com/iflight-xing2-1404-3000kv-3800kv-4600kv-toothpick-motor.html
+    verify: true
+    notes: "Bayiler 9N12P ve 12N14P diye çelişiyor; kutup sayısını doğrulayın."
+
+  - id: brotherhobby_avenger_2806_5_1300
+    name: BrotherHobby Avenger 2806.5 1300KV (7")
+    vendor: BrotherHobby
+    specs: {config: 12N14P, stator: "28x6.5 mm", weight: "41 g (kablolu)"}
+    values: {kv: 1300, poles: 14, cells_min: 4, cells_max: 6}
+    sources:
+      - https://www.progressiverc.com/brotherhobby-avenger-2806-5-1300kv-brushless-motor.html
+      - https://www.readymaderc.com/products/details/87190-brotherhobby-avenger-2806-5-1300kv-motor
+    verify: true
+    notes: "Değerler bayi sayfalarından."
+
+  - id: iflight_xing_2806_5_1300
+    name: iFlight XING 2806.5 1300KV (7-8")
+    vendor: iFlight
+    specs: {config: 12N14P, max_power: "1132.9 W"}
+    values: {kv: 1300, poles: 14}
+    need_input: [cells_max]
+    sources:
+      - https://shop.iflight.com/xing-x2806-5-fpv-nextgen-motor-pro1001
+      - https://www.readymaderc.com/products/details/iflight-xing-2806.5-1300kv-brushless-motor
+    verify: true
+
+  - id: tmotor_velox_v3115_900
+    name: T-Motor Velox V3115 900KV (8-10")
+    vendor: T-Motor
+    specs: {config: 12N14P, weight: "113.1 g", resistance: "38.08 mΩ", peak: "83A 10s (bayi)"}
+    values: {kv: 900, poles: 14, tmotor_curve: true}
+    need_input: [cells_max]
+    sources:
+      - https://uav-en.tmotor.com/2026/fpv-motor_0126/1338.html
+      - https://www.getfpv.com/motors/mini-quad-motors/t-motor-velox-v3115-motor-400kv-640kv-900kv.html
+      - https://www.racedayquads.com/products/t-motor-v3115-3115-900kv-motor
+    verify: true
+    notes: "Hücre aralığı bayide 3-12S yazıyor (şüpheli); 900KV için 6S tipik. Doğrulayın."
+
+  - id: tarot_4006_620
+    name: Tarot 4006 620KV (TL68P02, 11-13")
+    vendor: Tarot
+    specs: {config: "24 oluk / 22 kutup", weight: "82 g", resistance: "126 mΩ", prop: "11-13 inç"}
+    values: {kv: 620, poles: 22, cells_min: 3, cells_max: 4}
+    sources:
+      - https://www.readymaderc.com/products/details/86705-tarot-4006-620kv-multicopter-brushless-motor-tl68p02
+      - https://www.flyingtech.co.uk/product/tarot-4006-620kv-4s-multirotor-brushless-disc-motor-tl68p02
+    verify: true
+    notes: "Bayi verisi. 4S ile 12-13\" pervane klasik Tarot 650/680 kombinasyonu."

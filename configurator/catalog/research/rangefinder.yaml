@@ -1,0 +1,181 @@
+id: rangefinder
+# RNGFNDn_TYPE değerleri: libraries/AP_RangeFinder/AP_RangeFinder_Params.cpp:18-67 (Copter-4.7.3)
+# I2C ADDR: tip 7 (LightWare), 14 (TeraRanger), 16 (VL53L0X/1X) için ADDR=0 ise sensör aranmaz
+#   (AP_RangeFinder.cpp:336-377); tip 25 varsayılan 0x10, tip 15/21 sabit 0x62 kullanır.
+# Seri sensörlerde SERIALn_PROTOCOL=9 (Rangefinder).
+# LightWare SF45/B bilerek eklenmedi: mesafe sensörü değil proximity sensörü -> PRX1_TYPE=8,
+#   SERIALn_PROTOCOL=11 (Lidar360), SERIALn_BAUD=115 (https://ardupilot.org/copter/docs/common-lightware-sf45b.html)
+presets:
+  - id: benewake_tfmini_plus_serial
+    name: Benewake TFmini Plus (seri)
+    vendor: Benewake
+    values: {rng_type: 20, baud: 115, min_m: 0.1, max_m: 6, orient: 25}
+    sources:
+      - https://ardupilot.org/copter/docs/common-benewake-tfmini-lidar.html
+    notes: "ArduPilot belgesi: MAX iç mekân 10 m / dış mekân 6 m. Dış mekân değeri seçildi."
+
+  - id: benewake_tfmini_plus_i2c
+    name: Benewake TFmini Plus (I2C)
+    vendor: Benewake
+    values: {rng_type: 25, min_m: 0.1, max_m: 6, orient: 25}
+    sources:
+      - https://ardupilot.org/copter/docs/common-benewake-tfmini-lidar.html
+    notes: "Varsayılan adres 0x10 (16) sürücüde varsayılan; değiştirildiyse addr gir. Sensörü önce I2C moduna almak gerekir."
+
+  - id: benewake_tfmini_s_serial
+    name: Benewake TFmini-S (seri)
+    vendor: Benewake
+    values: {rng_type: 20, baud: 115, min_m: 0.1, max_m: 12, orient: 25}
+    verify: true
+    sources:
+      - https://en.benewake.com/uploadfiles/2024/04/20240426140025367.pdf
+      - https://ardupilot.org/copter/docs/common-benewake-tfmini-lidar.html
+    notes: "ArduPilot sayfası TFmini-S'yi ayrıca anmıyor; aynı protokol. 12 m %90 yansıtıcı hedef içindir, %10'da 7 m (veya kılavuzda 5 m) — dış mekânda MAX'ı düşürmeyi düşün. Sürücü TFmini tipi için 12 m ile sınırlar."
+
+  - id: benewake_tf_luna_serial
+    name: Benewake TF-Luna (seri)
+    vendor: Benewake
+    values: {rng_type: 20, baud: 115, min_m: 0.2, max_m: 8, orient: 25}
+    verify: true
+    sources:
+      - https://ardupilot.org/copter/docs/common-benewake-tf02-lidar.html
+    notes: "ArduPilot sayfası TF-Luna seri için RNGFND1_TYPE=27 yazıyor; tüm Benewake seri tipleri aynı ayrıştırıcıyı kullanır (AP_RangeFinder_Benewake.cpp), fark yalnız model azami mesafesi. 20 veya 27 çalışır. MIN/MAX spek tablosundan."
+
+  - id: benewake_tf_luna_i2c
+    name: Benewake TF-Luna (I2C)
+    vendor: Benewake
+    values: {rng_type: 25, min_m: 0.2, max_m: 8, orient: 25}
+    sources:
+      - https://ardupilot.org/copter/docs/common-benewake-tf02-lidar.html
+    notes: "Adres 0x10 (16) varsayılan. Sensörü I2C moduna almak gerekebilir (Benewake belgesi)."
+
+  - id: benewake_tf02_pro
+    name: Benewake TF02-Pro (seri)
+    vendor: Benewake
+    values: {rng_type: 27, baud: 115, min_m: 0.4, max_m: 13.5, orient: 25}
+    verify: true
+    sources:
+      - https://ardupilot.org/copter/docs/common-benewake-tf02-lidar.html
+    notes: "ArduPilot belgesi TF02-Pro için TYPE=27 der. MIN/MAX belge spek tablosundan (0.40 / 13.5 m)."
+
+  - id: benewake_tf03
+    name: Benewake TF03 (seri)
+    vendor: Benewake
+    values: {rng_type: 27, baud: 115, min_m: 1, max_m: 50, orient: 25}
+    sources:
+      - https://ardupilot.org/copter/docs/common-benewake-tf02-lidar.html
+    notes: "CAN alternatifi: CAN_P1_DRIVER=1, CAN_D1_PROTOCOL=11 (Benewake), RNGFND1_TYPE=34. I2C desteklenmez."
+
+  - id: lightware_lw20_serial
+    name: LightWare LW20/C (SF20) seri
+    vendor: LightWare
+    values: {rng_type: 8, baud: 115, min_m: 0.05, max_m: 95, orient: 25}
+    sources:
+      - https://ardupilot.org/copter/docs/common-lightware-lw20-lidar.html
+    notes: "2018 ortasından önceki sensörlerde baud 19200 (19)."
+
+  - id: lightware_lw20_i2c
+    name: LightWare LW20/C (SF20) I2C
+    vendor: LightWare
+    values: {rng_type: 7, addr: 102, min_m: 0.05, max_m: 95, orient: 25}
+    sources:
+      - https://ardupilot.org/copter/docs/common-lightware-lw20-lidar.html
+    notes: "ADDR=102 (0x66) zorunlu; 0 bırakılırsa sürücü aramaz."
+
+  - id: lightware_sf11c_serial
+    name: LightWare SF11/C seri
+    vendor: LightWare
+    values: {rng_type: 8, baud: 115, min_m: 0.05, max_m: 120, orient: 25}
+    sources:
+      - https://ardupilot.org/copter/docs/common-lightware-sf10-lidar.html
+    notes: "Mayıs 2018 öncesi üretimde baud 19200 (19) olabilir."
+
+  - id: lightware_sf11c_i2c
+    name: LightWare SF11/C I2C
+    vendor: LightWare
+    values: {rng_type: 7, addr: 102, min_m: 0.05, max_m: 120, orient: 25}
+    sources:
+      - https://ardupilot.org/copter/docs/common-lightware-sf10-lidar.html
+    notes: "Lightware Studio'da 'I2C compatibility mode (Pixhawk)' açılmalı olabilir."
+
+  - id: garmin_lidarlite_v3
+    name: Garmin LIDAR-Lite v3 (I2C)
+    vendor: Garmin
+    values: {rng_type: 15, max_m: 40, orient: 25}
+    need_input: [min_m]
+    verify: true
+    sources:
+      - https://static.garmin.com/pumac/LIDAR_Lite_v3_Operation_Manual_and_Technical_Specifications.pdf
+      - https://ardupilot.org/copter/docs/common-rangefinder-lidarlite.html
+    notes: "Datasheet: 40 m (%70 yansıtıcı hedef), 1 m altında doğrusal değil; adres sabit 0x62. ArduPilot sayfası yalnız v1/v2'yi kapsar (MIN 0.20 örneği)."
+
+  - id: garmin_lidarlite_v3hp
+    name: Garmin LIDAR-Lite v3HP (I2C)
+    vendor: Garmin
+    values: {rng_type: 21, max_m: 40, orient: 25}
+    need_input: [min_m]
+    verify: true
+    sources:
+      - https://static.garmin.com/pumac/LIDAR-Lite_v3HP_Instructions_EN.pdf
+    notes: "Datasheet: 40 m (%70 yansıtıcı hedef); adres 0x62 (sürücüde sabit)."
+
+  - id: st_vl53l1x
+    name: ST VL53L1X (I2C)
+    vendor: STMicroelectronics
+    values: {rng_type: 16, addr: 41, min_m: 0.05, max_m: 3.6, orient: 25}
+    sources:
+      - https://ardupilot.org/copter/docs/common-vl53l0x-lidar.html
+    notes: "ADDR=41 (0x29) zorunlu. Kısa mesafe modu için RNGFND1_TYPE=28 (bu katalog listesinde yok)."
+
+  - id: ainstein_usd1_serial
+    name: Ainstein US-D1 radar (seri)
+    vendor: Ainstein
+    values: {rng_type: 11, baud: 115, min_m: 0.5, max_m: 45, orient: 25}
+    sources:
+      - https://ardupilot.org/copter/docs/common-aerotenna-usd1.html
+
+  - id: ainstein_usd1_can
+    name: Ainstein US-D1 radar (CAN)
+    vendor: Ainstein
+    values: {rng_type: 33, can_port: 1, min_m: 0.5, max_m: 45, orient: 25}
+    sources:
+      - https://ardupilot.org/copter/docs/common-aerotenna-usd1.html
+    notes: "CAN_P1_DRIVER=1, CAN_D1_PROTOCOL=7 (USD1)."
+
+  - id: nooploop_tofsense_p_serial
+    name: Nooploop TOFSense-P (seri)
+    vendor: Nooploop
+    values: {rng_type: 37, min_m: 0.02, max_m: 8, orient: 25}
+    need_input: [baud]
+    sources:
+      - https://ardupilot.org/copter/docs/common-rangefinder-nooploop-tofsense-p.html
+    notes: "ArduPilot belgesi SERIALn_BAUD=230400 (230) der, NAssistant ayarıyla aynı olmalı; bu baud katalog seçeneklerinde yok. CAN alternatifi: CAN_P2_DRIVER=1, CAN_P2_BITRATE=1000000, CAN_D2_PROTOCOL=13, RNGFND1_TYPE=38."
+
+  - id: teraranger_evo_60m
+    name: TeraRanger Evo 60m (I2C)
+    vendor: Terabee
+    values: {rng_type: 14, addr: 49, min_m: 0.5, max_m: 60, orient: 25}
+    sources:
+      - https://ardupilot.org/copter/docs/common-teraranger-one-rangefinder.html
+    notes: "ArduPilot yalnız I2C destekler; ADDR=49 zorunlu. Sensör FC ile birlikte/önce enerjilenmeli."
+
+  - id: teraranger_evo_15m
+    name: TeraRanger Evo 15m (I2C)
+    vendor: Terabee
+    values: {rng_type: 14, addr: 49, min_m: 0.5, max_m: 15, orient: 25}
+    sources:
+      - https://ardupilot.org/copter/docs/common-teraranger-one-rangefinder.html
+
+  - id: teraranger_evo_40m
+    name: TeraRanger Evo 40m (I2C)
+    vendor: Terabee
+    values: {rng_type: 14, addr: 49, min_m: 0.5, max_m: 40, orient: 25}
+    sources:
+      - https://ardupilot.org/copter/docs/common-teraranger-one-rangefinder.html
+
+  - id: teraranger_evo_3m
+    name: TeraRanger Evo 3m (I2C)
+    vendor: Terabee
+    values: {rng_type: 14, addr: 49, min_m: 0.5, max_m: 3, orient: 25}
+    sources:
+      - https://ardupilot.org/copter/docs/common-teraranger-one-rangefinder.html

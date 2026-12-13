@@ -1,0 +1,55 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  configurator:
+    name: Web GCS testleri (Python ${{ matrix.python }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.11", "3.13", "3.14"]
+    defaults:
+      run:
+        working-directory: configurator
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.12.7"            # yerel uv ile aynı: requirements çıktısı birebir eşleşsin
+          enable-cache: true
+          cache-dependency-glob: configurator/uv.lock
+      - name: uv.lock pyproject.toml ile uyumlu mu
+        run: uv lock --check
+      - name: requirements*.txt uv.lock ile aynı mı
+        run: |
+          make -C .. requirements
+          git diff --exit-code -- requirements.txt requirements-dev.txt
+      - name: Kurulum (kilitli sürümler)
+        run: uv sync --frozen --python ${{ matrix.python }}
+      - name: Testler
+        run: uv run --frozen pytest -q
+
+  audit:
+    name: Güvenlik taraması
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: configurator
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.12.7"
+      - run: uv sync --frozen --group dev
+      - name: Bağımlılık açıkları (pip-audit)
+        run: uv run --frozen pip-audit -r requirements.txt
+      - name: Kod taraması (bandit)
+        run: uv run --frozen bandit -q -ll -r app -c pyproject.toml

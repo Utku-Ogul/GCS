@@ -1,0 +1,144 @@
+id: rc_receiver
+# RC_OPTIONS bitleri (libraries/RC_Channel/RC_Channels_VarInfo.h:96, Copter-4.7.3):
+#   3:FPort Pad, 8:CRSF passthrough telem, 9:Suppress CRSF mode/rate message for ELRS, 11:LQ as RSSI (CRSF), 13:420kbaud ELRS
+# SERIALn_PROTOCOL=23 (RCIN) seri alıcılar için (AP_SerialManager.cpp:188)
+presets:
+  - id: radiomaster_rp1
+    name: RadioMaster RP1 (ELRS 2.4 GHz)
+    vendor: RadioMaster
+    specs: {link: ExpressLRS 2.4 GHz, output: CRSF}
+    values: {protocol: elrs, elrs_420k: true}
+    sources:
+      - https://www.expresslrs.org/quick-start/ardupilot-setup/
+      - https://ardupilot.org/copter/docs/common-tbs-rc.html
+    notes: "SERIALn_PROTOCOL=23, RSSI_TYPE=3, RC_OPTIONS=8704 (bit9 ELRS mod mesajı bastır + bit13 420k). UART DMA destekli olmalı. Değişiklikten sonra FC'yi kapat-aç."
+
+  - id: radiomaster_rp3
+    name: RadioMaster RP3 (ELRS 2.4 GHz, çift anten)
+    vendor: RadioMaster
+    specs: {link: ExpressLRS 2.4 GHz, output: CRSF}
+    values: {protocol: elrs, elrs_420k: true}
+    sources:
+      - https://www.expresslrs.org/quick-start/ardupilot-setup/
+      - https://ardupilot.org/copter/docs/common-tbs-rc.html
+    notes: "SERIALn_PROTOCOL=23, RSSI_TYPE=3, RC_OPTIONS=8704 (bit9+bit13)."
+
+  - id: betafpv_elrs_nano
+    name: BetaFPV ELRS Nano / Lite RX
+    vendor: BetaFPV
+    specs: {link: ExpressLRS 2.4 GHz veya 915/868 MHz, output: CRSF}
+    values: {protocol: elrs, elrs_420k: true}
+    sources:
+      - https://www.expresslrs.org/quick-start/ardupilot-setup/
+      - https://ardupilot.org/copter/docs/common-tbs-rc.html
+    notes: "SERIALn_PROTOCOL=23, RSSI_TYPE=3, RC_OPTIONS=8704. Alıcı baud'u 420000 olmalı (ELRS varsayılanı)."
+
+  - id: elrs_mavlink_mode
+    name: ELRS alıcı (MAVLink modu)
+    vendor: ExpressLRS
+    values: {protocol: none}
+    sources:
+      - https://ardupilot.org/copter/docs/common-tbs-rc.html
+    notes: "RC + telemetri tek bağlantıda MAVLink: SERIALn_PROTOCOL=2, SERIALn_BAUD=115, RSSI_TYPE=5. RC, MAVLink üzerinden gelir; telemetri kategorisinde de 'ELRS MAVLink' olarak eklenebilir."
+    verify: true
+
+  - id: tbs_crossfire_nano_rx
+    name: TBS Crossfire Nano RX
+    vendor: Team BlackSheep
+    specs: {link: Crossfire 868/915 MHz, output: CRSF (veya SBUS)}
+    values: {protocol: crsf}
+    sources:
+      - https://ardupilot.org/copter/docs/common-tbs-rc.html
+    notes: "SERIALn_PROTOCOL=23, RSSI_TYPE=3; baud otomatik. Telemetrisiz kullanımda SBUS çıkışı RCIN'e bağlanabilir. MAVLink ile yeniden başlatılan FC'de alıcı kapat-aç gerekir."
+
+  - id: tbs_tracer_nano_rx
+    name: TBS Tracer Nano RX
+    vendor: Team BlackSheep
+    specs: {link: Tracer 2.4 GHz, output: CRSF}
+    values: {protocol: crsf}
+    verify: true
+    sources:
+      - https://ardupilot.org/copter/docs/common-tbs-rc.html
+    notes: "Tracer CRSF protokolünü kullanır; ArduPilot sayfası Tracer'a özel not içermiyor. SERIALn_PROTOCOL=23, RSSI_TYPE=3."
+
+  - id: frsky_rxsr_sbus
+    name: FrSky R-XSR (SBUS, RCIN)
+    vendor: FrSky
+    values: {protocol: sbus, connection: rcin}
+    sources:
+      - https://ardupilot.org/copter/docs/common-rc-systems.html
+    notes: "SBUS terstir; RCIN/SBUS girişi bunu halleder. UART'a bağlanırsa F4 kartta harici inverter gerekir."
+
+  - id: frsky_rxsr_fport
+    name: FrSky R-XSR (FPort)
+    vendor: FrSky
+    values: {protocol: fport}
+    verify: true
+    sources:
+      - https://ardupilot.org/copter/docs/common-FPort-receivers.html
+    notes: "SERIALn_PROTOCOL=23, RSSI_TYPE=3. SERIALn_OPTIONS karta göre: F7/H7 TX pinine 7 (ters+yarı çift yönlü) [sayfada 4 de geçiyor], F7/H7 RX pinine 15, F4 ters çevrilmemiş FPort TX pinine 4 (zayıfsa 132), F4 harici inverter 160. CubeOrange gibi seviye çeviricili kartlarda gerekirse RC_OPTIONS=8 (FPort Pad)."
+
+  - id: frsky_archer_rs_fport
+    name: FrSky Archer RS / R-serisi (FPort / SBUS)
+    vendor: FrSky
+    values: {protocol: fport}
+    verify: true
+    sources:
+      - https://ardupilot.org/copter/docs/common-FPort-receivers.html
+      - https://ardupilot.org/copter/docs/common-rc-systems.html
+    notes: "Alıcı çıkışını FPort veya SBUS olarak ayarla. FPort için R-XSR ile aynı SERIALn_OPTIONS kuralları. SBUS seçilirse protocol=sbus, connection=rcin."
+
+  - id: radiomaster_r88
+    name: RadioMaster R88 (SBUS)
+    vendor: RadioMaster
+    specs: {link: FrSky D8/D16 uyumlu 2.4 GHz}
+    values: {protocol: sbus, connection: rcin}
+    sources:
+      - https://ardupilot.org/copter/docs/common-rc-systems.html
+    notes: "SBUS çıkışını RCIN'e bağla; ek parametre gerekmez (otomatik algılama)."
+
+  - id: flysky_fs_ia6b
+    name: FlySky FS-iA6B (i-BUS)
+    vendor: FlySky
+    values: {protocol: ibus, connection: rcin}
+    sources:
+      - https://ardupilot.org/copter/docs/common-rc-systems.html
+      - https://ardupilot.org/copter/docs/common-ibus-telemetry.html
+    notes: "i-BUS SERVO çıkışını RCIN'e bağla (otomatik algılanır). SENS portu ile telemetri için ayrı UART'ta SERIALn_PROTOCOL=49 (i-BUS Telemetry)."
+
+  - id: spektrum_srxl2
+    name: Spektrum SRXL2 alıcı (ör. SPM4651T)
+    vendor: Spektrum
+    values: {protocol: srxl2}
+    sources:
+      - https://ardupilot.org/copter/docs/common-spektrum-rc.html
+    notes: "Sinyal UART TX pinine. SERIALn_PROTOCOL=23, SERIALn_OPTIONS=4 (yarı çift yönlü), RSSI_TYPE=3. Yalnız RX pini olan F7 kartta (ör. Kakute F7) SERIAL6_OPTIONS=12, BRD_ALT_CONFIG=1."
+
+  - id: herelink_air_unit_rc
+    name: CubePilot Herelink Air Unit (SBUS → RCIN)
+    vendor: CubePilot
+    values: {protocol: sbus, connection: rcin}
+    sources:
+      - https://docs.cubepilot.org/herelink/herelink-user-guides/assembly-and-connection.md
+      - https://ardupilot.org/copter/docs/common-rc-systems.html
+    notes: "Air Unit S.bus çıkışı RCIN'e, UART'ı TELEM1/TELEM2'ye. Telemetri ayrıca telemetry kategorisinde (Herelink) eklenmeli."
+
+  - id: siyi_mk15_air_unit_rc
+    name: SIYI MK15 Air Unit (SBUS → RCIN)
+    vendor: SIYI
+    values: {protocol: sbus, connection: rcin}
+    verify: true
+    sources:
+      - https://ardupilot.org/copter/docs/common-rc-systems.html
+      - https://docs.gremsy.com/gimbals/pixy-lr-sp/installation/viozio-control-cable/setup-with-the-ardupilot-system-for-siyi-remote
+    notes: "SBUS çıkışı RCIN'e. RC'yi yalnız MAVLink ile vermek mümkün ama resmi ArduPilot belgesi yok; bu durumda protocol=none seç ve doğrula."
+
+  - id: siyi_hm30_air_unit_rc
+    name: SIYI HM30 Air Unit (SBUS → RCIN)
+    vendor: SIYI
+    values: {protocol: sbus, connection: rcin}
+    verify: true
+    sources:
+      - https://ardupilot.org/copter/docs/common-rc-systems.html
+      - https://discuss.ardupilot.org/t/30km-1080p-60fps-150ms-siyi-hm30-full-hd-digital-video-link-telemetry-radio-system/75189
+    notes: "SBUS çıkışı RCIN'e. Forumda HM30'un yalnız 1-8 kanal ilettiği bildirildi (doğrulanmadı)."

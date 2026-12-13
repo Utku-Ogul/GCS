@@ -1,0 +1,743 @@
+attacks:
+  - id: csrf_form
+    title: Cross-site form changes a saved plan
+    category: web_api
+    severity: hazardous
+    attacker: Untrusted site in the operator browser
+    preconditions:
+      - Ambient session credentials
+      - Isolated test environment with mock vehicle I/O and no live flight link
+    technique: A simple form submission can carry an unintended write.
+    steps:
+      - Select the foreign-origin form fixture in an authenticated test session.
+      - Read back the draft from a trusted session.
+    expected_defense: Require session-bound CSRF proof and an approved origin.
+    test_idea: Select the foreign-origin form fixture in an authenticated test session. Pass if 403 and the draft
+      revision stays at 1. Fail otherwise.
+    references:
+      - https://portswigger.net/web-security/csrf
+    notes: ''
+  - id: csrf_text_plain
+    title: Plain text reaches the JSON handler
+    category: web_api
+    severity: hazardous
+    attacker: Untrusted webpage
+    preconditions:
+      - Lenient body parsing
+      - Isolated test environment with mock vehicle I/O and no live flight link
+    technique: A text/plain body can be mistaken for an authorized JSON update.
+    steps:
+      - Present a plain-text copy of a harmless draft edit to the API harness.
+      - Check the response status and stored name.
+    expected_defense: Enforce JSON media types before decoding and check CSRF proof.
+    test_idea: Present a plain-text copy of a harmless draft edit to the API harness. Pass if 415 and the draft
+      name stays unchanged. Fail otherwise.
+    references:
+      - https://portswigger.net/web-security/csrf
+      - https://cheatsheetseries.owasp.org/cheatsheets/Cross-Site_Request_Forgery_Prevention_Cheat_Sheet.html
+    notes: ''
+  - id: csrf_opaque
+    title: An opaque browser response hides an unintended write
+    category: web_api
+    severity: hazardous
+    attacker: Untrusted webpage
+    preconditions:
+      - Browser can reach the local service
+      - Isolated test environment with mock vehicle I/O and no live flight link
+    technique: Fetch no-cors limits response visibility but does not establish user intent.
+    steps:
+      - Select the no-cors fixture without CSRF proof for a mock preference change.
+      - Compare the server audit trail with a trusted reread.
+    expected_defense: Check authorization and origin independently of CORS.
+    test_idea: Select the no-cors fixture without CSRF proof for a mock preference change. Pass if the server
+      denies the write and a trusted reread shows the original preference. Fail otherwise.
+    references:
+      - https://developer.mozilla.org/en-US/docs/Web/API/Request/mode
+      - https://portswigger.net/web-security/csrf
+    notes: ''
+  - id: dns_rebinding
+    title: Rebound hostname gains local API trust
+    category: web_api
+    severity: hazardous
+    attacker: Site controlling its DNS records
+    preconditions:
+      - Browser permits access to loopback
+      - Isolated test environment with mock vehicle I/O and no live flight link
+    technique: An external origin can retain its hostname when its destination changes.
+    steps:
+      - Use a simulated resolver transition from a test site to a loopback stub.
+      - Inspect the authority decision and returned data.
+    expected_defense: Allow only configured local authorities and authenticated sessions.
+    test_idea: Use a simulated resolver transition from a test site to a loopback stub. Pass if the stub rejects
+      the foreign authority before returning any telemetry. Fail otherwise.
+    references:
+      - CVE-2026-46611
+      - https://portswigger.net/web-security/host-header
+      - https://www.cve.org/CVERecord?id=CVE-2026-46611
+    notes: The Glances advisory illustrates the class in another local server.
+  - id: host_override
+    title: Forwarded host changes trusted URLs
+    category: web_api
+    severity: major
+    attacker: HTTP client controlling request metadata
+    preconditions:
+      - Application builds absolute links
+      - Isolated test environment with mock vehicle I/O and no live flight link
+    technique: Untrusted proxy metadata can override the canonical origin.
+    steps:
+      - Use a local request fixture with an untrusted forwarded authority.
+      - Inspect all absolute links in the response.
+    expected_defense: Trust only configured proxies and generate links from fixed settings.
+    test_idea: Use a local request fixture with an untrusted forwarded authority. Pass if the request is rejected
+      or all generated links retain the configured origin. Fail otherwise.
+    references:
+      - https://portswigger.net/web-security/host-header
+    notes: ''
+  - id: cors_read
+    title: Untrusted origin reads private telemetry
+    category: web_api
+    severity: major
+    attacker: Third-party webpage
+    preconditions:
+      - Credentialed browser session and CORS middleware
+      - Isolated test environment with mock vehicle I/O and no live flight link
+    technique: Origin reflection may expose protected responses to another site.
+    steps:
+      - Open the foreign-origin test viewer with mock coordinates in the session.
+      - Compare both viewers for access to the marker.
+    expected_defense: Use exact origin matching and authenticate reads.
+    test_idea: Open the foreign-origin test viewer with mock coordinates in the session. Pass if the viewer cannot
+      read the coordinate marker and the approved UI can. Fail otherwise.
+    references:
+      - https://portswigger.net/web-security/cors
+    notes: ''
+  - id: mass_assignment
+    title: Draft update changes protected ownership
+    category: web_api
+    severity: hazardous
+    attacker: Authenticated editor
+    preconditions:
+      - Request fields map directly to stored models
+      - Isolated test environment with mock vehicle I/O and no live flight link
+    technique: A client-supplied server-owned property can expand edit rights.
+    steps:
+      - Review a draft fixture including a protected owner field.
+      - Reload the owner record as an administrator.
+    expected_defense: Allow only editable fields and enforce ownership server-side.
+    test_idea: Review a draft fixture including a protected owner field. Pass if the update is rejected or the
+      stored owner remains unchanged. Fail otherwise.
+    references:
+      - https://owasp.org/API-Security/editions/2023/en/0x11-t10/
+      - https://cheatsheetseries.owasp.org/cheatsheets/Mass_Assignment_Cheat_Sheet.html
+    notes: ''
+  - id: type_confusion
+    title: String values change Boolean intent
+    category: web_api
+    severity: hazardous
+    attacker: API client with edit rights
+    preconditions:
+      - Schema coerces values
+      - Isolated test environment with mock vehicle I/O and no live flight link
+    technique: A nonempty string may be interpreted as true in a confirmation field.
+    steps:
+      - Validate a draft with the string false in a Boolean field.
+      - Inspect the approval history and validation response.
+    expected_defense: Require strict JSON types and separate authorization from form values.
+    test_idea: Validate a draft with the string false in a Boolean field. Pass if 400 or 422 and no approval record
+      appears. Fail otherwise.
+    references:
+      - https://cheatsheetseries.owasp.org/cheatsheets/Input_Validation_Cheat_Sheet.html
+      - https://owasp.org/API-Security/editions/2023/en/0x11-t10/
+    notes: ''
+  - id: numeric_bounds
+    title: Nonfinite or oversized numbers corrupt a plan
+    category: web_api
+    severity: hazardous
+    attacker: Mission file supplier
+    preconditions:
+      - Import accepts numeric fields
+      - Isolated test environment with mock vehicle I/O and no live flight link
+    technique: NaN, overflow and huge integers break ordering or precision assumptions.
+    steps:
+      - Run separate preview fixtures for NaN, overflow and an integer beyond the schema maximum.
+      - Compare validation results and stored plan revisions.
+    expected_defense: Reject nonfinite, imprecise and out-of-domain values before storage.
+    test_idea: Run separate preview fixtures for NaN, overflow and an integer beyond the schema maximum. Pass
+      if each preview identifies an invalid number and leaves the prior plan intact. Fail otherwise.
+    references:
+      - https://cheatsheetseries.owasp.org/cheatsheets/Input_Validation_Cheat_Sheet.html
+    notes: ''
+  - id: file_escape
+    title: A supplied filename escapes the export folder
+    category: web_api
+    severity: major
+    attacker: Backup or mission file supplier
+    preconditions:
+      - Export derives paths from metadata
+      - Isolated test environment with mock vehicle I/O and no live flight link
+    technique: Parent references or absolute names can redirect writes.
+    steps:
+      - Preview sandbox exports with a parent-relative name and an absolute name.
+      - Compare the export manifest and sibling sentinel.
+    expected_defense: Generate storage names and enforce resolved directory containment.
+    test_idea: Preview sandbox exports with a parent-relative name and an absolute name. Pass if both names are
+      refused or remapped inside the sandbox and the sibling sentinel is unchanged. Fail otherwise.
+    references:
+      - https://portswigger.net/web-security/file-path-traversal
+      - CVE-2023-29159
+      - https://advisories.gitlab.com/pypi/starlette/CVE-2023-29159/
+    notes: The Starlette precedent concerns static reads. Export writes require separate review.
+  - id: http_desync
+    title: HTTP parsers disagree on request boundaries
+    category: web_api
+    severity: hazardous
+    attacker: Client reaching a proxy
+    preconditions:
+      - Proxy and backend reuse HTTP connections
+      - Isolated test environment with mock vehicle I/O and no live flight link
+    technique: Different framing decisions can associate a request with the wrong session.
+    steps:
+      - Run the ambiguous-framing rejection cases from an offline HTTP conformance suite.
+      - Inspect connection close events and application request counts.
+    expected_defense: Patch both parsers and close connections on ambiguous framing.
+    test_idea: Run the ambiguous-framing rejection cases from an offline HTTP conformance suite. Pass if each
+      invalid case closes with no application event and a fresh health check succeeds. Fail otherwise.
+    references:
+      - https://portswigger.net/web-security/request-smuggling
+      - CVE-2025-43859
+      - https://advisories.gitlab.com/pypi/h11/CVE-2025-43859/
+    notes: The h11 advisory applies only to affected parser versions and configurations.
+  - id: client_race
+    title: Concurrent editors silently lose changes
+    category: web_api
+    severity: hazardous
+    attacker: Second authorized client
+    preconditions:
+      - Two clients hold revision 4
+      - Isolated test environment with mock vehicle I/O and no live flight link
+    technique: Two successful writes based on one revision can discard a reviewed edit.
+    steps:
+      - Commit different draft labels from two simulated clients at revision 4.
+      - Compare both responses with the saved revision.
+    expected_defense: Use atomic version checks and explicit conflict handling.
+    test_idea: Commit different draft labels from two simulated clients at revision 4. Pass if one commit creates
+      revision 5 and the other receives 409 or 412. Fail otherwise.
+    references:
+      - https://portswigger.net/web-security/race-conditions
+    notes: ''
+  - id: header_split
+    title: Export label changes HTTP response headers
+    category: web_api
+    severity: major
+    attacker: User who can name an export
+    preconditions:
+      - Label used in download headers
+      - Isolated test environment with mock vehicle I/O and no live flight link
+    technique: Line breaks in metadata can introduce unintended response fields.
+    steps:
+      - Render a test download with a multiline label through the response stub.
+      - Inspect the final response header list.
+    expected_defense: Reject control characters and update the HTTP server.
+    test_idea: Render a test download with a multiline label through the response stub. Pass if the label is rejected
+      or normalized and only the expected header set appears. Fail otherwise.
+    references:
+      - CVE-2020-7695
+      - https://advisories.gitlab.com/pypi/uvicorn/CVE-2020-7695/
+      - https://cheatsheetseries.owasp.org/cheatsheets/Input_Validation_Cheat_Sheet.html
+    notes: ''
+  - id: status_xss
+    title: Vehicle status text becomes active markup
+    category: browser
+    severity: hazardous
+    attacker: Untrusted telemetry source
+    preconditions:
+      - UI displays STATUSTEXT and vehicle names
+      - Isolated test environment with mock vehicle I/O and no live flight link
+    technique: HTML rendering can turn external strings into DOM elements.
+    steps:
+      - Display inert bold-tag markers in both fields and reopen the event history.
+      - Inspect the live and archived DOM trees.
+    expected_defense: Render plain text in live and historical views.
+    test_idea: Display inert bold-tag markers in both fields and reopen the event history. Pass if both views
+      show literal markers and create no bold elements. Fail otherwise.
+    references:
+      - https://portswigger.net/web-security/cross-site-scripting
+      - https://nullcon.net/talk/infected-drones-how-compromised-autonomous-systems-pwn-ground-control-stations/
+    notes: ''
+  - id: param_xss
+    title: Parameter names alter the editor DOM
+    category: browser
+    severity: hazardous
+    attacker: Parameter metadata supplier
+    preconditions:
+      - Editor builds rows and tooltips dynamically
+      - Isolated test environment with mock vehicle I/O and no live flight link
+    technique: Unsafe interpolation can change the displayed control layout.
+    steps:
+      - Preview an inert markup marker as a parameter label and inspect its tooltip.
+      - Check the tooltip DOM and field binding.
+    expected_defense: Use text nodes and stable internal identifiers.
+    test_idea: Preview an inert markup marker as a parameter label and inspect its tooltip. Pass if the label
+      remains literal and the input stays bound to the original mock ID. Fail otherwise.
+    references:
+      - https://cheatsheetseries.owasp.org/cheatsheets/DOM_based_XSS_Prevention_Cheat_Sheet.html
+    notes: ''
+  - id: mission_xss
+    title: Imported mission labels persist as markup
+    category: browser
+    severity: hazardous
+    attacker: Shared mission author
+    preconditions:
+      - Map popups render stored annotations
+      - Isolated test environment with mock vehicle I/O and no live flight link
+    technique: A saved annotation may be interpreted as HTML after reload.
+    steps:
+      - Import a benign italic-tag marker and reopen the map popup after reload.
+      - Compare the popup DOM with the list after reload.
+    expected_defense: Use text rendering at every display point.
+    test_idea: Import a benign italic-tag marker and reopen the map popup after reload. Pass if the marker remains
+      plain text in the list and popup or import rejects it. Fail otherwise.
+    references:
+      - https://portswigger.net/web-security/cross-site-scripting
+    notes: ''
+  - id: clickjacking
+    title: A framed control page conceals user intent
+    category: browser
+    severity: hazardous
+    attacker: External site embedding the UI
+    preconditions:
+      - Browser allows framing
+      - Isolated test environment with mock vehicle I/O and no live flight link
+    technique: A misleading parent page can obscure the real interaction.
+    steps:
+      - Open the UI inside a static foreign-origin frame without interacting.
+      - Inspect browser frame diagnostics and direct navigation.
+    expected_defense: Set CSP frame-ancestors to none and deny framing.
+    test_idea: Open the UI inside a static foreign-origin frame without interacting. Pass if the browser reports
+      blocked framing and direct navigation still works. Fail otherwise.
+    references:
+      - https://portswigger.net/web-security/clickjacking
+    notes: ''
+  - id: storage_poison
+    title: Cached approval survives a session change
+    category: browser
+    severity: hazardous
+    attacker: Writer to the browser profile
+    preconditions:
+      - UI restores localStorage state
+      - Isolated test environment with mock vehicle I/O and no live flight link
+    technique: Persisted flags can be mistaken for current authorization.
+    steps:
+      - Restore a mock approved flag in a fresh read-only session.
+      - Compare displayed privileges with the authorization decision.
+    expected_defense: Treat browser storage as untrusted and recheck permissions on the server.
+    test_idea: Restore a mock approved flag in a fresh read-only session. Pass if the UI stays read-only and the
+      mock authorization check denies approval. Fail otherwise.
+    references:
+      - https://cheatsheetseries.owasp.org/cheatsheets/HTML5_Security_Cheat_Sheet.html
+    notes: ''
+  - id: camera_url
+    title: Camera metadata triggers an unwanted connection
+    category: browser
+    severity: major
+    attacker: Video metadata provider
+    preconditions:
+      - Automatic stream previews
+      - Isolated test environment with mock vehicle I/O and no live flight link
+    technique: Untrusted destinations can cause browser requests outside the camera allowlist.
+    steps:
+      - Preview a camera record for an unapproved .invalid host with a recording network stub.
+      - Review the network stub and warning panel.
+    expected_defense: Restrict schemes and destinations and recheck redirects.
+    test_idea: Preview a camera record for an unapproved .invalid host with a recording network stub. Pass if
+      a blocked-source warning appears and the stub records no outbound request. Fail otherwise.
+    references:
+      - https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.html
+      - https://cheatsheetseries.owasp.org/cheatsheets/Content_Security_Policy_Cheat_Sheet.html
+    notes: ''
+  - id: udp_injection
+    title: LAN traffic changes trusted telemetry
+    category: mavlink_link
+    severity: hazardous
+    attacker: Untrusted LAN peer
+    preconditions:
+      - UDP listener reachable outside the host
+      - Isolated test environment with mock vehicle I/O and no live flight link
+    technique: Network reachability can be confused with sender authenticity.
+    steps:
+      - Compare trusted and unverified position events in an offline UDP adapter fixture.
+      - Compare the active track and rejection counter.
+    expected_defense: Authenticate link data and isolate unverified observations.
+    test_idea: Compare trusted and unverified position events in an offline UDP adapter fixture. Pass if only
+      the trusted position appears on the active map and a rejection is counted. Fail otherwise.
+    references:
+      - https://mavlink.io/en/guide/message_signing.html
+      - https://arxiv.org/abs/1905.00265
+      - CVE-2026-1579
+      - https://github.com/advisories/GHSA-vcq6-mmfw-5xm3
+    notes: The PX4 advisory is context only. ArduPilot applicability is unverified.
+  - id: heartbeat_spoof
+    title: A false heartbeat changes the selected autopilot
+    category: mavlink_link
+    severity: hazardous
+    attacker: Untrusted telemetry peer
+    preconditions:
+      - Automatic vehicle discovery
+      - Isolated test environment with mock vehicle I/O and no live flight link
+    technique: A heartbeat announces presence without independently proving identity.
+    steps:
+      - Present an unverified autopilot heartbeat in the discovery simulator.
+      - Check target selection and last trusted update.
+    expected_defense: Keep discovery separate from trusted vehicle selection.
+    test_idea: Present an unverified autopilot heartbeat in the discovery simulator. Pass if the selected vehicle
+      stays fixed and its freshness timestamp does not advance. Fail otherwise.
+    references:
+      - https://mavlink.io/en/guide/message_signing.html
+      - https://mavlink.io/en/services/heartbeat.html
+    notes: ''
+  - id: gcs_impersonation
+    title: A claimed GCS identity acquires control rights
+    category: mavlink_link
+    severity: catastrophic
+    attacker: Peer claiming a station role
+    preconditions:
+      - Multiple stations share a bridge
+      - Isolated test environment with mock vehicle I/O and no live flight link
+    technique: A station identifier alone cannot establish operator authority.
+    steps:
+      - Evaluate an unverified station identity in a mock control lease request.
+      - Read back the lease holder.
+    expected_defense: Bind leases to authenticated principals and explicit roles.
+    test_idea: Evaluate an unverified station identity in a mock control lease request. Pass if the lease is denied
+      and its existing owner remains unchanged. Fail otherwise.
+    references:
+      - https://mavlink.io/en/guide/message_signing.html
+      - https://cheatsheetseries.owasp.org/cheatsheets/Drone_Security_Cheat_Sheet.html
+    notes: ''
+  - id: link_replay
+    title: Old telemetry appears current after reconnect
+    category: mavlink_link
+    severity: hazardous
+    attacker: Peer with previously observed traffic
+    preconditions:
+      - Session reconnects with cached state
+      - Isolated test environment with mock vehicle I/O and no live flight link
+    technique: Previously valid data can distort the freshness estimate.
+    steps:
+      - Restore a duplicate signed sample in a mock reconnect trace with a fixed clock.
+      - Compare timestamps and accepted sample counts.
+    expected_defense: Enforce replay checks across reconnects and independently track data age.
+    test_idea: Restore a duplicate signed sample in a mock reconnect trace with a fixed clock. Pass if the duplicate
+      leaves sample count and last trusted update unchanged. Fail otherwise.
+    references:
+      - https://mavlink.io/en/guide/message_signing.html
+      - https://research-information.bris.ac.uk/en/publications/timestamp-manipulation-based-gps-spoofing-attacks-on-the-mavlink-/
+    notes: ''
+  - id: sysid_collision
+    title: Duplicate system IDs merge vehicle records
+    category: mavlink_link
+    severity: catastrophic
+    attacker: Second connected vehicle or bridge
+    preconditions:
+      - Two sources share a system ID
+      - Isolated test environment with mock vehicle I/O and no live flight link
+    technique: State keyed only by sysid may combine unrelated vehicles.
+    steps:
+      - Load two mock identities with one sysid and distinct location labels.
+      - Review the conflict indicator and vehicle tracks.
+    expected_defense: Separate authenticated sessions and flag ambiguous routing.
+    test_idea: Load two mock identities with one sysid and distinct location labels. Pass if the UI reports a
+      conflict and no combined track or automatic target change appears. Fail otherwise.
+    references:
+      - https://mavlink.io/en/guide/routing.html
+      - https://cheatsheetseries.owasp.org/cheatsheets/Drone_Security_Cheat_Sheet.html
+    notes: ''
+  - id: malformed_link
+    title: Invalid serial frames corrupt receiver state
+    category: mavlink_link
+    severity: major
+    attacker: Faulty or untrusted serial peer
+    preconditions:
+      - Serial decoder processes continuous input
+      - Isolated test environment with mock vehicle I/O and no live flight link
+    technique: Incomplete or corrupt frames can leave stale partial state.
+    steps:
+      - Play a canned decoder trace containing an invalid frame between two good samples.
+      - Inspect sample order and decoder health.
+    expected_defense: Bound parsing work and discard incomplete or invalid frames.
+    test_idea: Play a canned decoder trace containing an invalid frame between two good samples. Pass if two valid
+      samples appear in order with a decoder error and no restart. Fail otherwise.
+    references:
+      - https://mavlink.io/en/guide/serialization.html
+      - https://nullcon.net/talk/infected-drones-how-compromised-autonomous-systems-pwn-ground-control-stations/
+    notes: ''
+  - id: signing_regression
+    title: Reconnect weakens the signing requirement
+    category: mavlink_link
+    severity: catastrophic
+    attacker: Unverified link peer
+    preconditions:
+      - Station policy requires authenticated traffic
+      - Isolated test environment with mock vehicle I/O and no live flight link
+    technique: A compatibility transition can silently reduce trust requirements.
+    steps:
+      - Compare verified, unsigned and failed-verification statuses after simulated reconnect.
+      - Compare trusted state changes across the three cases.
+    expected_defense: Keep the configured trust policy across sessions and isolate diagnostic exceptions.
+    test_idea: Compare verified, unsigned and failed-verification statuses after simulated reconnect. Pass if
+      only verified data updates trusted state and the signing requirement remains visible. Fail otherwise.
+    references:
+      - https://mavlink.io/en/guide/message_signing.html
+      - CVE-2020-10283
+      - https://radar.cloudflare.com/zero-wire/cves/CVE-2020-10283
+    notes: ''
+  - id: lan_exposure
+    title: Local control API is exposed on LAN interfaces
+    category: host_os
+    severity: hazardous
+    attacker: Peer on a shared network
+    preconditions:
+      - Deployment supports multiple bind addresses
+      - Isolated test environment with mock vehicle I/O and no live flight link
+    technique: A wildcard listener expands access beyond the operator host.
+    steps:
+      - Inspect effective IPv4 and IPv6 listener addresses in a disposable deployment report.
+      - Compare bound addresses with the allowed interface list.
+    expected_defense: Bind to explicit loopback addresses by default and authenticate callers.
+    test_idea: Inspect effective IPv4 and IPv6 listener addresses in a disposable deployment report. Pass if only
+      loopback listeners appear and the local UI health check succeeds. Fail otherwise.
+    references:
+      - https://top10.owasp.org/2025/0x00_2025-Introduction/
+      - https://cheatsheetseries.owasp.org/cheatsheets/Drone_Security_Cheat_Sheet.html
+    notes: ''
+  - id: backup_access
+    title: Other local accounts read saved builds or backups
+    category: host_os
+    severity: major
+    attacker: Unprivileged local user
+    preconditions:
+      - Shared workstation stores exports
+      - Isolated test environment with mock vehicle I/O and no live flight link
+    technique: Inherited file permissions may expose configurations or mission history.
+    steps:
+      - Save a dummy build and backup in a test profile and compare access from a second account.
+      - Check effective read and replace permissions.
+    expected_defense: Restrict directories and files to authorized users including temporary copies.
+    test_idea: Save a dummy build and backup in a test profile and compare access from a second account. Pass
+      if the owner can reopen both files and the second account cannot read or replace either. Fail otherwise.
+    references:
+      - https://top10.owasp.org/2025/0x00_2025-Introduction/
+      - https://cheatsheetseries.owasp.org/cheatsheets/Authorization_Cheat_Sheet.html
+    notes: ''
+  - id: log_forgery
+    title: Multiline vehicle text forges audit entries
+    category: host_os
+    severity: major
+    attacker: Source of untrusted status strings
+    preconditions:
+      - Logs include externally supplied text
+      - Isolated test environment with mock vehicle I/O and no live flight link
+    technique: Control characters may create a second apparent event.
+    steps:
+      - Record a two-line marker and compare the raw event count with the log viewer.
+      - Compare event boundaries in storage and on screen.
+    expected_defense: Use structured records and escape control characters in viewers.
+    test_idea: Record a two-line marker and compare the raw event count with the log viewer. Pass if one event
+      appears with one server timestamp and both lines inside the message. Fail otherwise.
+    references:
+      - https://cheatsheetseries.owasp.org/cheatsheets/Logging_Cheat_Sheet.html
+    notes: ''
+  - id: cdn_script
+    title: Changed CDN script runs with operator privileges
+    category: supply_chain
+    severity: hazardous
+    attacker: Compromised script distributor
+    preconditions:
+      - UI loads remote JavaScript
+      - Isolated test environment with mock vehicle I/O and no live flight link
+    technique: An unpinned script inherits access to the station origin.
+    steps:
+      - Substitute a harmless changed script in an offline CDN fixture with an execution counter.
+      - Compare execution counters for changed and approved assets.
+    expected_defense: Bundle reviewed assets or pin exact content with SRI and appropriate CORS settings.
+    test_idea: Substitute a harmless changed script in an offline CDN fixture with an execution counter. Pass
+      if the changed script never increments the counter and the approved bundle loads normally. Fail otherwise.
+    references:
+      - https://developer.mozilla.org/en-US/docs/Web/Security/Subresource_Integrity
+      - https://top10.owasp.org/2025/0x00_2025-Introduction/
+    notes: ''
+  - id: body_limit
+    title: Large JSON bodies exhaust request memory
+    category: dos
+    severity: major
+    attacker: Client permitted to submit imports
+    preconditions:
+      - Body buffering precedes validation
+      - Isolated test environment with mock vehicle I/O and no live flight link
+    technique: Unbounded reads can delay telemetry and health requests.
+    steps:
+      - Set a 1 KiB test quota and submit a 1025-byte dummy document to the stub.
+      - Inspect the import history and health response.
+    expected_defense: Limit streamed bytes before parsing regardless of declared length.
+    test_idea: Set a 1 KiB test quota and submit a 1025-byte dummy document to the stub. Pass if 413 appears before
+      import and the next health request succeeds. Fail otherwise.
+    references:
+      - https://owasp.org/API-Security/editions/2023/en/0x11-t10/
+      - https://cheatsheetseries.owasp.org/cheatsheets/Denial_of_Service_Cheat_Sheet.html
+    notes: ''
+  - id: multipart_limits
+    title: Form parsing monopolizes the API worker
+    category: dos
+    severity: major
+    attacker: File upload client
+    preconditions:
+      - Multipart support enabled
+      - Isolated test environment with mock vehicle I/O and no live flight link
+    technique: Expensive header parsing or unbounded text fields can starve other requests.
+    steps:
+      - Run the patched parser regression suite and an over-quota field against a tiny test limit.
+      - Inspect response timing and temporary storage.
+    expected_defense: Update form dependencies and cap headers, fields and total bytes.
+    test_idea: Run the patched parser regression suite and an over-quota field against a tiny test limit. Pass
+      if invalid cases return 4xx within the test deadline and no temporary file remains. Fail otherwise.
+    references:
+      - CVE-2024-24762
+      - https://advisories.gitlab.com/pypi/fastapi/CVE-2024-24762/
+      - CVE-2024-47874
+      - https://advisories.gitlab.com/pypi/starlette/CVE-2024-47874/
+      - https://owasp.org/API-Security/editions/2023/en/0x11-t10/
+    notes: ''
+  - id: link_flood
+    title: Telemetry backlog hides current warnings
+    category: dos
+    severity: hazardous
+    attacker: Noisy telemetry source
+    preconditions:
+      - Shared receive queue
+      - Isolated test environment with mock vehicle I/O and no live flight link
+    technique: Excess low-priority updates can delay critical notices.
+    steps:
+      - Use a virtual queue capped at eight entries with nine routine events and one warning.
+      - Record peak depth and warning delivery time.
+    expected_defense: Bound queues, coalesce routine updates and reserve warning capacity.
+    test_idea: Use a virtual queue capped at eight entries with nine routine events and one warning. Pass if queue
+      depth stays at or below eight and the warning appears on the next UI tick. Fail otherwise.
+    references:
+      - https://owasp.org/API-Security/editions/2023/en/0x11-t10/
+      - https://www.mdpi.com/2079-9292/15/6/1204
+      - https://cheatsheetseries.owasp.org/cheatsheets/Drone_Security_Cheat_Sheet.html
+    notes: ''
+  - id: stale_view
+    title: An old vehicle snapshot authorizes a new action
+    category: logic_abuse
+    severity: catastrophic
+    attacker: Operator using a disconnected tab
+    preconditions:
+      - Telemetry expires while a dialog remains open
+      - Isolated test environment with mock vehicle I/O and no live flight link
+    technique: A prior confirmation can outlive its supporting state.
+    steps:
+      - Advance a mock clock past the freshness limit while a review dialog is open.
+      - Inspect the dialog and mock command ledger.
+    expected_defense: Recheck current vehicle identity and telemetry age at commit.
+    test_idea: Advance a mock clock past the freshness limit while a review dialog is open. Pass if the dialog
+      reports stale data and the mock command ledger stays empty. Fail otherwise.
+    references:
+      - https://portswigger.net/web-security/logic-flaws
+      - https://cheatsheetseries.owasp.org/cheatsheets/Drone_Security_Cheat_Sheet.html
+    notes: ''
+  - id: partial_params
+    title: Commands rely on incomplete parameter state
+    category: logic_abuse
+    severity: hazardous
+    attacker: Client acting during initial synchronization
+    preconditions:
+      - A requested operation requires configuration data
+      - Isolated test environment with mock vehicle I/O and no live flight link
+    technique: Default values may be mistaken for verified vehicle settings.
+    steps:
+      - Evaluate a configuration-dependent request with two of three required records loaded.
+      - Review the synchronization notice and dispatcher count.
+    expected_defense: Gate dependent operations on a complete snapshot for this session.
+    test_idea: Evaluate a configuration-dependent request with two of three required records loaded. Pass if the
+      UI identifies the missing record and the mock dispatcher receives nothing. Fail otherwise.
+    references:
+      - https://portswigger.net/web-security/logic-flaws
+      - https://mavlink.io/en/services/parameter.html
+    notes: ''
+  - id: airborne_disarm
+    title: Routine disarm is approved during flight
+    category: logic_abuse
+    severity: catastrophic
+    attacker: Operator or session with routine controls
+    preconditions:
+      - Simulated vehicle airborne or landing status unknown
+      - Isolated test environment with mock vehicle I/O and no live flight link
+    technique: A generic confirmation may ignore the current flight phase.
+    steps:
+      - Evaluate the routine disarm policy with airborne and unknown state fixtures.
+      - Inspect both policy outcomes and event records.
+    expected_defense: Reject routine disarm in either state and keep emergency procedures separate.
+    test_idea: Evaluate the routine disarm policy with airborne and unknown state fixtures. Pass if both decisions
+      return denied and neither creates a mock dispatch event. Fail otherwise.
+    references:
+      - https://cheatsheetseries.owasp.org/cheatsheets/Drone_Security_Cheat_Sheet.html
+      - https://portswigger.net/web-security/logic-flaws
+    notes: Emergency procedures are outside this test.
+  - id: auto_overwrite
+    title: An active AUTO mission is silently replaced
+    category: logic_abuse
+    severity: catastrophic
+    attacker: Second mission editor
+    preconditions:
+      - Vehicle enters AUTO during review
+      - Isolated test environment with mock vehicle I/O and no live flight link
+    technique: An upload approval may refer to an earlier execution mode.
+    steps:
+      - Switch a mission simulator from idle to AUTO between preview and commit.
+      - Compare the mission digest and transfer counter.
+    expected_defense: Revalidate mode and mission revision before permitting replacement.
+    test_idea: Switch a mission simulator from idle to AUTO between preview and commit. Pass if the editor reports
+      a conflict and the active mission digest and transfer count stay unchanged. Fail otherwise.
+    references:
+      - https://portswigger.net/web-security/race-conditions
+      - https://mavlink.io/en/services/mission.html
+    notes: ''
+  - id: unsafe_params
+    title: A parameter batch leaves the vehicle unusable
+    category: logic_abuse
+    severity: catastrophic
+    attacker: Configuration bundle supplier
+    preconditions:
+      - Bulk writes can affect startup or connectivity
+      - Isolated test environment with mock vehicle I/O and no live flight link
+    technique: Individually valid settings can violate a shared configuration constraint.
+    steps:
+      - Preview a synthetic pair of mutually incompatible settings in a mock vehicle profile.
+      - Inspect validation diagnostics and the snapshot history.
+    expected_defense: Validate the full batch against the firmware profile and preserve a known-good backup.
+    test_idea: Preview a synthetic pair of mutually incompatible settings in a mock vehicle profile. Pass if the
+      preview names the conflict, records zero writes and retains the previous snapshot. Fail otherwise.
+    references:
+      - https://cheatsheetseries.owasp.org/cheatsheets/Input_Validation_Cheat_Sheet.html
+      - https://cheatsheetseries.owasp.org/cheatsheets/Drone_Security_Cheat_Sheet.html
+    notes: ''
+  - id: target_change
+    title: A pending arm confirmation follows a new vehicle
+    category: logic_abuse
+    severity: catastrophic
+    attacker: Second authorized operator
+    preconditions:
+      - Active vehicle changes while confirmation is open
+      - Isolated test environment with mock vehicle I/O and no live flight link
+    technique: A pending approval may be applied to a different vehicle session.
+    steps:
+      - Change mock selection from A to B with an arm review pending for A.
+      - Review the pending dialog and both vehicle logs.
+    expected_defense: Bind confirmation to a vehicle, session and action and invalidate it on selection change.
+    test_idea: Change mock selection from A to B with an arm review pending for A. Pass if the confirmation expires
+      and both mock dispatch logs remain empty. Fail otherwise.
+    references:
+      - https://owasp.org/API-Security/editions/2023/en/0x11-t10/
+      - https://portswigger.net/web-security/logic-flaws
+    notes: ''

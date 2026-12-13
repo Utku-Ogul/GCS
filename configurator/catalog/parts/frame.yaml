@@ -1,0 +1,28 @@
+id: frame
+title: Gövde (Frame)
+required: true
+max_instances: 1
+fields:
+  - {id: frame_class, label: Gövde sınıfı, type: select, default: 1, param: FRAME_CLASS, options: [
+      {value: 1, label: Quad (4 motor)}, {value: 2, label: Hexa (6 motor)}, {value: 3, label: Octa (8 motor)},
+      {value: 4, label: OctaQuad / X8 (8 motor)}, {value: 5, label: Y6 (6 motor)}, {value: 7, label: Tri (3 motor)},
+      {value: 12, label: DodecaHexa (12 motor)}, {value: 14, label: Deca (10 motor)},
+      {value: 15, label: "Özel gövde (motor matrisi, Lua)"}]}
+  - {id: frame_type, label: Motor düzeni, type: select, default: 1, param: FRAME_TYPE,
+     show_if: {frame_class: [1, 2, 3, 4, 5, 7, 12, 14]}, options: [
+      {value: 1, label: X}, {value: 0, label: Plus (+)}, {value: 3, label: H}, {value: 2, label: V},
+      {value: 4, label: V-Tail}, {value: 5, label: A-Tail}, {value: 10, label: Y6B}, {value: 11, label: Y6F},
+      {value: 12, label: BetaFlight X}, {value: 18, label: BetaFlight X (ters)}, {value: 13, label: DJI X},
+      {value: 14, label: Saat yönü X}, {value: 15, label: I}, {value: 19, label: Y4}]}
+  - {id: motors, label: Motorlar, type: motors, show_if: {frame_class: 15},
+     help: "Her motor: kollar arası açı (0° = burun, saat yönünde +), merkeze uzaklık ve dönüş yönü. Sıra = çıkış sırası.",
+     default: [{angle: 45, dist: 1, dir: ccw}, {angle: 135, dist: 1, dir: cw}, {angle: 225, dist: 1, dir: ccw}, {angle: 315, dist: 1, dir: cw}]}
+  - {id: custom_name, label: Özel gövde adı, type: text, default: "GCS ozel govde", show_if: {frame_class: 15}}
+  - {id: motor_output_start, label: İlk motor çıkışı, type: number, default: 1, min: 1, max: 16, step: 1,
+     help: "Motorlar 1. çıkıştan başlamıyorsa (ör. Cube'da AUX1 = 9). 1 ise ArduPilot varsayılanı kalır."}
+  - {id: wheelbase_mm, label: Dingil mesafesi (bilgi), type: number, default: null, min: 50, max: 3000, step: 1, unit: mm}
+  - {id: auw_g, label: Kalkış ağırlığı (bilgi), type: number, default: null, min: 50, max: 50000, step: 10, unit: g}
+  # --- gelişmiş
+  - {id: safe_time, label: "Güvenli disarm süresi", type: number, default: null, advanced: true, min: 0, max: 5, step: 0.1, unit: s, param: MOT_SAFE_TIME}
+presets:
+  - {id: generic_quad_x, name: Genel Quad X, values: {frame_class: 1, frame_type: 1}, sources: []}

@@ -1,0 +1,619 @@
+# Uçuş kontrolcüsü araştırma verisi
+# Birincil kaynak: ArduPilot kaynak ağacı, etiket Copter-4.7.3
+#   libraries/AP_HAL_ChibiOS/hwdef/<BOARD>/{hwdef.dat,README.md,defaults.parm}
+# Port etiketleri README / hwdef yorumlarından alınmıştır. README olmayan kartlarda
+# hwdef.dat içindeki yorumlar (# telem1, # GPS1 ...) kullanılmış ve verify: true verilmiştir.
+# Batarya katsayıları: hwdef HAL_BATT_*; defaults.parm bunları eziyorsa (ör. Cube güç modülü)
+# firmware'in gerçek varsayılanı olan defaults.parm değeri yazılmış ve notta belirtilmiştir.
+# bdshot_outputs: BIDIR işaretli kanal çiftleri (CH1/CH2, CH3/CH4 aynı DMA çiftini paylaşır)
+# ve README ifadeleri; "-bdshot" ayrı firmware'leri notlarda.
+presets:
+  # ---------------------------------------------------------------- CubePilot
+  - id: cubeorange
+    name: CubePilot Cube Orange
+    vendor: CubePilot
+    specs:
+      mcu: STM32H743 + IOMCU
+      imu: ICM20602, ICM20948 (x2) / ICM20649
+      baro: MS5611 x2
+    values:
+      ports: "TELEM1=1, TELEM2=2, GPS1=3, GPS2=4, CONS=5"
+      iomcu: true
+      can_ports: 2
+      motor_outputs: 14
+      bdshot_outputs: "yok (CubeOrange-bdshot: AUX1-6 = 9-14)"
+      batt_volt_pin: 14
+      batt_curr_pin: 15
+      board_volt_mult: 12.02
+      board_amp_pervlt: 39.877
+      hwdef: CubeOrange
+    sources:
+      - libraries/AP_HAL_ChibiOS/hwdef/CubeOrange/hwdef.dat
+      - libraries/AP_HAL_ChibiOS/hwdef/CubeOrange/hwdef.inc
+      - libraries/AP_HAL_ChibiOS/hwdef/CubeOrange/README.md
+      - libraries/AP_HAL_ChibiOS/hwdef/CubeOrange/defaults.parm
+    notes: "TELEM1/TELEM2 RTS/CTS akış kontrollü, diğerleri değil. CONS (UART7) eski debug portu, varsayılan MAVLink 57600. IOMCU UART (USART6) dahili. MAIN 1-8 IO üzerinden DShot (çift yönlü değil). hwdef katsayısı 10.1/17.0; defaults.parm Cube güç modülü için 12.02/39.877 yapar. Çift yönlü DShot için CubeOrange-bdshot firmware'i."
+    verify: false
+
+  - id: cubeorangeplus
+    name: CubePilot Cube Orange+
+    vendor: CubePilot
+    specs:
+      mcu: STM32H757 + IOMCU
+      imu: ICM42688 / ICM20948 / ICM20649 / ICM45686 (revizyona göre)
+      baro: MS5611 x2
+    values:
+      ports: "TELEM1=1, TELEM2=2, GPS1=3, GPS2=4, CONS=5"
+      iomcu: true
+      can_ports: 2
+      motor_outputs: 14
+      bdshot_outputs: "yok (CubeOrangePlus-bdshot: AUX1-6 = 9-14)"
+      batt_volt_pin: 14
+      batt_curr_pin: 15
+      board_volt_mult: 12.02
+      board_amp_pervlt: 39.877
+      hwdef: CubeOrangePlus
+    sources:
+      - libraries/AP_HAL_ChibiOS/hwdef/CubeOrangePlus/hwdef.dat
+      - libraries/AP_HAL_ChibiOS/hwdef/CubeOrange/hwdef.inc
+      - libraries/AP_HAL_ChibiOS/hwdef/CubeOrangePlus/README.md
+      - libraries/AP_HAL_ChibiOS/hwdef/CubeOrangePlus/defaults.parm
+    notes: "Cube Orange ile aynı port düzeni. TELEM1/TELEM2 RTS/CTS'li. IOMCU UART (USART6) dahili. hwdef 10.1/17.0; defaults.parm 12.02/39.877 (Cube güç modülü). Çift yönlü DShot için CubeOrangePlus-bdshot."
+    verify: false
+
+  - id: cubeblack
+    name: CubePilot Cube Black
+    vendor: CubePilot
+    specs:
+      mcu: STM32F427 + IOMCU
+      imu: MPU9250/ICM20602, LSM9DS0/ICM20948, MPU9250
+      baro: MS5611 x2
+    values:
+      ports: "TELEM1=1, TELEM2=2, GPS1=3, GPS2=4, CONS=5"
+      iomcu: true
+      can_ports: 2
+      motor_outputs: 14
+      bdshot_outputs: "yok"
+      batt_volt_pin: 2
+      batt_curr_pin: 3
+      board_volt_mult: 12.02
+      board_amp_pervlt: 39.877
+      hwdef: CubeBlack
+    sources:
+      - libraries/AP_HAL_ChibiOS/hwdef/CubeBlack/hwdef.dat
+      - libraries/AP_HAL_ChibiOS/hwdef/fmuv3/hwdef.dat
+      - libraries/AP_HAL_ChibiOS/hwdef/CubeBlack/README.md
+      - libraries/AP_HAL_ChibiOS/hwdef/CubeBlack/defaults.parm
+    notes: "fmuv3 tabanlı. TELEM1/TELEM2 RTS/CTS'li. IOMCU UART (USART6) dahili. MAIN çıkışlarında IO DShot var, çift yönlü değil. hwdef 10.1/17.0; defaults.parm 12.02/39.877."
+    verify: false
+
+  - id: fmuv3
+    name: Pixhawk FMUv3 (genel; Pixhawk1 / Cube F4)
+    vendor: Generic
+    specs:
+      mcu: STM32F427 + IOMCU
+    values:
+      ports: "TELEM1=1, TELEM2=2, GPS1=3, GPS2=4, CONS=5"
+      iomcu: true
+      can_ports: 2
+      motor_outputs: 14
+      bdshot_outputs: "yok (fmuv3-bdshot: AUX1-4 = 9-12)"
+      batt_volt_pin: 2
+      batt_curr_pin: 3
+      board_volt_mult: 10.1
+      board_amp_pervlt: 17.0
+      hwdef: fmuv3
+    sources:
+      - libraries/AP_HAL_ChibiOS/hwdef/fmuv3/hwdef.dat
+      - libraries/AP_HAL_ChibiOS/hwdef/fmuv3-bdshot/hwdef.dat
+    notes: "Port isimleri hwdef yorumlarından: SERIAL1 telem1, SERIAL2 telem2, SERIAL3 GPS, SERIAL4 GPS2, SERIAL5 ek UART (debug konsolu). TELEM1/TELEM2 RTS/CTS'li. README yok; GPS2/CONS etiketi kart üreticisine göre değişebilir. Cube Black için 'cubeblack' presetini kullanın."
+    verify: true
+
+  - id: cuberedprimary
+    name: CubePilot Cube Red (Primary)
+    vendor: CubePilot
+    specs:
+      mcu: STM32H757 (Primary) + CubeRedSecondary (IO)
+      imu: ICM42688 x2, ICM20649 / ICM45686
+      baro: MS5611 x2
+    values:
+      ports: "TELEM1=1, TELEM2=2, GPS1=3, GPS2=4, CONS=5"
+      iomcu: true
+      can_ports: 2
+      motor_outputs: 14
+      bdshot_outputs: "AUX1-6 (9-14)"
+      batt_volt_pin: 14
+      batt_curr_pin: 15
+      board_volt_mult: 12.02
+      board_amp_pervlt: 39.877
+      hwdef: CubeRedPrimary
+    sources:
+      - libraries/AP_HAL_ChibiOS/hwdef/CubeRedPrimary/hwdef.dat
+      - libraries/AP_HAL_ChibiOS/hwdef/CubeRedPrimary/defaults.parm
+      - libraries/AP_HAL_ChibiOS/hwdef/CubeRedSecondary-IO/hwdef.dat
+    notes: "README yok; etiketler UART sırasından yorumlandı: SERIAL1 USART2 (RTS/CTS), SERIAL2 USART6 (RTS/CTS), SERIAL3 USART3, SERIAL4 UART4, SERIAL5 UART8 (defaults.parm MAVLink 57600, CONS varsayıldı). SERIAL7 (UART7) Secondary/IO ile dahili bağlantı, kullanılamaz. SERIAL6 USB2. FMU çıkışları 1-6 BIDIR. CAN-FD destekli."
+    verify: true
+
+  # ---------------------------------------------------------------- Holybro
+  - id: pixhawk6x
+    name: Holybro Pixhawk 6X
+    vendor: Holybro
+    specs:
+      mcu: STM32H743 (hwdef) + IOMCU
+      imu: ICM42688 + BMI088 + ICM42670 (revizyona göre; Rev6/Rev8 ICM45686/IIM42652/LSM6DSV/ADIS16470)
+      baro: BMP388 x2 / BMP581 / ICP201XX
+    values:
+      ports: "TELEM1=1, TELEM2=2, GPS1=3, GPS2=4, TELEM3=5, UART4=6, DEBUG=7"
+      iomcu: true
+      can_ports: 2
+      motor_outputs: 16
+      bdshot_outputs: "MAIN1-8 (IOMCU); AUX için Pixhawk6X-bdshot: AUX1-6 (9-14)"
+      hwdef: Pixhawk6X
+    sources:
+      - libraries/AP_HAL_ChibiOS/hwdef/Pixhawk6X/hwdef.dat
+      - libraries/AP_HAL_ChibiOS/hwdef/Pixhawk6X-bdshot/hwdef.dat
+    notes: "README yok; etiketler hwdef yorumlarından. TELEM1/2/3 RTS/CTS'li. DEBUG = USART3. IOMCU UART (USART6) dahili. Batarya dijital güç modülü (INA226, BATT_MONITOR=21), analog pin tanımı yok. Aynı firmware CUAV V6X (v1) için de geçerli (BOARD_MATCH FMUV6_BOARD_CUAV_6X). UART4 konnektörü baseboard'a göre I2C ile birlikte olabilir."
+    verify: true
+
+  - id: pixhawk6c
+    name: Holybro Pixhawk 6C
+    vendor: Holybro
+    specs:
+      mcu: STM32H743 + IOMCU
+      imu: ICM42688 + BMI055/BMI088 (yeni rev. LSM6DSV)
+      baro: MS5611 / BMP388
+    values:
+      ports: "TELEM1=1, TELEM2=2, GPS1=3, GPS2=4, TELEM3=5, DEBUG=6"
+      iomcu: true
+      can_ports: 2
+      motor_outputs: 16
+      bdshot_outputs: "MAIN1-8 (IOMCU); AUX için Pixhawk6C-bdshot: AUX1-8 (9-16)"
+      batt_volt_pin: 8
+      batt_curr_pin: 4
+      board_volt_mult: 18.18
+      board_amp_pervlt: 36.36
+      hwdef: Pixhawk6C
+    sources:
+      - libraries/AP_HAL_ChibiOS/hwdef/Pixhawk6C/hwdef.dat
+      - libraries/AP_HAL_ChibiOS/hwdef/Pixhawk6C/defaults.parm
+      - libraries/AP_HAL_ChibiOS/hwdef/Pixhawk6C-bdshot/hwdef.dat
+    notes: "README yok; etiketler hwdef yorumlarından. TELEM1/TELEM2 RTS/CTS'li; TELEM3 (USART2) akış kontrolsüz. DEBUG = USART3. IOMCU UART (USART6) dahili. defaults.parm BATT_MONITOR=4, BATT2 pin 5/14. Holybro Pix32 v6 için ayrı hwdef yok (muhtemelen bu firmware, doğrulanmadı)."
+    verify: true
+
+  - id: pixhawk5x
+    name: Holybro Pixhawk 5X
+    vendor: Holybro
+    specs:
+      mcu: STM32F767 + IOMCU
+      imu: ICM42688, ICM20649, ICM20602
+      baro: BMP388 x2
+    values:
+      ports: "TELEM1=1, TELEM2=2, GPS1=3, GPS2=4, TELEM3=5, UART4=6, DEBUG=7"
+      iomcu: true
+      can_ports: 2
+      motor_outputs: 16
+      bdshot_outputs: "yok"
+      hwdef: Pixhawk5X
+    sources:
+      - libraries/AP_HAL_ChibiOS/hwdef/Pixhawk5X/hwdef.dat
+    notes: "README yok; etiketler hwdef yorumlarından (UART4 'spare'). TELEM1/2/3 RTS/CTS'li. IOMCU UART (USART6) dahili; MAIN'de IO DShot (çift yönlü değil). Batarya dijital (INA226, BATT_MONITOR=21), analog pin tanımı yok."
+    verify: true
+
+  - id: pixhawk4
+    name: Holybro Pixhawk 4
+    vendor: Holybro
+    specs:
+      mcu: STM32F767 + IOMCU
+      imu: ICM20689, BMI055/BMI088
+      baro: MS5611
+    values:
+      ports: "TELEM1=1, TELEM2=2, GPS1=3, UART_I2CB=4, UART6=5, DEBUG=6"
+      iomcu: true
+      can_ports: 2
+      motor_outputs: 16
+      bdshot_outputs: "yok (Pixhawk4-bdshot: AUX1-4 = 9-12)"
+      batt_volt_pin: 0
+      batt_curr_pin: 1
+      board_volt_mult: 18.182
+      board_amp_pervlt: 36.364
+      hwdef: Pixhawk4
+    sources:
+      - libraries/AP_HAL_ChibiOS/hwdef/Pixhawk4/hwdef.dat
+      - libraries/AP_HAL_ChibiOS/hwdef/Pixhawk4/README.md
+      - libraries/AP_HAL_ChibiOS/hwdef/Pixhawk4/defaults.parm
+      - libraries/AP_HAL_ChibiOS/hwdef/Pixhawk4-bdshot/hwdef.dat
+    notes: "TELEM1/TELEM2 RTS/CTS'li ama defaults.parm BRD_SER1/2_RTSCTS=0. SERIAL4 'UART & I2C B' konnektörü (GPS2 olarak kullanılır, I2C ile paylaşımlı). SERIAL5 UART6 README'de 'spare' (fiziksel etiket belirsiz). DEBUG = UART7. IOMCU UART (UART8) dahili."
+    verify: true
+
+  - id: kakuteh7
+    name: Holybro Kakute H7
+    vendor: Holybro
+    specs:
+      mcu: STM32H743
+      imu: MPU6000 / ICM42688 / BMI270 / LSM6DSV
+      baro: BMP280 / SPL06
+    values:
+      ports: "UART1=1, UART2=2, UART3=3, UART4=4, UART6=6, UART7=7"
+      iomcu: false
+      can_ports: 0
+      motor_outputs: 9
+      bdshot_outputs: "yok (KakuteH7-bdshot: 1-4)"
+      batt_volt_pin: 10
+      batt_curr_pin: 11
+      board_volt_mult: 11.0
+      board_amp_pervlt: 59.5
+      hwdef: KakuteH7
+    sources:
+      - libraries/AP_HAL_ChibiOS/hwdef/KakuteH7/hwdef.dat
+      - libraries/AP_HAL_ChibiOS/hwdef/KakuteH7/README.md
+      - libraries/AP_HAL_ChibiOS/hwdef/KakuteH7-bdshot/hwdef.dat
+    notes: "Pad etiketleri Rn/Tn. UART1 Telem1, UART2 Telem2 (dahili Bluetooth modülüne bağlı), UART3 GPS. SERIAL5 yok. RC girişi R6 (UART6_RX). M9 LED şerit çıkışı. README katsayıları (10.1/17.0) hwdef'ten (11.0/59.5) farklı; hwdef değeri yazıldı. Akış kontrolü yok."
+    verify: true
+
+  - id: kakuteh7mini
+    name: Holybro Kakute H7 Mini
+    vendor: Holybro
+    specs:
+      mcu: STM32H743
+      imu: MPU6000 / ICM42688 / LSM6DSV
+      baro: BMP280 / SPL06
+    values:
+      ports: "UART1=1, UART2=2, UART3=3, UART4=4, UART6=6, UART7=7"
+      iomcu: false
+      can_ports: 0
+      motor_outputs: 9
+      bdshot_outputs: "1-4"
+      batt_volt_pin: 10
+      batt_curr_pin: 11
+      board_volt_mult: 11.1
+      board_amp_pervlt: 59.5
+      hwdef: KakuteH7Mini
+    sources:
+      - libraries/AP_HAL_ChibiOS/hwdef/KakuteH7Mini/hwdef.dat
+      - libraries/AP_HAL_ChibiOS/hwdef/KakuteH7Mini/README.md
+    notes: "Pad etiketleri Rn/Tn. UART1 DJI VTX, UART3 GPS, UART6 RC (varsayılan RCIN), UART7 ESC telemetrisi (yalnız RX). SERIAL5 yok. M9 LED. Akış kontrolü yok. KakuteH7Mini-Nand varyantı da var."
+    verify: false
+
+  - id: kakuteh7v2
+    name: Holybro Kakute H7 V2
+    vendor: Holybro
+    specs:
+      mcu: STM32H743
+      imu: BMI270
+      baro: BMP280 / SPL06
+    values:
+      ports: "UART1=1, UART2=2, UART3=3, UART4=4, UART6=6, UART7=7"
+      iomcu: false
+      can_ports: 0
+      motor_outputs: 9
+      bdshot_outputs: "1-8"
+      batt_volt_pin: 10
+      batt_curr_pin: 11
+      board_volt_mult: 11.0
+      board_amp_pervlt: 59.5
+      hwdef: KakuteH7v2
+    sources:
+      - libraries/AP_HAL_ChibiOS/hwdef/KakuteH7v2/hwdef.dat
+      - libraries/AP_HAL_ChibiOS/hwdef/KakuteH7-bdshot/hwdef.dat
+      - libraries/AP_HAL_ChibiOS/hwdef/KakuteH7/hwdef.dat
+      - libraries/AP_HAL_ChibiOS/hwdef/KakuteH7v2/README.md
+    notes: "KakuteH7-bdshot üzerine kurulu. UART1 DJI RX, UART2 Telem2 (dahili Bluetooth), UART3 VTX, UART4 GPS, UART6 RC, UART7 ESC telemetrisi. SERIAL5 yok. İkinci batarya girişi (BATT2 pin 17/4). README katsayıları (10.1/17.0) hwdef'ten farklı; hwdef yazıldı."
+    verify: true
+
+  # ---------------------------------------------------------------- Durandal
+  - id: durandal
+    name: Holybro Durandal
+    vendor: Holybro
+    specs:
+      mcu: STM32H743 + IOMCU
+      imu: ICM20689, BMI088/BMI055, ICM20602
+      baro: MS5611
+    values:
+      ports: "TELEM1=1, TELEM2=2, GPS1=3, TELEM4=4, TELEM3=5, DEBUG=6"
+      iomcu: true
+      can_ports: 2
+      motor_outputs: 16
+      bdshot_outputs: "yok (Durandal-bdshot: AUX1-4 = 9-12)"
+      batt_volt_pin: 16
+      batt_curr_pin: 17
+      board_volt_mult: 18.182
+      board_amp_pervlt: 36.364
+      hwdef: Durandal
+    sources:
+      - libraries/AP_HAL_ChibiOS/hwdef/Durandal/hwdef.dat
+      - libraries/AP_HAL_ChibiOS/hwdef/Durandal/README.md
+      - libraries/AP_HAL_ChibiOS/hwdef/Durandal-bdshot/hwdef.dat
+    notes: "TELEM1/2/3 RTS/CTS'li. SERIAL4 = UART4 'GPS2, Telem4/I2C' (I2C ile aynı konnektör). DEBUG = UART7. SERIAL7 USB2 (atlandı). IOMCU UART (UART8) dahili."
+    verify: true
+
+  # ---------------------------------------------------------------- CUAV
+  - id: cuav_x7
+    name: CUAV X7 / X7+
+    vendor: CUAV
+    specs:
+      mcu: STM32H743
+      imu: ADIS16470 / ICM42688 / ICM20689 / BMI088 / ICM20649 (revizyona göre)
+      baro: MS5611 x2
+    values:
+      ports: "TELEM1=1, TELEM2=2, GPS1=3, GPS2=4, RC_IN=5, DEBUG=6"
+      iomcu: false
+      can_ports: 2
+      motor_outputs: 14
+      bdshot_outputs: "yok (CUAV-X7-bdshot: 1-4)"
+      batt_volt_pin: 16
+      batt_curr_pin: 17
+      board_volt_mult: 18.0
+      board_amp_pervlt: 24.0
+      hwdef: CUAV-X7
+    sources:
+      - libraries/AP_HAL_ChibiOS/hwdef/CUAV-X7/hwdef.dat
+      - libraries/AP_HAL_ChibiOS/hwdef/CUAV-X7/defaults.parm
+      - libraries/AP_HAL_ChibiOS/hwdef/CUAV-X7-bdshot/hwdef.dat
+    notes: "README yok; etiketler hwdef yorumlarından. TELEM1 (USART2) ve TELEM2 (USART6) RTS/CTS'li. SERIAL5 UART8 = SBUS/DSM RC portu. DEBUG = UART7. IOMCU yok, 14 çıkış doğrudan FMU. Batarya değerleri defaults.parm'dan (BATT_MONITOR=8, HAL_BATT_* tanımlı değil). CUAV-X7-ODID varyantı var."
+    verify: true
+
+  - id: cuav_nora
+    name: CUAV Nora / Nora+
+    vendor: CUAV
+    specs:
+      mcu: STM32H743
+      imu: ICM20689 / BMI088 / ICM42688 / ICM20649
+      baro: MS5611 x2
+    values:
+      ports: "TELEM1=1, TELEM2=2, GPS1=3, GPS2=4, RC_IN=5, DEBUG=6, UART3=7"
+      iomcu: false
+      can_ports: 2
+      motor_outputs: 14
+      bdshot_outputs: "yok (CUAV-Nora-bdshot: 1-8)"
+      batt_volt_pin: 16
+      batt_curr_pin: 17
+      board_volt_mult: 18.0
+      board_amp_pervlt: 24.0
+      hwdef: CUAV-Nora
+    sources:
+      - libraries/AP_HAL_ChibiOS/hwdef/CUAV-Nora/hwdef.dat
+      - libraries/AP_HAL_ChibiOS/hwdef/CUAV-Nora/defaults.parm
+      - libraries/AP_HAL_ChibiOS/hwdef/CUAV-Nora-bdshot/hwdef.dat
+    notes: "README yok; etiketler hwdef yorumlarından. TELEM1/TELEM2 RTS/CTS'li. SERIAL5 UART8 = SBUS/DSM RC portu. DEBUG = UART7. SERIAL7 = USART3 (fiziksel etiket belirsiz). Batarya değerleri defaults.parm'dan. CUAV-Nora-ODID varyantı var."
+    verify: true
+
+  - id: cuav_v6x_v2
+    name: CUAV V6X v2
+    vendor: CUAV
+    specs:
+      mcu: STM32H743 + IOMCU
+      imu: IIM42652, BMI088, ICM45686
+      baro: BMP581, ICP201XX
+    values:
+      ports: "TELEM1=1, TELEM2=2, GPS1=3, GPS2=4, TELEM3=5, UART4=6, DEBUG=7"
+      iomcu: true
+      can_ports: 2
+      motor_outputs: 16
+      bdshot_outputs: "MAIN1-8 (IOMCU), AUX1-6 (9-14)"
+      hwdef: CUAV-V6X-v2
+    sources:
+      - libraries/AP_HAL_ChibiOS/hwdef/CUAV-V6X-v2/hwdef.dat
+      - libraries/AP_HAL_ChibiOS/hwdef/CUAV-V6X-v2/README.md
+    notes: "GPS1 portu 'GPS&SAFETY'. TELEM1/2/3 RTS/CTS'li. DEBUG = USART3 (genel amaçlı kullanılabilir). IOMCU UART (USART6) dahili. Batarya dijital (INA226, BATT_MONITOR=21), analog pin tanımı yok. V6X v1 için ayrı hwdef yok; Pixhawk6X firmware'i CUAV 6X'i BOARD_MATCH ile destekliyor."
+    verify: false
+
+  # ---------------------------------------------------------------- ARK
+  - id: arkv6x
+    name: ARK Electronics ARKV6X
+    vendor: ARK Electronics
+    specs:
+      mcu: STM32H743
+      imu: IIM42652/IIM42653, ICM42688 x2 (revizyona göre)
+      baro: BMP388
+    values:
+      ports: "TELEM1=1, TELEM2=2, GPS1=3, GPS2=4, TELEM3=5, UART4=6, DEBUG=7, RC_IN=8"
+      iomcu: false
+      can_ports: 2
+      motor_outputs: 8
+      bdshot_outputs: "yok (ARKV6X-bdshot: 1-4)"
+      hwdef: ARKV6X
+    sources:
+      - libraries/AP_HAL_ChibiOS/hwdef/ARKV6X/hwdef.dat
+      - libraries/AP_HAL_ChibiOS/hwdef/ARKV6X-bdshot/hwdef.dat
+    notes: "README yok; etiketler hwdef yorumlarından. TELEM1/2/3 RTS/CTS'li. IOMCU kullanılmıyor; SERIAL8 = USART6 RC SBUS girişi (varsayılan RCIN). DEBUG = USART3. Batarya dijital (INA226, BATT_MONITOR=21)."
+    verify: true
+
+  # ---------------------------------------------------------------- Matek
+  - id: matekh743
+    name: Matek H743 (WING / SLIM / MINI)
+    vendor: Matek
+    specs:
+      mcu: STM32H743
+      imu: ICM42688 / ICM42605 / ICM20602 / MPU6000 (varyanta göre)
+      baro: MS5611 / DPS310 / BMP280
+    values:
+      ports: "UART7=1, UART1=2, UART2=3, UART3=4, UART8=5, UART4=6, UART6=7"
+      iomcu: false
+      can_ports: 1
+      motor_outputs: 13
+      bdshot_outputs: "yok (MatekH743-bdshot: 1-8)"
+      batt_volt_pin: 10
+      batt_curr_pin: 11
+      board_volt_mult: 11.0
+      board_amp_pervlt: 40.0
+      hwdef: MatekH743
+    sources:
+      - libraries/AP_HAL_ChibiOS/hwdef/MatekH743/hwdef.dat
+      - libraries/AP_HAL_ChibiOS/hwdef/MatekH743-bdshot/hwdef.dat
+    notes: "README yok; hwdef yorumları: UART7 telem1 (CTS/RTS'li), UART1 telem2, UART2 GPS1, UART3 GPS2, UART8/UART4 boş, UART6 RC girişi (RX6). Pad etiketleri TXn/RXn. Çıkış 13 = LED (WS2812). Bdshot varyantında UART4/UART8 DMA'sız. Varyantlara göre pad sayısı farklı olabilir."
+    verify: true
+
+  - id: matekh7a3
+    name: Matek H7A3-SLIM
+    vendor: Matek
+    specs:
+      mcu: STM32H7A3
+      imu: ICM42688
+      baro: SPL06
+    values:
+      ports: "UART1=1, UART2=2, UART3=3, UART4=4, UART5=5, UART6=6"
+      iomcu: false
+      can_ports: 1
+      motor_outputs: 11
+      bdshot_outputs: "1-8"
+      batt_volt_pin: 10
+      batt_curr_pin: 11
+      board_volt_mult: 21.0
+      board_amp_pervlt: 40.0
+      hwdef: MatekH7A3
+    sources:
+      - libraries/AP_HAL_ChibiOS/hwdef/MatekH7A3/hwdef.dat
+      - libraries/AP_HAL_ChibiOS/hwdef/MatekH7A3/hwdef.inc
+      - libraries/AP_HAL_ChibiOS/hwdef/MatekH7A3/Readme.md
+      - libraries/AP_HAL_ChibiOS/hwdef/MatekH7A3/defaults.parm
+    notes: "UART1 MAVLink2, UART2 seri RC girişi, UART3 GPS (hepsi DMA'lı); UART4/5/6 DMA'sız. Akış kontrolü yok. Tek CAN (CAN2 pinleri). bdshot 1-8 hwdef BIDIR kanal çiftlerinden çıkarıldı (README açıkça belirtmiyor)."
+    verify: true
+
+  # ---------------------------------------------------------------- FPV / AIO
+  - id: speedybeef4v4
+    name: SpeedyBee F405 V4
+    vendor: SpeedyBee
+    specs:
+      mcu: STM32F405
+      imu: ICM42688 (Invensensev3)
+      baro: SPL06
+    values:
+      ports: "UART1=1, UART2=2, UART3=3, UART5=5, UART6=6"
+      iomcu: false
+      can_ports: 0
+      motor_outputs: 9
+      bdshot_outputs: "1-4"
+      batt_volt_pin: 10
+      batt_curr_pin: 11
+      board_volt_mult: 11.0
+      board_amp_pervlt: 25.0
+      hwdef: speedybeef4v4
+    sources:
+      - libraries/AP_HAL_ChibiOS/hwdef/speedybeef4v4/hwdef.dat
+      - libraries/AP_HAL_ChibiOS/hwdef/speedybeef4v4/README.md
+    notes: "hwdef adı küçük harfli 'speedybeef4v4' (SpeedyBeeF405v4 yok). UART1 DJI VTX, UART2 RC (R2), UART3 kamera, UART5 ESC telemetrisi, UART6 GPS. UART4 (SERIAL4) dahili Bluetooth'a bağlı, ArduPilot kullanamıyor. README katsayıları (11.2/52.7) hwdef'ten (11.0/25.0) farklı; harici akım sensörüne göre ayarlanmalı."
+    verify: true
+
+  - id: mambah743v4
+    name: Diatone Mamba H743 V4
+    vendor: Diatone
+    specs:
+      mcu: STM32H743
+      imu: MPU6000 / BMI270 / ICM42688 (çift IMU, revizyona göre)
+      baro: DPS280 / SPL06
+    values:
+      ports: "UART1=1, UART2=2, UART3=3, UART4=4, UART5=5, UART6=6, UART7=7, UART8=8"
+      iomcu: false
+      can_ports: 0
+      motor_outputs: 9
+      bdshot_outputs: "1-8"
+      batt_volt_pin: 11
+      batt_curr_pin: 13
+      board_volt_mult: 11.1
+      board_amp_pervlt: 64
+      hwdef: MambaH743v4
+    sources:
+      - libraries/AP_HAL_ChibiOS/hwdef/MambaH743v4/hwdef.dat
+      - libraries/AP_HAL_ChibiOS/hwdef/MambaH743v4/README.md
+    notes: "UART1 RC/SBUS (R1), UART4 ve UART7 GPS (DMA), UART5 SPort, UART6 ESC telemetrisi. README'de SERIAL8 listelenmiyor ama hwdef SERIAL_ORDER'da UART8 var. M9 LED. Akış kontrolü yok."
+    verify: true
+
+  - id: skystarsh7hd
+    name: Skystars H7 HD
+    vendor: Skystars
+    specs:
+      mcu: STM32H743
+      imu: BMI270 x2
+      baro: BMP280
+    values:
+      ports: "UART1=1, UART2=2, UART3=3, UART4=4, UART5=5, UART6=6, UART7=7, UART8=8"
+      iomcu: false
+      can_ports: 0
+      motor_outputs: 9
+      bdshot_outputs: "yok (SkystarsH7HD-bdshot: 1-8)"
+      batt_volt_pin: 10
+      batt_curr_pin: 11
+      board_volt_mult: 11.1
+      board_amp_pervlt: 59.5
+      hwdef: SkystarsH7HD
+    sources:
+      - libraries/AP_HAL_ChibiOS/hwdef/SkystarsH7HD/hwdef.dat
+      - libraries/AP_HAL_ChibiOS/hwdef/SkystarsH7HD/README.md
+      - libraries/AP_HAL_ChibiOS/hwdef/SkystarsH7HD-bdshot/hwdef.dat
+    notes: "README eski (SERIAL5 yok diyor, SERIAL8 yok) ama hwdef SERIAL_ORDER UART1..UART8 içeriyor; hwdef esas alındı. UART6 RC (R6, varsayılan RCIN). Bdshot varyantında SERIAL6 EMPTY olur ve SERIAL1 RCIN olur. README katsayıları (10.1/17.0) hwdef'ten farklı. SkystarsH7HDv2 ayrı hwdef."
+    verify: true
+
+  - id: micoair743
+    name: MicoAir H743
+    vendor: MicoAir
+    specs:
+      mcu: STM32H743
+      imu: BMI088, BMI270
+      baro: DPS310
+      compass: IST8310
+    values:
+      ports: "UART1=1, UART2=2, UART3=3, UART4=4, UART6=5, UART7=6, UART8=7"
+      iomcu: false
+      can_ports: 1
+      motor_outputs: 10
+      bdshot_outputs: "1-8"
+      batt_volt_pin: 10
+      batt_curr_pin: 11
+      board_volt_mult: 21.12
+      board_amp_pervlt: 40.2
+      hwdef: MicoAir743
+    sources:
+      - libraries/AP_HAL_ChibiOS/hwdef/MicoAir743/hwdef.dat
+      - libraries/AP_HAL_ChibiOS/hwdef/MicoAir743/README.md
+    notes: "UART1 MAVLink2, UART2 DisplayPort, UART3 GPS, UART4 MAVLink2, UART6 RC (SERIAL5), UART7 yalnız RX (ESC telemetrisi), UART8 serbest. Akış kontrolü yok. README volt katsayısı 21.2, hwdef 21.12. MicoAir743v2/-AIO/-Lite ayrı hwdef."
+    verify: false
+
+  # ---------------------------------------------------------------- mRo / Pixracer
+  - id: mropixracerpro
+    name: mRo Pixracer Pro
+    vendor: mRo
+    specs:
+      mcu: STM32H743
+      imu: BMI088, ICM20608, ICM20948
+      baro: DPS310
+    values:
+      ports: "TELEM1=1, TELEM2=2, GPS1=3, FRSKY=4, UART1=5, DEBUG=6"
+      iomcu: false
+      can_ports: 2
+      motor_outputs: 8
+      bdshot_outputs: "yok (mRoPixracerPro-bdshot: 1-4)"
+      batt_volt_pin: 14
+      batt_curr_pin: 15
+      board_volt_mult: 10.1
+      board_amp_pervlt: 17.0
+      hwdef: mRoPixracerPro
+    sources:
+      - libraries/AP_HAL_ChibiOS/hwdef/mRoPixracerPro/hwdef.dat
+      - libraries/AP_HAL_ChibiOS/hwdef/mRoPixracerPro-bdshot/hwdef.dat
+    notes: "README yok; hwdef yorumları: USART2 Telem1 ve USART3 Telem2 akış kontrollü, UART4 GPS, UART8 FrSky telemetri, USART1 ek UART, UART7 ek UART/debug konsolu. 2 FDCAN."
+    verify: true
+
+  - id: pixracer
+    name: Pixracer (mRo / AUAV)
+    vendor: mRo
+    specs:
+      mcu: STM32F427
+      imu: ICM20608, MPU9250
+      baro: MS5611
+    values:
+      ports: "TELEM1=1, TELEM2=2, GPS1=3, FRSKY=4, UART1=5, DEBUG=6"
+      iomcu: false
+      can_ports: 2
+      motor_outputs: 6
+      bdshot_outputs: "yok (Pixracer-bdshot: 1-4)"
+      batt_volt_pin: 2
+      batt_curr_pin: 3
+      board_volt_mult: 10.1
+      board_amp_pervlt: 17.0
+      hwdef: Pixracer
+    sources:
+      - libraries/AP_HAL_ChibiOS/hwdef/Pixracer/hwdef.dat
+      - libraries/AP_HAL_ChibiOS/hwdef/Pixracer/README.md
+      - libraries/AP_HAL_ChibiOS/hwdef/Pixracer-bdshot/hwdef.dat
+    notes: "TELEM1/TELEM2 RTS/CTS'li. SERIAL4 = UART8 'GPS2, FrSky Telem' (varsayılan inverted; SERIAL4_OPTIONS=2 ile kapatılır). SERIAL5 = UART1 README'de 'spare' (kartta WiFi/ESP8266 konnektörü olabilir, varsayılan MAVLink2 921600). DEBUG = UART7."
+    verify: true

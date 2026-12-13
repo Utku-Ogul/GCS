@@ -1,0 +1,11 @@
+# İlk açılışta yüklenen örnek yapı (Holybro X500 V2 kiti): kategori -> preset id (çoklu parça için liste)
+frame: holybro_x500_v2
+flight_controller: pixhawk6c
+esc: holybro_blheli_s_20a
+motor: holybro_2216_kv920
+propeller: holybro_1045
+battery: [lipo_4s_5200]
+power_module: [holybro_pm02_v3]
+gps: [holybro_m10]
+rc_receiver: radiomaster_rp1
+telemetry: [holybro_sik_v3]

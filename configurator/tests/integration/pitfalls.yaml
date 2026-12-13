@@ -1,0 +1,1124 @@
+pitfalls:
+  - id: gcs_failsafe_source_identity
+    title: "GCS loss monitoring starts only after a qualifying sender is seen"
+    area: heartbeat
+    severity: catastrophic
+    firmware: ["4.5", "4.6", "4.7"]
+    wrong_assumption: >-
+      Any station receiving telemetry is already protected by the GCS failsafe.
+    actual_behaviour: >-
+      Copter skips the check until it has seen qualifying traffic and FS_GCS_ENABLE is nonzero. In 4.5 and
+      4.6 the heartbeat source must equal SYSID_MYGCS. In 4.7 MAV_GCS_SYSID is the lower bound.
+      MAV_GCS_SYSID_HI extends it inclusively when at least as large. All qualifying senders share the
+      last-seen time.
+    consequence: >-
+      A mismatched station can disconnect without triggering an action. Another accepted sender can also
+      mask the loss.
+    detect:
+      - {kind: "param_nonzero", param: "FS_GCS_ENABLE"}
+      - {kind: "param_renamed", old: "SYSID_MYGCS", new: "MAV_GCS_SYSID", version: "4.7", factor: 1}
+      - {kind: "message_field", message: "HEARTBEAT", field: "sysid", rule: "sysid == SYSID_MYGCS on 4.5/4.6 or MAV_GCS_SYSID <= sysid <= max(MAV_GCS_SYSID, MAV_GCS_SYSID_HI) on 4.7"}
+      - {kind: "behaviour", text: "For a single-station policy, require exactly one qualifying source and a measured heartbeat gap below FS_GCS_TIMEOUT."}
+    test_idea: >-
+      In airborne SITL with GCS RTL selected and continuation disabled, compare a never-matched sender
+      with a matched sender that stops. Only the second should trigger after FS_GCS_TIMEOUT. On 4.7 repeat
+      with another active ID inside the range.
+    sources:
+      - "https://github.com/ArduPilot/ardupilot/blob/Copter-4.5.7/libraries/GCS_MAVLink/GCS_Common.cpp#L3666-L3673"
+      - "https://github.com/ArduPilot/ardupilot/blob/Copter-4.6.3/libraries/GCS_MAVLink/GCS_Common.cpp#L3873-L3879"
+      - "https://github.com/ArduPilot/ardupilot/blob/Copter-4.7.0/libraries/GCS_MAVLink/GCS_Common.cpp#L4045-L4052"
+      - "https://github.com/ArduPilot/ardupilot/blob/Copter-4.7.0/ArduCopter/events.cpp#L114-L144"
+      - "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.7.0.html"
+      - "https://ardupilot.org/copter/docs/gcs-failsafe.html"
+      - "https://discuss.ardupilot.org/t/gcs-failsafe-does-not-work-for-me/83070"
+      - "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.5.7.html"
+      - "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html"
+    notes: >-
+      sysid and compid refer to MAVLink header fields. The forum report illustrates the symptom. Tagged
+      firmware determines the checks.
+
+  - id: gcs_heartbeat_role_and_liveness
+    title: "A GCS heartbeat declares no autopilot and cannot prove operator presence"
+    area: heartbeat
+    severity: hazardous
+    firmware: ["4.5", "4.6", "4.7"]
+    wrong_assumption: >-
+      A heartbeat must advertise an ArduPilot autopilot to count, and stopping this one message guarantees
+      loss detection.
+    actual_behaviour: >-
+      A ground station advertises MAV_TYPE_GCS and MAV_AUTOPILOT_INVALID. Copter's heartbeat handler
+      checks the sender system ID without filtering on type, autopilot or component ID. Qualifying
+      RC_CHANNELS_OVERRIDE and addressed MANUAL_CONTROL traffic also refresh GCS contact.
+    consequence: >-
+      A companion or joystick process can keep the failsafe timer fresh after the operator interface has
+      failed.
+    detect:
+      - {kind: "message_field", message: "HEARTBEAT", field: "type", rule: "outgoing GCS type == MAV_TYPE_GCS"}
+      - {kind: "message_field", message: "HEARTBEAT", field: "autopilot", rule: "outgoing GCS autopilot == MAV_AUTOPILOT_INVALID"}
+      - {kind: "behaviour", text: "Inventory all accepted HEARTBEAT, RC_CHANNELS_OVERRIDE and MANUAL_CONTROL producers on every link in a simulated UI failure."}
+    test_idea: >-
+      In SITL use a correctly typed GCS heartbeat and a second component under the same system ID. Stop
+      the first, then the second. Check the timeout starts from the last qualifying packet. Repeat with
+      only an all-ignore override stream remaining.
+    sources:
+      - "https://mavlink.io/en/services/heartbeat.html"
+      - "https://github.com/ArduPilot/ardupilot/blob/Copter-4.5.7/libraries/GCS_MAVLink/GCS_Common.cpp#L3524-L3569"
+      - "https://github.com/ArduPilot/ardupilot/blob/Copter-4.6.3/libraries/GCS_MAVLink/GCS_Common.cpp#L6550-L6568"
+      - "https://github.com/ArduPilot/ardupilot/blob/Copter-4.7.0/libraries/GCS_MAVLink/GCS_Common.cpp#L3897-L3942"
+      - "https://github.com/ArduPilot/ardupilot/blob/Copter-4.7.0/libraries/GCS_MAVLink/GCS_Common.cpp#L4045-L4052"
+      - "https://github.com/ArduPilot/ardupilot/blob/Copter-4.7.0/libraries/GCS_MAVLink/GCS_Common.cpp#L6919-L6944"
+
+  - id: component_routing_and_reply_identity
+    title: "System ID alone cannot identify a flight controller or transaction"
+    area: sysid_compid
+    severity: hazardous
+    firmware: ["4.5", "4.6", "4.7"]
+    wrong_assumption: >-
+      Every component on the selected system can confirm an autopilot command, and component zero selects
+      the autopilot.
+    actual_behaviour: >-
+      Multiple components share a system ID. Target component zero broadcasts within the system. Routing
+      uses learned system and component pairs. A mission upload additionally binds the requester's source
+      pair, so changing the client component midway can cause DENIED.
+    consequence: >-
+      A peripheral response can mark a flight command successful, or a failover client can leave an upload
+      incomplete.
+    detect:
+      - {kind: "message_field", message: "COMMAND_LONG", field: "target_component", rule: "for an autopilot-only command require discovered flight-controller compid != 0"}
+      - {kind: "message_field", message: "COMMAND_ACK", field: "compid", rule: "(sysid, compid) == pending.autopilot_pair and command == pending.command"}
+      - {kind: "message_field", message: "MISSION_ITEM_INT", field: "compid", rule: "sender pair == sender pair of initiating MISSION_COUNT or MISSION_WRITE_PARTIAL_LIST"}
+      - {kind: "param_renamed", old: "SYSID_THISMAV", new: "MAV_SYSID", version: "4.7", factor: 1}
+    test_idea: >-
+      Replay camera and autopilot heartbeats under one system ID. Deliver a matching command number from
+      the camera first and verify the request remains pending. In SITL switch client compid between count
+      and item and expect denial.
+    sources:
+      - "https://github.com/ArduPilot/ardupilot/blob/Copter-4.7.0/libraries/GCS_MAVLink/MAVLink_routing.cpp#L42-L76"
+      - "https://github.com/ArduPilot/ardupilot/blob/Copter-4.7.0/libraries/GCS_MAVLink/MAVLink_routing.cpp#L162-L183"
+      - "https://github.com/ArduPilot/ardupilot/blob/Copter-4.7.0/libraries/GCS_MAVLink/MissionItemProtocol.cpp#L247-L261"
+      - "https://mavlink.io/en/services/mavlink_id_assignment.html"
+      - "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.5.7.html"
+      - "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html"
+      - "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.7.0.html"
+    notes: >-
+      The vehicle ID parameter changes from SYSID_THISMAV to MAV_SYSID in 4.7. This is separate from the
+      accepted GCS ID.
+
+  - id: rc_override_sender_and_input_gates
+    title: "RC overrides have sender and input checks of their own"
+    area: rc_override
+    severity: hazardous
+    firmware: ["4.5", "4.6", "4.7"]
+    wrong_assumption: >-
+      If ordinary commands work, joystick overrides from the same link must control the vehicle.
+    actual_behaviour: >-
+      The override handler independently checks SYSID_MYGCS in 4.5 and 4.6 or the accepted MAV_GCS_SYSID
+      range in 4.7. RC_OPTIONS bit 1 (mask 2) suppresses MAVLink overrides. Reception and a live GCS timer
+      do not prove the selected RC input changed.
+    consequence: >-
+      An operator can believe manual control has taken over while another input remains active.
+    detect:
+      - {kind: "message_field", message: "RC_CHANNELS_OVERRIDE", field: "sysid", rule: "sysid == SYSID_MYGCS on 4.5/4.6 or MAV_GCS_SYSID <= sysid <= max(MAV_GCS_SYSID, MAV_GCS_SYSID_HI) on 4.7"}
+      - {kind: "behaviour", text: "When MAVLink RC is required, assert (RC_OPTIONS & 2) == 0 and check effective input against the test value."}
+      - {kind: "param_equals_gcs_sysid", param: "SYSID_MYGCS", renamed_in: {"4.7":"MAV_GCS_SYSID"}}
+    test_idea: >-
+      With disarmed SITL and a fixed simulated receiver, vary one channel from a matching and mismatched
+      sender. Repeat with mask 2 set. Check RC_CHANNELS changes only in the permitted case.
+    sources:
+      - "https://github.com/ArduPilot/ardupilot/blob/Copter-4.5.7/libraries/GCS_MAVLink/GCS_Common.cpp#L3524-L3569"
+      - "https://github.com/ArduPilot/ardupilot/blob/Copter-4.6.3/libraries/GCS_MAVLink/GCS_Common.cpp#L3725-L3769"
+      - "https://github.com/ArduPilot/ardupilot/blob/Copter-4.7.0/libraries/GCS_MAVLink/GCS_Common.cpp#L3897-L3942"
+      - "https://github.com/ArduPilot/ardupilot/blob/Copter-4.7.0/libraries/RC_Channel/RC_Channel.cpp#L290-L300"
+      - "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.7.0.html"
+      - "https://ardupilot.org/dev/docs/mavlink-rcinput.html"
+    notes: >-
+      Apply the equality check to a single-ID policy. For an intentional 4.7 range use the inclusive
+      source rule instead.
+
+  - id: rc_override_expiry_and_release
+    title: "RC override expiry and channel release use different rules"
+    area: rc_override
+    severity: hazardous
+    firmware: ["4.5", "4.6", "4.7"]
+    wrong_assumption: >-
+      Zero timeout means indefinite control and a zero-filled packet releases every channel.
+    actual_behaviour: >-
+      RC_OVERRIDE_TIME is in seconds. Zero disables overrides, -1 disables expiry and a positive value
+      expires each stale channel. With a valid receiver, physical input can resume. Channels 1–8 release
+      on 0 and ignore 65535. Channels 9–16 in the cited handler ignore both 0 and 65535 and release on
+      65534.
+    consequence: >-
+      A stale override can survive a disconnect or an intended handback, especially on an auxiliary
+      switch.
+    detect:
+      - {kind: "param_value", param: "RC_OVERRIDE_TIME", min: 0}
+      - {kind: "param_nonzero", param: "RC_OVERRIDE_TIME"}
+      - {kind: "message_field", message: "RC_CHANNELS_OVERRIDE", field: "chan1_raw", rule: "on explicit release of channel 1 use 0"}
+      - {kind: "message_field", message: "RC_CHANNELS_OVERRIDE", field: "chan9_raw", rule: "on explicit release of channel 9 use 65534 over MAVLink 2"}
+    test_idea: >-
+      In disarmed SITL override channels 1 and 9 with a finite timeout. Send zeros and confirm only 1
+      releases immediately. Send 65534 on 9, then repeat with silence and time the fallback to the
+      simulated receiver.
+    sources:
+      - "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.7.0.html"
+      - "https://github.com/ArduPilot/ardupilot/blob/Copter-4.7.0/libraries/RC_Channel/RC_Channel.cpp#L495-L534"
+      - "https://github.com/ArduPilot/ardupilot/blob/Copter-4.5.7/libraries/GCS_MAVLink/GCS_Common.cpp#L3553-L3568"
+      - "https://github.com/ArduPilot/ardupilot/blob/Copter-4.7.0/libraries/GCS_MAVLink/GCS_Common.cpp#L3925-L3941"
+      - "https://ardupilot.org/dev/docs/mavlink-rcinput.html"
+    notes: >-
+      The timeout checks express a policy requiring automatic handback. Expiry alone guarantees neither
+      valid receiver input nor a particular flight mode.
+
+  - id: failsafe_continuation_bitmask
+    title: "FS_OPTIONS can keep the current flight mode after a failsafe"
+    area: failsafe
+    severity: catastrophic
+    firmware: ["4.5", "4.6", "4.7"]
+    wrong_assumption: >-
+      Selecting RTL in FS_GCS_ENABLE or FS_THR_ENABLE guarantees an RTL mode change.
+    actual_behaviour: >-
+      FS_OPTIONS uses zero-based bits. Masks 1 and 2 allow AUTO to continue on RC and GCS loss
+      respectively. Mask 4 continues GUIDED on RC loss, 8 can preserve landing and 16 permits pilot
+      control on GCS loss. Mask 32 requests gripper release where supported. Copter also evaluates landed
+      state and competing failsafes. Restoring contact does not automatically restore the earlier mode.
+    consequence: >-
+      Link loss can be logged while an autonomous mission keeps running.
+    detect:
+      - {kind: "param_nonzero", param: "FS_GCS_ENABLE"}
+      - {kind: "behaviour", text: "For a policy requiring interruption in AUTO on either loss, require FS_THR_ENABLE != 0 and (FS_OPTIONS & 3) == 0."}
+      - {kind: "behaviour", text: "Compare FS_OPTIONS & 4, & 8 and & 16 separately against the GUIDED, landing and pilot-control policies."}
+    test_idea: >-
+      With valid home and position in SITL AUTO, inject GCS loss and RC loss separately for masks 0, 1, 2
+      and 3. Check the event and resulting mode independently. Restore each link and verify the display
+      follows the reported mode.
+    sources:
+      - "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.5.7.html"
+      - "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html"
+      - "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.7.0.html"
+      - "https://github.com/ArduPilot/ardupilot/blob/Copter-4.7.0/ArduCopter/events.cpp#L44-L66"
+      - "https://github.com/ArduPilot/ardupilot/blob/Copter-4.7.0/ArduCopter/events.cpp#L181-L218"
+      - "https://ardupilot.org/copter/docs/gcs-failsafe.html"
+      - "https://github.com/ArduPilot/ardupilot/blob/Copter-4.7.0/ArduCopter/events.cpp#L475-L481"
+
+  - id: guided_setpoint_vector_masks
+    title: "A valid MAVLink setpoint can select no supported GUIDED controller"
+    area: guided
+    severity: hazardous
+    firmware: ["4.5", "4.6", "4.7"]
+    wrong_assumption: >-
+      Each axis is independently selectable, and yaw alone or position plus acceleration always works.
+    actual_behaviour: >-
+      For SET_POSITION_TARGET_LOCAL_NED supply whole three-axis groups. The supported combinations are
+      position, velocity, acceleration, velocity plus acceleration, position plus velocity, or all three.
+      An ignore bit can discard an entire group. Active force input and yaw-only targets are unsupported.
+      The SET_POSITION_TARGET_GLOBAL_INT position-plus-velocity branch excludes terrain altitude and
+      passes no acceleration. SET_ATTITUDE_TARGET uses a separate mask and normally maps 0.5 thrust to
+      zero climb unless GUID_OPTIONS bit 3 selects direct thrust.
+    consequence: >-
+      A heading or height correction can be discarded, or a climb request interpreted as direct thrust.
+    detect:
+      - {kind: "message_field", message: "SET_POSITION_TARGET_LOCAL_NED", field: "type_mask", rule: "(type_mask & 511) in [504,455,63,7,448,0] and ((type_mask & 448) == 448 or (type_mask & 512) == 0)"}
+      - {kind: "message_field", message: "SET_POSITION_TARGET_LOCAL_NED", field: "coordinate_frame", rule: "in [1,7,8,9] and vehicle in guided control"}
+      - {kind: "message_field", message: "SET_POSITION_TARGET_GLOBAL_INT", field: "type_mask", rule: "For position plus velocity require (type_mask & 448) == 448 and coordinate_frame not in [10,11] to avoid losing a requested acceleration or using terrain altitude."}
+      - {kind: "message_field", message: "SET_ATTITUDE_TARGET", field: "type_mask", rule: "(type_mask & 64) == 0 and (type_mask & 7) in [0,7]"}
+      - {kind: "behaviour", text: "For climb-rate semantics require (GUID_OPTIONS & 8) == 0."}
+    test_idea: >-
+      Unit-test masks 3576 (position), 3527 (velocity), 2559 (yaw only), and 3577 (partial position).
+      Accept the first two and reject the last two. In SITL inspect the trajectory since these messages
+      have no command ACK.
+    sources:
+      - "https://github.com/ArduPilot/ardupilot/blob/Copter-4.7.0/ArduCopter/GCS_MAVLink_Copter.cpp#L832-L920"
+      - "https://github.com/ArduPilot/ardupilot/blob/Copter-4.7.0/ArduCopter/GCS_MAVLink_Copter.cpp#L921-L1022"
+      - "https://github.com/ArduPilot/ardupilot/blob/Copter-4.7.0/ArduCopter/GCS_MAVLink_Copter.cpp#L1089-L1114"
+      - "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.5.7.html"
+      - "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.7.0.html"
+      - "https://ardupilot.org/dev/docs/copter-commands-in-guided-mode.html"
+      - "https://github.com/ArduPilot/ardupilot/blob/Copter-4.5.7/ArduCopter/GCS_Mavlink.cpp#L1194-L1379"
+      - "https://github.com/ArduPilot/ardupilot/blob/Copter-4.6.3/ArduCopter/GCS_Mavlink.cpp#L1194-L1379"
+    notes: >-
+      The mask rule enforces unambiguous input at the sender. Coordinate frames 1, 7, 8 and 9 are
+      LOCAL_NED, LOCAL_OFFSET_NED, BODY_NED and BODY_OFFSET_NED respectively.
+
+  - id: guided_timeout_retains_position
+    title: "GUID_TIMEOUT does not cancel a position destination"
+    area: guided
+    severity: catastrophic
+    firmware: ["4.5", "4.6", "4.7"]
+    wrong_assumption: >-
+      Stopping all setpoints makes Copter brake at its current location after GUID_TIMEOUT.
+    actual_behaviour: >-
+      Velocity and acceleration targets are reset to zero on timeout. Angle control has a separate timeout
+      response that levels the vehicle and resets climb demand. A position-only target can remain active,
+      and a combined target can retain position after velocity and acceleration clear. This timer operates
+      independently of FS_GCS_TIMEOUT.
+    consequence: >-
+      The vehicle can keep flying toward a stale destination even though the control application has
+      stopped.
+    detect:
+      - {kind: "param_value", param: "GUID_TIMEOUT", min: 0.1}
+      - {kind: "behaviour", text: "For streamed control require worst observed receive gap in seconds < GUID_TIMEOUT."}
+      - {kind: "behaviour", text: "If the policy requires stopping on loss, reject a position controller whose only loss response is setpoint silence."}
+    test_idea: >-
+      In airborne SITL keep heartbeats running. Send one distant position target and wait beyond
+      GUID_TIMEOUT, then repeat with velocity only. Verify continued position tracking in the first case
+      and deceleration in the second.
+    sources:
+      - "https://github.com/ArduPilot/ardupilot/blob/Copter-4.5.7/ArduCopter/mode_guided.cpp#L622-L654"
+      - "https://github.com/ArduPilot/ardupilot/blob/Copter-4.5.7/ArduCopter/mode_guided.cpp#L716-L727"
+      - "https://github.com/ArduPilot/ardupilot/blob/Copter-4.7.0/ArduCopter/mode_guided.cpp#L669-L705"
+      - "https://github.com/ArduPilot/ardupilot/blob/Copter-4.7.0/ArduCopter/mode_guided.cpp#L754-L777"
+      - "https://github.com/ArduPilot/ardupilot/blob/Copter-4.7.0/ArduCopter/mode_guided.cpp#L830-L852"
+      - "https://github.com/ArduPilot/ardupilot/blob/Copter-4.7.0/ArduCopter/mode_guided.cpp#L893-L912"
+      - "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.7.0.html"
+
+  - id: command_ack_state_machine
+    title: "A command response can mean progress, refusal or completed handling"
+    area: commands_ack
+    severity: hazardous
+    firmware: ["4.5", "4.6", "4.7"]
+    wrong_assumption: >-
+      Any ACK finishes the operation, and an ACCEPTED response proves the aircraft reached the requested
+      state.
+    actual_behaviour: >-
+      Match the command and endpoints. ACCEPTED (0) confirms successful command handling. For NAV_TAKEOFF
+      this can mean climb initiation. NAV_RETURN_TO_LAUNCH can acknowledge a switch to RTL long before
+      arrival. IN_PROGRESS (5) keeps the transaction open until a terminal ACK. TEMPORARILY_REJECTED (1)
+      ends this attempt without queueing it. Reassess conditions before a bounded retry. Loss of an ACK
+      leaves the outcome unknown.
+    consequence: >-
+      The client can start a dependent action early or duplicate an operation already running.
+    detect:
+      - {kind: "message_field", message: "COMMAND_ACK", field: "command", rule: "command == pending.command and source == pending.autopilot_pair"}
+      - {kind: "message_field", message: "COMMAND_ACK", field: "result", rule: "state = {5: pending, 1: rejected_retryable, 0: handled}.get(result, non_success)"}
+      - {kind: "behaviour", text: "Serialize indistinguishable requests per endpoint and command. Require independent state evidence for physical completion."}
+    test_idea: >-
+      Replay IN_PROGRESS twice then FAILED, TEMPORARILY_REJECTED alone and ACCEPTED for takeoff with
+      unchanged altitude. Assert no retry during progress, no queued-success state for rejection and no
+      altitude-reached event on ACK alone.
+    sources:
+      - "https://mavlink.io/en/services/command.html"
+      - "https://mavlink.io/en/messages/common.html#MAV_RESULT"
+      - "https://github.com/ArduPilot/ardupilot/blob/Copter-4.7.0/libraries/GCS_MAVLink/GCS_Common.cpp#L1350-L1380"
+      - "https://github.com/ArduPilot/ardupilot/blob/Copter-4.7.0/libraries/GCS_MAVLink/GCS_Common.cpp#L4558-L4564"
+      - "https://github.com/ArduPilot/ardupilot/blob/Copter-4.7.0/ArduCopter/GCS_MAVLink_Copter.cpp#L568-L585"
+      - "https://github.com/ArduPilot/ardupilot/blob/Copter-4.7.0/ArduCopter/GCS_MAVLink_Copter.cpp#L520-L531"
+
+  - id: vehicle_specific_modes_and_ack
+    title: "Mode numbers and acknowledgements depend on vehicle and request type"
+    area: modes
+    severity: hazardous
+    firmware: ["4.5", "4.6", "4.7"]
+    wrong_assumption: >-
+      Every ArduPilot vehicle uses the same mode IDs and SET_MODE always returns the DO_SET_MODE ACK.
+    actual_behaviour: >-
+      Select the vehicle-specific map using the flight controller heartbeat. Copter uses AUTO 3, GUIDED 4,
+      LOITER 5, RTL 6 and LAND 9. SET_MODE uses base_mode and custom_mode. MAV_CMD_DO_SET_MODE (176) uses
+      param1 and param2 and participates in the command protocol. Both require the custom-mode flag for
+      numeric mode selection.
+    consequence: >-
+      The UI may show RTL while Copter is in another mode, or retry a successful switch indefinitely.
+    detect:
+      - {kind: "message_field", message: "HEARTBEAT", field: "custom_mode", rule: "decode with verified autopilot and vehicle family; require a fresh post-request custom_mode == requested_mode"}
+      - {kind: "message_field", message: "SET_MODE", field: "base_mode", rule: "(base_mode & 1) == 1 for custom mode selection"}
+      - {kind: "message_field", message: "COMMAND_LONG", field: "param1", rule: "if command == 176 require param1 == 1 and param2 == requested_mode"}
+    test_idea: >-
+      Replay the same custom_mode under Plane and Copter heartbeats. In Copter SITL try both requests for
+      LOITER with a valid and invalid position estimate. Require mode telemetry and correlate only command
+      176 with its command request.
+    sources:
+      - "https://ardupilot.org/dev/docs/mavlink-get-set-flightmode.html"
+      - "https://github.com/ArduPilot/ardupilot/blob/Copter-4.7.0/ArduCopter/mode.h#L74-L81"
+      - "https://github.com/ArduPilot/ardupilot/blob/Copter-4.5.7/libraries/GCS_MAVLink/GCS_Common.cpp#L2431-L2450"
+      - "https://github.com/ArduPilot/ardupilot/blob/Copter-4.6.3/libraries/GCS_MAVLink/GCS_Common.cpp#L2634-L2644"
+      - "https://github.com/ArduPilot/ardupilot/blob/Copter-4.7.0/libraries/GCS_MAVLink/GCS_Common.cpp#L2695-L2718"
+      - "https://github.com/ArduPilot/ardupilot/blob/Copter-4.7.0/libraries/GCS_MAVLink/GCS_Common.cpp#L4734-L4740"
+    notes: >-
+      4.5.7 can send a compatibility COMMAND_ACK with command 11 for SET_MODE. The 4.6.3 and 4.7.0 message
+      handlers omit that ACK.
+
+  - id: guided_takeoff_requires_confirmed_state
+    title: "A takeoff request neither arms Copter nor guarantees ascent"
+    area: arming
+    severity: catastrophic
+    firmware: ["4.5", "4.6", "4.7"]
+    wrong_assumption: >-
+      NAV_TAKEOFF automatically enters GUIDED and arms, or GUIDED is the only mode in which it can ever
+      work.
+    actual_behaviour: >-
+      For a GUIDED launch confirm the mode and armed state before sending the command. Copter checks that
+      it is landed, that the mode supports user takeoff, that the target is above current altitude and
+      that any required interlock is enabled. COMMAND_LONG uses metres above home. LOITER and POSHOLD also
+      implement user takeoff. An AUTO mission takeoff is a separate path.
+    consequence: >-
+      A launch sequence may advance on the ground or start lateral navigation below the planned clearance.
+    detect:
+      - {kind: "message_field", message: "HEARTBEAT", field: "base_mode", rule: "for a GUIDED launch require (base_mode & 128) != 0 and custom_mode == 4"}
+      - {kind: "message_field", message: "EXTENDED_SYS_STATE", field: "landed_state", rule: "before launch require MAV_LANDED_STATE_ON_GROUND"}
+      - {kind: "message_field", message: "COMMAND_LONG", field: "param7", rule: "if command == MAV_CMD_NAV_TAKEOFF require param7 > current_relative_alt_m"}
+      - {kind: "behaviour", text: "After ACCEPTED require airborne state and measured climb before advancing."}
+    test_idea: >-
+      In SITL try the same takeoff while disarmed, armed in STABILIZE and armed in GUIDED. Verify only the
+      GUIDED case of these three starts ascent. Check that a second takeoff while airborne fails.
+    sources:
+      - "https://github.com/ArduPilot/ardupilot/blob/Copter-4.7.0/ArduCopter/GCS_MAVLink_Copter.cpp#L568-L594"
+      - "https://github.com/ArduPilot/ardupilot/blob/Copter-4.7.0/ArduCopter/takeoff.cpp#L15-L44"
+      - "https://github.com/ArduPilot/ardupilot/blob/Copter-4.7.0/ArduCopter/mode.h#L1008-L1026"
+      - "https://github.com/ArduPilot/ardupilot/blob/Copter-4.7.0/ArduCopter/mode.h#L1247-L1306"
+      - "https://ardupilot.org/dev/docs/copter-commands-in-guided-mode.html"
+      - "https://github.com/ArduPilot/ardupilot/blob/Copter-4.5.7/ArduCopter/GCS_Mavlink.cpp#L817-L837"
+
+  - id: mission_zero_is_home
+    title: "Flight mission sequence zero is reserved for home"
+    area: mission_protocol
+    severity: catastrophic
+    firmware: ["4.5", "4.6", "4.7"]
+    wrong_assumption: >-
+      Put the first executable waypoint at zero, or upload a new RTL destination there.
+    actual_behaviour: >-
+      ArduPilot presents home at sequence 0 in a normal flight mission. Its uploaded location is ignored
+      for navigation and does not set actual home. Include a valid home placeholder in the count, begin
+      flight commands at 1 and adjust every sequence reference. Fence and rally lists have different
+      indexing semantics.
+    consequence: >-
+      A takeoff or clearance waypoint disappears and RTL still points to the previous home.
+    detect:
+      - {kind: "message_field", message: "MISSION_COUNT", field: "count", rule: "for a nonempty flight mission require count == executable_and_auxiliary_items + 1"}
+      - {kind: "message_field", message: "MISSION_ITEM_INT", field: "seq", rule: "for mission_type == 0 reserve seq == 0 for the home placeholder; first planned command seq == 1"}
+      - {kind: "behaviour", text: "Verify every DO_JUMP target against final wire indices and verify HOME_POSITION separately."}
+    test_idea: >-
+      Upload a mock home distinct from SITL home, a takeoff and a waypoint. Download the plan and request
+      HOME_POSITION. Check that zero reflects the real home and the takeoff is item 1. Round-trip a jump
+      back to 1.
+    sources:
+      - "https://github.com/ArduPilot/ardupilot/blob/Copter-4.5.7/libraries/AP_Mission/AP_Mission.cpp#L709-L716"
+      - "https://github.com/ArduPilot/ardupilot/blob/Copter-4.7.0/libraries/AP_Mission/AP_Mission.cpp#L675-L694"
+      - "https://github.com/ArduPilot/ardupilot/blob/Copter-4.7.0/libraries/AP_Mission/AP_Mission.cpp#L764-L771"
+      - "https://github.com/ArduPilot/ardupilot/blob/Copter-4.7.0/libraries/AP_Mission/AP_Mission.cpp#L926-L939"
+      - "https://mavlink.io/en/services/mission.html"
+      - "https://ardupilot.org/dev/docs/mavlink-get-set-home-and-origin.html"
+    notes: >-
+      Older storage paths may write bytes for slot zero. Use MAV_CMD_DO_SET_HOME for an intentional home
+      change.
+
+  - id: mission_integer_coordinates
+    title: "Legacy mission requests do not require float coordinates"
+    area: mission_protocol
+    severity: hazardous
+    firmware: ["4.5", "4.6", "4.7"]
+    wrong_assumption: >-
+      A MISSION_REQUEST forces a MISSION_ITEM response, and casting degrees to float before scaling is
+      harmless.
+    actual_behaviour: >-
+      ArduPilot can request items using MISSION_REQUEST. Handle that and MISSION_REQUEST_INT and supply
+      MISSION_ITEM_INT. For global locations x and y are signed latitude and longitude in degrees times
+      10^7. Legacy MISSION_ITEM uses float32 degrees, so precision can already be lost before Copter
+      converts them. Altitude z remains in metres. Non-location commands can use x and y differently.
+    consequence: >-
+      Close waypoints or boundary vertices can collapse into one coordinate or shift across a clearance
+      margin.
+    detect:
+      - {kind: "message_field", message: "MISSION_ITEM_INT", field: "x", rule: "for a global location x == round(latitude_deg * 10000000) using the original precision"}
+      - {kind: "message_field", message: "MISSION_ITEM_INT", field: "y", rule: "for a global location y == round(longitude_deg * 10000000)"}
+      - {kind: "message_field", message: "MISSION_ITEM_INT", field: "seq", rule: "seq == requested_seq for either request variant"}
+    test_idea: >-
+      Feed both request variants to the uploader with longitudes 149.1234567 and 149.1234568. Check
+      distinct integer outputs 1491234567 and 1491234568. Demonstrate the float32 collision in a unit
+      test.
+    sources:
+      - "https://github.com/ArduPilot/ardupilot/blob/Copter-4.7.0/libraries/GCS_MAVLink/MissionItemProtocol.cpp#L328-L347"
+      - "https://github.com/ArduPilot/ardupilot/blob/Copter-4.7.0/libraries/AP_Mission/AP_Mission.cpp#L1418-L1441"
+      - "https://mavlink.io/en/services/mission.html"
+      - "https://ardupilot.org/dev/docs/mavlink-mission-upload-download.html"
+      - "https://github.com/ArduPilot/ardupilot/blob/Copter-4.7.0/libraries/GCS_MAVLink/GCS_Common.cpp#L886-L957"
+      - "https://discuss.ardupilot.org/t/latest-ardurover-and-cpp/145170/4"
+
+  - id: mission_type_requires_mavlink_two
+    title: "Mission, fence and rally transfers have separate identities"
+    area: mission_protocol
+    severity: catastrophic
+    firmware: ["4.5", "4.6", "4.7"]
+    wrong_assumption: >-
+      Uploading a flight plan also uploads its fence and a type field works on every MAVLink link.
+    actual_behaviour: >-
+      Mission type is a MAVLink 2 extension. Flight mission, fence and rally use 0, 1 and 2 respectively.
+      A missing extension decodes as zero. Copter keeps separate stores and requires MAVLink 2 for
+      non-flight item transfers. An ACK for one store says nothing about another.
+    consequence: >-
+      A route may be ready to fly with the previous fence or no fence loaded.
+    detect:
+      - {kind: "message_field", message: "MISSION_COUNT", field: "mission_type", rule: "mission_type == selected_store and (selected_store == 0 or wire_version == 2)"}
+      - {kind: "message_field", message: "MISSION_ITEM_INT", field: "mission_type", rule: "mission_type == initiating_count.mission_type"}
+      - {kind: "message_field", message: "MISSION_ACK", field: "mission_type", rule: "mission_type == active_transfer.mission_type and source == expected_endpoint"}
+    test_idea: >-
+      Use disarmed SITL with different flight, fence and rally counts. Upload each separately and download
+      each type. Inject a stale type-0 ACK while awaiting the fence result and ensure it is ignored. Block
+      a v1-only fence upload before transmission.
+    sources:
+      - "https://github.com/ArduPilot/ardupilot/blob/Copter-4.7.0/libraries/GCS_MAVLink/MissionItemProtocol.cpp#L36-L47"
+      - "https://github.com/ArduPilot/ardupilot/blob/Copter-4.7.0/libraries/GCS_MAVLink/MissionItemProtocol.cpp#L75-L105"
+      - "https://ardupilot.org/dev/docs/mavlink-mission-upload-download.html"
+      - "https://mavlink.io/en/services/mission.html"
+
+  - id: mission_partial_upload_is_not_atomic
+    title: "Partial writes include both endpoints and can leave mixed plans"
+    area: mission_protocol
+    severity: catastrophic
+    firmware: ["4.5", "4.6", "4.7"]
+    wrong_assumption: >-
+      The end index is exclusive, a negative end always means the last item and failed writes roll back.
+    actual_behaviour: >-
+      MISSION_WRITE_PARTIAL_LIST starts an inclusive request range. Copter checks unsigned bounds, so -1
+      is unsafe as an upload endpoint. Flight mission replacements occur as items arrive. A shorter full
+      upload can truncate the old list on MISSION_COUNT before any replacement is complete.
+    consequence: >-
+      An interrupted transfer can leave a mixture of old and new commands or remove a terminal landing
+      sequence.
+    detect:
+      - {kind: "message_field", message: "MISSION_WRITE_PARTIAL_LIST", field: "start_index", rule: "for an existing flight mission edit require 1 <= start_index <= end_index < downloaded_count"}
+      - {kind: "message_field", message: "MISSION_ITEM_INT", field: "seq", rule: "seq == requested_seq and start_index <= seq <= end_index for a partial transfer"}
+      - {kind: "behaviour", text: "On timeout, cancellation or error mark the plan unverified until a complete download matches the intended plan."}
+    test_idea: >-
+      Patch indices 2 through 4 of a six-item SITL mission. Expect three requests. Interrupt after writing
+      2, wait for cancellation and re-download. Confirm the client detects a mixed plan and prevents an
+      automatic mission start.
+    sources:
+      - "https://github.com/ArduPilot/ardupilot/blob/Copter-4.5.7/libraries/GCS_MAVLink/MissionItemProtocol.cpp#L194-L215"
+      - "https://github.com/ArduPilot/ardupilot/blob/Copter-4.7.0/libraries/GCS_MAVLink/MissionItemProtocol.cpp#L208-L238"
+      - "https://github.com/ArduPilot/ardupilot/blob/Copter-4.7.0/libraries/GCS_MAVLink/MissionItemProtocol.cpp#L247-L291"
+      - "https://github.com/ArduPilot/ardupilot/blob/Copter-4.7.0/libraries/GCS_MAVLink/MissionItemProtocol.cpp#L82-L104"
+      - "https://github.com/ArduPilot/ardupilot/blob/Copter-4.6.3/libraries/GCS_MAVLink/MissionItemProtocol_Waypoints.cpp#L110-L137"
+      - "https://mavlink.io/en/services/mission.html"
+    notes: >-
+      The rule restricts the editor to replacements. The tagged handler also permits the count boundary
+      for an append.
+
+  - id: mission_capacity_and_result_codes
+    title: "Mission capacity depends on storage and success needs a final MISSION_ACK"
+    area: mission_protocol
+    severity: major
+    firmware: ["4.5", "4.6", "4.7"]
+    wrong_assumption: >-
+      A fixed waypoint limit fits every board and sending the last item completes the upload.
+    actual_behaviour: >-
+      AP_Mission derives capacity from storage. MISSION_COUNT reports list length, not free slots.
+      Oversized requests can return MAV_MISSION_NO_SPACE before item zero. MISSION_ACK.type uses
+      MAV_MISSION_RESULT. Only MAV_MISSION_ACCEPTED confirms transfer completion. INVALID_SEQUENCE,
+      DENIED, UNSUPPORTED_FRAME, validation errors and OPERATION_CANCELLED need distinct handling.
+    consequence: >-
+      A tool can certify an incomplete route or retry a permanently oversized mission until the operator
+      gives up.
+    detect:
+      - {kind: "message_field", message: "MISSION_COUNT", field: "count", rule: "for upload count == serialized_items.length and count <= known_store_capacity when available"}
+      - {kind: "message_field", message: "MISSION_ACK", field: "type", rule: "type == MAV_MISSION_ACCEPTED and endpoint_matches and all_requested_items_sent"}
+      - {kind: "behaviour", text: "Require readback of count, order, frames and safety-critical commands before declaring the plan verified."}
+    test_idea: >-
+      Mock capacities of 10 and 30. Upload 11 items including home. Return NO_SPACE on the smaller target,
+      then simulate missing final ACK, INVALID_SEQUENCE and a successful transfer on the larger one. Only
+      verified readback should mark it ready.
+    sources:
+      - "https://github.com/ArduPilot/ardupilot/blob/Copter-4.7.0/libraries/AP_Mission/AP_Mission.cpp#L70-L81"
+      - "https://github.com/ArduPilot/ardupilot/blob/Copter-4.6.3/libraries/GCS_MAVLink/MissionItemProtocol_Waypoints.cpp#L102-L108"
+      - "https://github.com/ArduPilot/ardupilot/blob/Copter-4.7.0/libraries/GCS_MAVLink/MissionItemProtocol.cpp#L81-L104"
+      - "https://github.com/ArduPilot/ardupilot/blob/Copter-4.7.0/libraries/GCS_MAVLink/MissionItemProtocol.cpp#L284-L325"
+      - "https://github.com/ArduPilot/ardupilot/blob/Copter-4.7.0/libraries/GCS_MAVLink/MissionItemProtocol.cpp#L359-L372"
+      - "https://mavlink.io/en/messages/common.html#MAV_MISSION_RESULT"
+      - "https://github.com/ArduPilot/ardupilot/blob/Copter-4.7.0/libraries/GCS_MAVLink/MissionItemProtocol.cpp#L247-L285"
+    notes: >-
+      An out-of-order item may leave Copter waiting for the correct sequence. A storage or validation
+      failure can terminate reception. Follow outstanding requests and reconcile the plan before a new
+      transfer.
+
+  - id: mission_current_selection_and_reset
+    title: "Selecting a mission index can reset jumps or advance to another command"
+    area: mission_protocol
+    severity: hazardous
+    firmware: ["4.5", "4.6", "4.7"]
+    wrong_assumption: >-
+      MISSION_SET_CURRENT and MAV_CMD_DO_SET_MISSION_CURRENT return the same ACK and always resume at the
+      exact requested item.
+    actual_behaviour: >-
+      MISSION_SET_CURRENT is a message. On success Copter can echo the requested index in MISSION_CURRENT
+      even when the active navigation index differs. MAV_CMD_DO_SET_MISSION_CURRENT takes the sequence in
+      param1, returns COMMAND_ACK and supports reset and resume with param2 equal to 1. Selecting zero has
+      restart semantics. A stopped mission may advance past non-navigation items to select a navigation
+      command.
+    consequence: >-
+      The operator can restart a loop or believe a paused mission is executing a recovery leg.
+    detect:
+      - {kind: "message_field", message: "COMMAND_LONG", field: "param2", rule: "for MAV_CMD_DO_SET_MISSION_CURRENT require param2 == int(explicit_reset_requested)"}
+      - {kind: "message_field", message: "MISSION_SET_CURRENT", field: "seq", rule: "require 0 <= seq < verified_count and (seq != 0 or restart_requested)"}
+      - {kind: "message_field", message: "MISSION_CURRENT", field: "seq", rule: "compare subsequent periodic seq with resolved navigation index and check flight mode separately"}
+    test_idea: >-
+      In SITL use a route containing a DO item and a bounded DO_JUMP. Select the DO index with the message
+      and compare immediate versus periodic reports. Repeat via the command with reset off and on,
+      checking ACK and remaining loop executions.
+    sources:
+      - "https://github.com/ArduPilot/ardupilot/blob/Copter-4.7.0/libraries/GCS_MAVLink/GCS_Common.cpp#L692-L720"
+      - "https://github.com/ArduPilot/ardupilot/blob/Copter-4.7.0/libraries/GCS_MAVLink/GCS_Common.cpp#L4659-L4689"
+      - "https://github.com/ArduPilot/ardupilot/blob/Copter-4.7.0/libraries/AP_Mission/AP_Mission.cpp#L554-L628"
+      - "https://github.com/ArduPilot/ardupilot/blob/Copter-4.5.7/libraries/GCS_MAVLink/GCS_Common.cpp#L4229-L4255"
+
+  - id: parameter_integer_float_cast
+    title: "Integer parameters travel as numeric float32 values"
+    area: parameters
+    severity: hazardous
+    firmware: ["4.5", "4.6", "4.7"]
+    wrong_assumption: >-
+      Pack integer bits directly into PARAM_SET.param_value and reinterpret incoming bytes according to
+      param_type.
+    actual_behaviour: >-
+      ArduPilot uses numeric conversion in the classic parameter protocol. PARAM_VALUE.param_type
+      identifies the underlying type. PARAM_SET is converted according to the parameter found on the
+      vehicle. Float32 cannot represent every integer above 2^24, so a high bitmask can lose low bits.
+    consequence: >-
+      A failsafe mask can become zero or lose individual options even when the packet and name are valid.
+    detect:
+      - {kind: "message_field", message: "PARAM_SET", field: "param_value", rule: "for integer parameters require in_type_range(n) and int(float32(n)) == n and param_value == float32(n)"}
+      - {kind: "message_field", message: "PARAM_VALUE", field: "param_value", rule: "for integer types require finite integral numeric value and compare numerically to the original integer"}
+    test_idea: >-
+      Unit-test an INT16 value of 513, an INT32 of -1 and a mask of 16777217. Verify numeric encoding for
+      the first two and flag the third as inexact before writing. Decode the same fixtures from
+      PARAM_VALUE.
+    sources:
+      - "https://github.com/ArduPilot/ardupilot/blob/Copter-4.6.3/libraries/GCS_MAVLink/GCS_Param.cpp#L254-L281"
+      - "https://github.com/ArduPilot/ardupilot/blob/Copter-4.7.0/libraries/AP_Param/AP_Param.cpp#L2108-L2137"
+      - "https://mavlink.io/en/services/parameter.html"
+      - "https://github.com/ArduPilot/ardupilot/blob/Copter-4.7.0/libraries/AP_Param/AP_Param.cpp#L2490-L2501"
+
+  - id: parameter_index_is_ephemeral
+    title: "An unindexed PARAM_VALUE is valid and indices can move"
+    area: parameters
+    severity: major
+    firmware: ["4.5", "4.6", "4.7"]
+    wrong_assumption: >-
+      Use param_index as a permanent identifier and count every reply toward list completion.
+    actual_behaviour: >-
+      PARAM_REQUEST_READ selects by name with signed index -1. A nonnegative index selects by position.
+      PARAM_VALUE carries an unsigned index, so an unindexed reply or change notification can appear as
+      65535. List order depends on the current parameter set. Parameter IDs can occupy all 16 bytes
+      without a terminator.
+    consequence: >-
+      An unsolicited update can corrupt another row or let an incomplete download pass verification.
+    detect:
+      - {kind: "message_field", message: "PARAM_REQUEST_READ", field: "param_index", rule: "for a named read use -1 and an exact param_id"}
+      - {kind: "message_field", message: "PARAM_VALUE", field: "param_index", rule: "param_index == 65535 or 0 <= param_index < param_count"}
+      - {kind: "behaviour", text: "Within a stable list generation require unique received indices == set(range(param_count)). Decode at most 16 name bytes."}
+    test_idea: >-
+      Replay a three-entry list in order 2, 0, 0, 65535, 1 with a full 16-byte ID. Ensure the unsolicited
+      value updates the named row only, the duplicate does not complete the list and no out-of-range
+      allocation occurs.
+    sources:
+      - "https://github.com/ArduPilot/ardupilot/blob/Copter-4.7.0/libraries/GCS_MAVLink/GCS_Param.cpp#L305-L330"
+      - "https://github.com/ArduPilot/ardupilot/blob/Copter-4.7.0/libraries/GCS_MAVLink/GCS_Param.cpp#L363-L389"
+      - "https://mavlink.io/en/services/parameter.html"
+      - "https://mavlink.io/en/messages/common.html#PARAM_VALUE"
+
+  - id: parameter_echo_can_report_denial
+    title: "A PARAM_SET echo can contain the unchanged read-only value"
+    area: parameters
+    severity: hazardous
+    firmware: ["4.5", "4.6", "4.7"]
+    wrong_assumption: >-
+      Any PARAM_VALUE with the requested name confirms a successful write, and no reply means the value
+      was saved.
+    actual_behaviour: >-
+      Read-only or internally protected settings such as the mission count MIS_TOTAL can reject a write
+      and return the old value. A missing parameter or non-finite request can yield no PARAM_VALUE. The
+      4.7 handler also has error-reporting paths. A change notification may be unrelated to the request.
+      Verify the actual value with a fresh named read.
+    consequence: >-
+      A generator can label a safety configuration applied while the controller retains its old settings.
+    detect:
+      - {kind: "message_field", message: "PARAM_SET", field: "param_id", rule: "id exists in target inventory and target metadata permits a write"}
+      - {kind: "message_field", message: "PARAM_VALUE", field: "param_value", rule: "match source pair and exact name; require integer equality or declared float tolerance to requested value"}
+      - {kind: "behaviour", text: "Treat denial, mismatched readback and bounded read timeout as unverified. Never synthesize a successful echo."}
+    test_idea: >-
+      Mock a read-only parameter with value 4, request 5 and echo 4. Then return an unrelated component's
+      5, a timeout, and finally the correct source's fresh 5. Verify only the last case confirms a write
+      when permitted.
+    sources:
+      - "https://github.com/ArduPilot/ardupilot/blob/Copter-4.6.3/libraries/GCS_MAVLink/GCS_Param.cpp#L254-L283"
+      - "https://github.com/ArduPilot/ardupilot/blob/Copter-4.7.0/libraries/GCS_MAVLink/GCS_Param.cpp#L255-L282"
+      - "https://github.com/ArduPilot/ardupilot/blob/Copter-4.7.0/libraries/AP_Param/AP_Param.cpp#L1372-L1386"
+      - "https://mavlink.io/en/services/parameter.html"
+      - "https://github.com/ArduPilot/ardupilot/blob/Copter-4.7.0/libraries/AP_Mission/AP_Mission.cpp#L22-L29"
+      - "https://github.com/ArduPilot/ardupilot/blob/Copter-4.5.7/libraries/GCS_MAVLink/GCS_Param.cpp#L256-L279"
+      - "https://github.com/ArduPilot/ardupilot/blob/Copter-4.7.0/libraries/AP_Param/AP_Param.cpp#L1127-L1155"
+    notes: >-
+      The MAVLink guide warns against relying on echoes. The tagged handlers contain explicit old-value
+      replies and conditional save notifications. Neither guarantees delivery.
+
+  - id: parameter_enable_changes_inventory
+    title: "Feature enablement can change the parameter list and require a reboot"
+    area: parameters
+    severity: hazardous
+    firmware: ["4.5", "4.6", "4.7"]
+    wrong_assumption: >-
+      Download the table once, write a feature selector and its children together, and treat echoes as
+      proof the driver is running.
+    actual_behaviour: >-
+      AP_Param invalidates its count for enable changes. Newly visible groups can shift indices and
+      backend-specific settings can appear only after initialization. BATT_MONITOR is marked
+      reboot-required. A saved selector and a healthy running sensor are separate checks.
+    consequence: >-
+      Calibration or failsafe thresholds can be skipped as unknown, or written to a profile for a backend
+      that never started.
+    detect:
+      - {kind: "message_field", message: "PARAM_VALUE", field: "param_count", rule: "if count changes during enumeration invalidate the old index set and restart"}
+      - {kind: "behaviour", text: "After changing an enable parameter refresh the inventory even if the count is unchanged."}
+      - {kind: "behaviour", text: "For changed BATT_MONITOR require a verified disarmed reboot, fresh backend metadata, child readback and valid BATTERY_STATUS before declaring readiness."}
+    test_idea: >-
+      In a parameter-server fixture expose two extra fields after enabling a driver. Delay one until
+      simulated reboot, reorder the table and drop a stale reply into the next download. Require
+      rediscovery and successful readback of both fields.
+    sources:
+      - "https://github.com/ArduPilot/ardupilot/blob/Copter-4.7.0/libraries/AP_Param/AP_Param.cpp#L1119-L1122"
+      - "https://github.com/ArduPilot/ardupilot/blob/Copter-4.6.3/libraries/GCS_MAVLink/GCS_Param.cpp#L280-L284"
+      - "https://github.com/ArduPilot/ardupilot/blob/Copter-4.7.0/libraries/AP_Param/AP_Param.cpp#L2526-L2565"
+      - "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.5.7.html"
+      - "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html"
+      - "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.7.0.html"
+
+  - id: gps_instance_rename
+    title: "GPS receiver names changed selectively in 4.6"
+    area: units_renames
+    severity: hazardous
+    firmware: ["4.5", "4.6", "4.7"]
+    wrong_assumption: >-
+      GPS_TYPE still selects receiver one on all builds, or every GPS_ parameter can be prefixed GPS1_.
+    actual_behaviour: >-
+      4.5 uses GPS_TYPE and GPS_TYPE2. From 4.6 these are GPS1_TYPE and GPS2_TYPE. GPS_AUTO_SWITCH remains
+      a shared name. Receiver type is a selector, so preserve its numeric meaning after checking the
+      target enum and apply reboot requirements.
+    consequence: >-
+      The intended primary or backup receiver can stay unconfigured while the generated file appears
+      complete.
+    detect:
+      - {kind: "param_renamed", old: "GPS_TYPE", new: "GPS1_TYPE", version: "4.6", factor: 1}
+      - {kind: "param_renamed", old: "GPS_TYPE2", new: "GPS2_TYPE", version: "4.6", factor: 1}
+      - {kind: "behaviour", text: "Require GPS_AUTO_SWITCH to retain its name and every emitted key to exist on the target."}
+    test_idea: >-
+      Convert a 4.5 profile with distinct receiver types and a shared switching policy to both 4.6 and
+      4.7. Assert exactly two receiver-key changes, no invented shared key and unchanged enum values.
+      Check idempotence.
+    sources:
+      - "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.5.7.html"
+      - "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html"
+      - "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.7.0.html"
+
+  - id: rangefinder_distance_unit_migration
+    title: "Rangefinder minimum and maximum limits move from centimetres to metres"
+    area: units_renames
+    severity: hazardous
+    firmware: ["4.5", "4.6", "4.7"]
+    wrong_assumption: >-
+      Removing the _CM suffix is sufficient, or the metre conversion already applies to 4.6.
+    actual_behaviour: >-
+      4.5 and 4.6 use RNGFND1_MIN_CM and RNGFND1_MAX_CM in centimetres. 4.7 uses RNGFND1_MIN and
+      RNGFND1_MAX in metres. Multiply by 0.01 exactly once for each matching instance and retain
+      fractional metres.
+    consequence: >-
+      A too-large maximum can let implausible readings pass a range check. A too-small maximum can remove
+      the height source during approach.
+    detect:
+      - {kind: "param_renamed", old: "RNGFND1_MIN_CM", new: "RNGFND1_MIN", version: "4.7", factor: 0.01}
+      - {kind: "param_renamed", old: "RNGFND1_MAX_CM", new: "RNGFND1_MAX", version: "4.7", factor: 0.01}
+      - {kind: "behaviour", text: "For each enabled instance verify 0 <= min_m < max_m and compare with the calibrated sensor envelope."}
+    test_idea: >-
+      Convert minimum 25 and maximum 725 from 4.6. Verify 0.25 and 7.25 on 4.7, unchanged centimetres on
+      4.5 and no second division on a 4.7 reimport. Reject conflicting old and new values.
+    sources:
+      - "https://github.com/ArduPilot/ardupilot/blob/Copter-4.5.7/libraries/AP_RangeFinder/AP_RangeFinder_Params.cpp#L40-L53"
+      - "https://github.com/ArduPilot/ardupilot/blob/Copter-4.6.3/libraries/AP_RangeFinder/AP_RangeFinder_Params.cpp#L45-L58"
+      - "https://github.com/ArduPilot/ardupilot/blob/Copter-4.7.0/libraries/AP_RangeFinder/AP_RangeFinder_Params.cpp#L94-L107"
+      - "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html"
+      - "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.7.0.html"
+
+  - id: attitude_acceleration_unit_migration
+    title: "ATC acceleration limits change name and scale in 4.7"
+    area: units_renames
+    severity: hazardous
+    firmware: ["4.5", "4.6", "4.7"]
+    wrong_assumption: >-
+      Copy ATC_ACCEL values into the shorter ATC_ACC fields without rescaling.
+    actual_behaviour: >-
+      4.5 and 4.6 express roll, pitch and yaw acceleration limits in centidegrees per second squared. 4.7
+      uses degrees per second squared. The conversion factor is 0.01. Zero is a special disabled limit and
+      must survive conversion.
+    consequence: >-
+      A controller can receive a requested acceleration limit one hundred times too large or a protective
+      limit can disappear through rounding.
+    detect:
+      - {kind: "param_renamed", old: "ATC_ACCEL_R_MAX", new: "ATC_ACC_R_MAX", version: "4.7", factor: 0.01}
+      - {kind: "param_renamed", old: "ATC_ACCEL_P_MAX", new: "ATC_ACC_P_MAX", version: "4.7", factor: 0.01}
+      - {kind: "param_renamed", old: "ATC_ACCEL_Y_MAX", new: "ATC_ACC_Y_MAX", version: "4.7", factor: 0.01}
+    test_idea: >-
+      Translate roll 110000, pitch 90000 and yaw 36000 to 1100, 900 and 360. Repeat with a disabled zero
+      and with an already migrated profile. Reject ambiguous mixed-unit inputs.
+    sources:
+      - "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.5.7.html"
+      - "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html"
+      - "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.7.0.html"
+      - "https://github.com/ArduPilot/ardupilot/blob/Copter-4.7.0/ArduCopter/ReleaseNotes.txt#L512-L525"
+
+  - id: rtl_and_waypoint_units
+    title: "4.7 changes return altitude and waypoint speed units independently"
+    area: units_renames
+    severity: catastrophic
+    firmware: ["4.5", "4.6", "4.7"]
+    wrong_assumption: >-
+      Navigation values have the same scale after a name update, and any field named altitude can share a
+      conversion rule.
+    actual_behaviour: >-
+      RTL_ALT and RTL_ALT_FINAL in centimetres become RTL_ALT_M and RTL_ALT_FINAL_M in metres. WPNAV_SPEED
+      in centimetres per second becomes WP_SPD in metres per second. RTL_ALT_FINAL_M zero retains the
+      land-at-end behavior. Convert only mapped names. The MAVLink mission altitude field remains in
+      metres.
+    consequence: >-
+      An incorrect return height can remove obstacle clearance or cause an excessive climb. A speed error
+      changes the time and energy needed to return.
+    detect:
+      - {kind: "param_renamed", old: "RTL_ALT", new: "RTL_ALT_M", version: "4.7", factor: 0.01}
+      - {kind: "param_renamed", old: "RTL_ALT_FINAL", new: "RTL_ALT_FINAL_M", version: "4.7", factor: 0.01}
+      - {kind: "param_renamed", old: "WPNAV_SPEED", new: "WP_SPD", version: "4.7", factor: 0.01}
+      - {kind: "behaviour", text: "Compare source and generated physical values in SI after target range and resolution checks."}
+    test_idea: >-
+      Import 4.6 RTL_ALT 2500, RTL_ALT_FINAL 0 and WPNAV_SPEED 600 into 4.7. Expect 25, 0 and 6. Keep an
+      accompanying mission altitude of 25 unchanged. Reimport the output to check for double conversion.
+    sources:
+      - "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.5.7.html"
+      - "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html"
+      - "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.7.0.html"
+      - "https://mavlink.io/en/services/mission.html"
+      - "https://github.com/ArduPilot/ardupilot/blob/Copter-4.7.0/ArduCopter/ReleaseNotes.txt#L512-L525"
+
+  - id: arming_mask_polarity_and_prearm_reports
+    title: "Arming check masks reverse meaning and pre-arm silence can mislead"
+    area: arming
+    severity: catastrophic
+    firmware: ["4.5", "4.6", "4.7"]
+    wrong_assumption: >-
+      Copy the old check mask unchanged and show ready when pre-arm messages stop or RUN_PREARM_CHECKS
+      succeeds.
+    actual_behaviour: >-
+      ARMING_CHECK in 4.5 and 4.6 selects checks and bit 0 means all. ARMING_SKIPCHK in 4.7 selects
+      omissions and zero skips none. Periodic failures are rate-limited and ARMING_OPTIONS can suppress
+      them. MAV_CMD_RUN_PREARM_CHECKS can return ACCEPTED after invoking checks even when checks fail. The
+      armed flag is separate.
+    consequence: >-
+      An imported profile can omit required checks while the readiness display stays green.
+    detect:
+      - {kind: "behaviour", text: "For a full-check policy require (ARMING_CHECK & 1) != 0 through 4.6 and ARMING_SKIPCHK == 0 from 4.7."}
+      - {kind: "message_field", message: "COMMAND_ACK", field: "result", rule: "if command == MAV_CMD_RUN_PREARM_CHECKS and result == 0 mark checks_requested only"}
+      - {kind: "message_field", message: "HEARTBEAT", field: "base_mode", rule: "confirm armed only from fresh flight-controller data with (base_mode & 128) != 0"}
+    test_idea: >-
+      Convert the full-check setting 1 to 0 and compare a selective legacy mask against the tagged
+      conversion. In disarmed SITL introduce a simulated sensor fault. Request checks and verify that an
+      accepted request plus failure STATUSTEXT cannot set ready or armed.
+    sources:
+      - "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.5.7.html"
+      - "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html"
+      - "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.7.0.html"
+      - "https://github.com/ArduPilot/ardupilot/blob/Copter-4.7.0/libraries/AP_Arming/AP_Arming.cpp#L205-L232"
+      - "https://github.com/ArduPilot/ardupilot/blob/Copter-4.7.0/libraries/AP_Arming/AP_Arming.cpp#L235-L258"
+      - "https://github.com/ArduPilot/ardupilot/blob/Copter-4.7.0/libraries/GCS_MAVLink/GCS_Common.cpp#L4646-L4653"
+      - "https://ardupilot.org/copter/docs/common-prearm-safety-checks.html"
+      - "https://github.com/ArduPilot/ardupilot/blob/Copter-4.7.0/ArduCopter/ReleaseNotes.txt#L512-L515"
+      - "https://github.com/ArduPilot/ardupilot/blob/Copter-4.5.7/libraries/GCS_MAVLink/GCS_Common.cpp#L4215-L4223"
+    notes: >-
+      4.7.0 migrates a selective legacy mask by complementing it within known bits 1–20. Flag policies
+      that omit checks for review. Do not invert a live value that firmware already migrated.
+
+  - id: battery_actions_and_trigger_paths
+    title: "Battery actions are enums and each stage needs a working trigger"
+    area: battery
+    severity: catastrophic
+    firmware: ["4.5", "4.6", "4.7"]
+    wrong_assumption: >-
+      OR together Land and RTL flags, set a critical action and assume voltage and remaining capacity are
+      both monitored.
+    actual_behaviour: >-
+      BATT_FS_LOW_ACT and BATT_FS_CRT_ACT select one action per stage. Zero selects no action, 1 Land, 2
+      RTL and 3 SmartRTL with RTL fallback. Voltage must stay below the relevant positive threshold longer
+      than BATT_LOW_TIMER. Zero timer disables both voltage paths. Remaining-mAh triggers require current
+      monitoring and bypass that timer.
+    consequence: >-
+      A critical stage can have no working trigger or request a different recovery mode than intended.
+    detect:
+      - {kind: "param_nonzero", param: "BATT_MONITOR"}
+      - {kind: "param_nonzero", param: "BATT_FS_LOW_ACT"}
+      - {kind: "param_nonzero", param: "BATT_FS_CRT_ACT"}
+      - {kind: "behaviour", text: "For each required stage compare the action to its policy enum. Require (voltage_threshold > 0 and BATT_LOW_TIMER > 0) or (remaining_mAh_threshold > 0 and has_current)."}
+      - {kind: "behaviour", text: "When both thresholds in a pair are enabled require BATT_LOW_VOLT > BATT_CRT_VOLT and BATT_LOW_MAH > BATT_CRT_MAH."}
+    test_idea: >-
+      In a two-stage SITL battery simulation compare a short voltage dip to sustained low and critical
+      voltage. Repeat with timer zero and then a current-enabled capacity crossing. Check event timing and
+      action separately, including enum 3.
+    sources:
+      - "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.5.7.html"
+      - "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html"
+      - "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.7.0.html"
+      - "https://github.com/ArduPilot/ardupilot/blob/Copter-4.5.7/libraries/AP_BattMonitor/AP_BattMonitor_Backend.cpp#L115-L148"
+      - "https://github.com/ArduPilot/ardupilot/blob/Copter-4.7.0/libraries/AP_BattMonitor/AP_BattMonitor_Backend.cpp#L136-L171"
+      - "https://github.com/ArduPilot/ardupilot/blob/Copter-4.7.0/libraries/AP_BattMonitor/AP_BattMonitor_Backend.cpp#L197-L211"
+      - "https://github.com/ArduPilot/ardupilot/blob/Copter-4.7.0/libraries/AP_BattMonitor/AP_BattMonitor_Backend.cpp#L215-L252"
+      - "https://github.com/ArduPilot/ardupilot/blob/Copter-4.7.0/ArduCopter/events.cpp#L90-L112"
+    notes: >-
+      The nonzero action checks assume both stages are required to intervene. Repeat for every configured
+      battery instance.
+
+  - id: battery_measurement_and_failsafe_source
+    title: "Displayed battery voltage may differ from the failsafe input"
+    area: battery
+    severity: hazardous
+    firmware: ["4.5", "4.6", "4.7"]
+    wrong_assumption: >-
+      Analog power modules share calibration and a displayed voltage below the threshold must trigger the
+      alarm.
+    actual_behaviour: >-
+      For analog monitoring Copter subtracts sensor offsets before applying BATT_VOLT_MULT and
+      BATT_AMP_PERVLT. BATT_FS_VOLTSRC selects raw pack voltage (0) or a sag-compensated estimate (1).
+      Thresholds use pack volts. Remaining capacity depends on current measurement and configured pack
+      capacity.
+    consequence: >-
+      Overstated voltage or understated current can delay recovery. A dashboard based on a different
+      source can predict the wrong alarm time.
+    detect:
+      - {kind: "param_nonzero", param: "BATT_MONITOR"}
+      - {kind: "behaviour", text: "Require BATT_FS_VOLTSRC in [0,1] and equal to the declared policy. Compare thresholds in pack volts."}
+      - {kind: "behaviour", text: "For analog voltage and current compare calibrated readings at two loads to independent references within configured tolerances. Require BATT_CAPACITY in mAh for remaining-capacity checks."}
+    test_idea: >-
+      Model two analog readings with known offsets and gains. Verify the decoded pack volts and amps.
+      Simulate a sustained loaded voltage below the low threshold with the compensated estimate above it,
+      and compare triggers for sources 0 and 1.
+    sources:
+      - "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.5.7.html"
+      - "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html"
+      - "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.7.0.html"
+      - "https://github.com/ArduPilot/ardupilot/blob/Copter-4.7.0/libraries/AP_BattMonitor/AP_BattMonitor_Analog.cpp#L144-L162"
+      - "https://github.com/ArduPilot/ardupilot/blob/Copter-4.7.0/libraries/AP_BattMonitor/AP_BattMonitor_Backend.cpp#L215-L252"
+
+  - id: fence_configuration_and_active_state
+    title: "A stored fence, a configured fence and an active fence are different"
+    area: fence
+    severity: catastrophic
+    firmware: ["4.5", "4.6", "4.7"]
+    wrong_assumption: >-
+      Uploading the polygon or receiving an enable ACK guarantees permanent intervention for every fence
+      type.
+    actual_behaviour: >-
+      FENCE_ENABLE configures enablement. FENCE_TYPE selects geometry and FENCE_ACTION 0 only reports.
+      MAV_CMD_DO_FENCE_ENABLE changes runtime state. In 4.6 and 4.7 its mask can select a subset.
+      FENCE_AUTOENABLE 3 activates configured fences on arming with special treatment for the altitude
+      floor. Availability, geometry and active state must be checked together.
+    consequence: >-
+      The aircraft can cross an uploaded boundary without corrective action, especially after a reboot or
+      arming transition.
+    detect:
+      - {kind: "param_nonzero", param: "FENCE_TYPE"}
+      - {kind: "param_nonzero", param: "FENCE_ACTION"}
+      - {kind: "behaviour", text: "For an intervention policy require the selected type bits and geometry. Require FENCE_ENABLE == 1 or a verified runtime or auto-enable transition."}
+      - {kind: "message_field", message: "COMMAND_LONG", field: "param2", rule: "on 4.6/4.7 for MAV_CMD_DO_FENCE_ENABLE with param1 == 1 require param2 == 0 or (int(param2) & required_types) == required_types"}
+    test_idea: >-
+      In SITL upload a polygon with protection initially off. Compare a runtime enable, a restart with
+      saved enablement and a 4.6+ arm/disarm cycle with auto-enable 3. Check breach reporting and actual
+      mode response in each case.
+    sources:
+      - "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.5.7.html"
+      - "https://github.com/ArduPilot/ardupilot/blob/Copter-4.5.7/libraries/AC_Fence/AC_Fence.cpp#L114-L122"
+      - "https://github.com/ArduPilot/ardupilot/blob/Copter-4.5.7/libraries/AC_Fence/AC_Fence.cpp#L144-L156"
+      - "https://github.com/ArduPilot/ardupilot/blob/Copter-4.6.3/libraries/GCS_MAVLink/GCS_Fence.cpp#L11-L36"
+      - "https://github.com/ArduPilot/ardupilot/blob/Copter-4.6.3/libraries/AC_Fence/AC_Fence.cpp#L197-L210"
+      - "https://github.com/ArduPilot/ardupilot/blob/Copter-4.7.0/libraries/AC_Fence/AC_Fence.cpp#L251-L296"
+      - "https://github.com/ArduPilot/ardupilot/blob/Copter-4.7.0/libraries/AC_Fence/AC_Fence.cpp#L312-L337"
+      - "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.7.0.html"
+      - "https://github.com/ArduPilot/ardupilot/blob/Copter-4.7.0/libraries/AC_Fence/AC_Fence.cpp#L452-L464"
+    notes: >-
+      4.5.7 registers FENCE_AUTOENABLE for Plane only. Copter 4.6.3 and 4.7.0 expose it. Values 1 and 2
+      still appear in the 4.7.0 source despite a removal warning. Confirm the actual build before relying
+      on either option.
+
+  - id: telemetry_group_rates_and_intervals
+    title: "Stream groups and per-message intervals have different units and lifetimes"
+    area: streams_telemetry
+    severity: hazardous
+    firmware: ["4.5", "4.6", "4.7"]
+    wrong_assumption: >-
+      SR1_ means SERIAL1, and setting a message interval to 10 guarantees persistent 10 Hz updates.
+    actual_behaviour: >-
+      Group parameters specify startup rates in Hz by MAVLink instance. 4.7 renumbers SR0_ to MAV1_, SR1_
+      to MAV2_ and so on. MAV_CMD_SET_MESSAGE_INTERVAL acts on an individual message on the receiving link
+      in microseconds. Zero restores the default and -1 disables the stream. Other clients, link capacity
+      and transfers affect delivery.
+    consequence: >-
+      An alert can use stale telemetry while the client believes its desired rate is active.
+    detect:
+      - {kind: "param_renamed", old: "SR0_POSITION", new: "MAV1_POSITION", version: "4.7", factor: 1}
+      - {kind: "message_field", message: "COMMAND_LONG", field: "param2", rule: "if command == 511 and requested_hz > 0 require param1 == desired_message_id and param2 == round(1000000 / requested_hz)"}
+      - {kind: "behaviour", text: "Track arrival age and maximum gap per link, sender and message. Mark stale at the configured deadline and recheck rates after reconnect."}
+    test_idea: >-
+      Request GLOBAL_POSITION_INT at 10 Hz with param2 100000. Measure arrivals before and during a
+      parameter download and after a second client's rate change. Verify stale indicators respond to gaps
+      and a reboot triggers renegotiation.
+    sources:
+      - "https://ardupilot.org/dev/docs/mavlink-requesting-data.html"
+      - "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.5.7.html"
+      - "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.6.3.html"
+      - "https://ardupilot.org/copter/docs/parameters-Copter-stable-V4.7.0.html"
+      - "https://github.com/ArduPilot/ardupilot/blob/Copter-4.7.0/libraries/GCS_MAVLink/GCS_Common.cpp#L2981-L3035"
+
+  - id: signing_is_link_specific
+    title: "Telemetry reception cannot confirm signed command access"
+    area: signing
+    severity: hazardous
+    firmware: ["4.5", "4.6", "4.7"]
+    wrong_assumption: >-
+      A working USB connection or visible telemetry proves the remote link accepts signed control, and
+      signing hides the traffic.
+    actual_behaviour: >-
+      MAVLink 2 signing authenticates packets without encrypting their contents. A signing-enabled
+      telemetry port can reject unauthenticated commands while telemetry remains visible. USB handling
+      differs. Each signing stream needs increasing timestamps in 10-microsecond ticks since 2015-01-01
+      UTC. Reusing older timestamps after a restart can cause rejection.
+    consequence: >-
+      A GCS may appear connected but lose command authority after a restart or link change.
+    detect:
+      - {kind: "message_field", message: "COMMAND_LONG", field: "incompat_flags", rule: "on a protected uplink require MAVLink 2 and (incompat_flags & 1) == 1"}
+      - {kind: "behaviour", text: "Verify packet authentication and strictly increasing signing timestamps per (sysid, compid, link_id) across restarts. Test each intended link independently."}
+    test_idea: >-
+      Use a private simulator fixture with a disposable test key. Request a harmless version message on
+      the protected link. Compare signed and unsigned requests and repeat after client restart. Require
+      the authenticated response before reporting command access.
+    sources:
+      - "https://ardupilot.org/copter/docs/common-MAVLink2-signing.html"
+      - "https://github.com/ArduPilot/ardupilot/blob/Copter-4.5.7/libraries/GCS_MAVLink/GCS_Signing.cpp#L97-L139"
+      - "https://mavlink.io/en/guide/message_signing.html"
+    notes: >-
+      incompat_flags refers to the MAVLink 2 frame header. Never store signing keys in test logs.
+
+  - id: ekf_origin_and_home_are_independent
+    title: "Moving home does not move the EKF origin"
+    area: other
+    severity: catastrophic
+    firmware: ["4.5", "4.6", "4.7"]
+    wrong_assumption: >-
+      Home, the local NED origin and mission item zero are interchangeable and all altitude fields use
+      metres.
+    actual_behaviour: >-
+      Home is the normal RTL reference and an unlocked home can be updated on arming. The EKF origin
+      anchors local coordinates and normally stays fixed once initialized. MAV_CMD_DO_SET_HOME can select
+      current or specified home. COMMAND_INT uses global coordinates scaled by 10^7 and altitude in
+      metres. SET_GPS_GLOBAL_ORIGIN uses altitude in millimetres above mean sea level.
+    consequence: >-
+      A local destination can be offset by the distance between home and origin, or RTL can use an
+      unverified location.
+    detect:
+      - {kind: "message_field", message: "COMMAND_INT", field: "param1", rule: "for explicit MAV_CMD_DO_SET_HOME require param1 == 0, frame == MAV_FRAME_GLOBAL and (x,y) != (0,0)"}
+      - {kind: "message_field", message: "SET_GPS_GLOBAL_ORIGIN", field: "altitude", rule: "altitude == round(origin_amsl_m * 1000)"}
+      - {kind: "behaviour", text: "Compare HOME_POSITION after arming and GPS_GLOBAL_ORIGIN separately to their intended coordinates and altitude tolerances."}
+    test_idea: >-
+      In a positioned SITL session record both references, move home a small known distance and re-request
+      both. Confirm local NED zero stays at the origin. Unit-test 123.4 m as 123400 mm in the origin
+      message.
+    sources:
+      - "https://ardupilot.org/dev/docs/mavlink-get-set-home-and-origin.html"
+      - "https://github.com/ArduPilot/ardupilot/blob/Copter-4.7.0/libraries/GCS_MAVLink/GCS_Common.cpp#L5113-L5134"
+      - "https://github.com/ArduPilot/ardupilot/blob/Copter-4.7.0/ArduCopter/AP_Arming_Copter.cpp#L669-L680"
+      - "https://mavlink.io/en/messages/common.html#SET_GPS_GLOBAL_ORIGIN"
+      - "https://github.com/ArduPilot/ardupilot/blob/Copter-4.5.7/libraries/GCS_MAVLink/GCS_Common.cpp#L4663-L4685"
+    notes: >-
+      In the cited handlers a zero latitude and longitude pair in DO_SET_HOME also selects current
+      location.
+
+  - id: terrain_data_availability_and_rtl
+    title: "A terrain frame does not supply terrain data or guarantee terrain-relative RTL"
+    area: failsafe
+    severity: catastrophic
+    firmware: ["4.5", "4.6", "4.7"]
+    wrong_assumption: >-
+      Displaying elevations on the GCS and receiving MISSION_ACK guarantees terrain clearance along the
+      route and return path.
+    actual_behaviour: >-
+      The vehicle needs a usable terrain source. A database workflow requires onboard coverage or a client
+      servicing TERRAIN_REQUEST with TERRAIN_DATA. Rangefinder operation depends on health and range.
+      Missing data can trigger the terrain failsafe in affected modes. Copter can restart RTL without
+      terrain, attempt RTL or land, and can disarm when landed.
+    consequence: >-
+      A recovery path calculated relative to home can lose clearance over rising ground.
+    detect:
+      - {kind: "param_value", param: "TERRAIN_ENABLE", value: 1}
+      - {kind: "message_field", message: "MISSION_ITEM_INT", field: "frame", rule: "for terrain waypoint goals require MAV_FRAME_GLOBAL_TERRAIN_ALT or MAV_FRAME_GLOBAL_TERRAIN_ALT_INT"}
+      - {kind: "message_field", message: "TERRAIN_REPORT", field: "pending", rule: "for database preflight require pending == 0 after loading and separately verify sampled route coverage"}
+      - {kind: "behaviour", text: "If terrain-relative RTL is intended require RTL_ALT_TYPE == 1 and evaluate a home-relative fallback path."}
+    test_idea: >-
+      In SITL compare a preloaded route with one missing a required tile and no responder. Check that the
+      planner flags incomplete coverage before launch. Simulate loss during terrain flight and verify the
+      actual failsafe mode and altitude reference.
+    sources:
+      - "https://ardupilot.org/copter/docs/terrain-following.html"
+      - "https://github.com/ArduPilot/ardupilot/blob/Copter-4.7.0/ArduCopter/events.cpp#L221-L280"
+      - "https://github.com/ArduPilot/ardupilot/blob/Copter-4.7.0/ArduCopter/mode_auto.cpp#L1441-L1465"
+      - "https://github.com/ArduPilot/ardupilot/blob/Copter-4.7.0/ArduCopter/ReleaseNotes.txt#L98-L104"
+      - "https://mavlink.io/en/messages/common.html#TERRAIN_REPORT"
+    notes: >-
+      TERRAIN_ENABLE and the pending-block check apply to the database workflow. A zero pending count at
+      one location cannot certify an entire route.
+
+  - id: reboot_ack_precedes_restart
+    title: "A reboot request can fail while armed or ACK before restart"
+    area: reboot
+    severity: catastrophic
+    firmware: ["4.5", "4.6", "4.7"]
+    wrong_assumption: >-
+      Reboot-required changes can be activated immediately and the reboot ACK proves the new configuration
+      is running.
+    actual_behaviour: >-
+      An ordinary MAV_CMD_PREFLIGHT_REBOOT_SHUTDOWN request fails when soft-armed. Copter can impose
+      additional restrictions, including pending automatic ESC calibration. For a normal reboot the
+      handler sends ACCEPTED before invoking the restart. A lost ACK or brief link outage cannot establish
+      the outcome.
+    consequence: >-
+      The client may fly with the previous driver settings or repeat a disruptive request as the vehicle
+      reconnects.
+    detect:
+      - {kind: "message_field", message: "HEARTBEAT", field: "base_mode", rule: "for maintenance require fresh disarmed state with (base_mode & 128) == 0; block on unknown state"}
+      - {kind: "message_field", message: "COMMAND_LONG", field: "param1", rule: "for ordinary MAV_CMD_PREFLIGHT_REBOOT_SHUTDOWN require param1 == 1, explicit flight-controller target and no force fields"}
+      - {kind: "behaviour", text: "Require independent new-boot evidence, fresh heartbeat, parameter readback and healthy affected subsystems before clearing pending reboot."}
+    test_idea: >-
+      Mock armed and stale heartbeat states and assert the tool sends no reboot. In disarmed SITL request
+      a normal restart, simulate loss of the ACK and check that reconnection plus a new boot and readback
+      resolve the transaction without blind retries.
+    sources:
+      - "https://github.com/ArduPilot/ardupilot/blob/Copter-4.5.7/libraries/GCS_MAVLink/GCS_Common.cpp#L3067-L3104"
+      - "https://github.com/ArduPilot/ardupilot/blob/Copter-4.6.3/libraries/GCS_MAVLink/GCS_Common.cpp#L3269-L3306"
+      - "https://github.com/ArduPilot/ardupilot/blob/Copter-4.7.0/ArduCopter/GCS_MAVLink_Copter.cpp#L417-L426"
+      - "https://github.com/ArduPilot/ardupilot/blob/Copter-4.7.0/libraries/GCS_MAVLink/GCS_Common.cpp#L3406-L3445"
+
+  - id: timesync_clock_domains
+    title: "TIMESYNC estimates an offset and does not establish UTC"
+    area: other
+    severity: hazardous
+    firmware: ["4.5", "4.6", "4.7"]
+    wrong_assumption: >-
+      TIMESYNC returns wall time in microseconds and a single response synchronizes every sender.
+    actual_behaviour: >-
+      TIMESYNC uses nanoseconds. Send tc1 zero and a local ts1. Copter echoes ts1 and supplies a local
+      receive timestamp in tc1. Estimate remote minus local offset against the midpoint between send and
+      receive, filtering delayed samples. SYSTEM_TIME uses separate Unix-microsecond and boot-millisecond
+      fields. Reboot invalidates a boot-relative offset.
+    consequence: >-
+      Incorrect time conversion can make delayed telemetry look fresh or reorder events around a failsafe.
+    detect:
+      - {kind: "message_field", message: "TIMESYNC", field: "ts1", rule: "tc1 != 0 and ts1 == outstanding_send_ns and source == requested_endpoint for a response"}
+      - {kind: "message_field", message: "SYSTEM_TIME", field: "time_boot_ms", rule: "treat as boot milliseconds and distinguish wrap from reboot before updating the time model"}
+      - {kind: "behaviour", text: "Reject excessive round trips. Estimate offset_ns = tc1 - (send_ns + receive_ns) / 2 using wide integers and reset per-endpoint estimates on reboot."}
+    test_idea: >-
+      Replay a request at 1000000000 ns and receipt at 1020000000 ns with tc1 of 1510000000 ns. Expect a
+      remote offset of +500000000 ns. Inject a mismatched echo, a delayed outlier and a simulated reboot.
+      Require fresh samples before reuse.
+    sources:
+      - "https://github.com/ArduPilot/ardupilot/blob/Copter-4.5.7/libraries/GCS_MAVLink/GCS_Common.cpp#L3153-L3167"
+      - "https://github.com/ArduPilot/ardupilot/blob/Copter-4.7.0/libraries/GCS_MAVLink/GCS_Common.cpp#L3493-L3507"
+      - "https://github.com/ArduPilot/ardupilot/blob/Copter-4.7.0/libraries/GCS_MAVLink/GCS_Common.cpp#L3512-L3565"
+      - "https://mavlink.io/en/services/timesync.html"
+      - "https://mavlink.io/en/messages/common.html#SYSTEM_TIME"

@@ -1,0 +1,11 @@
+# Genel seçenekler (parça değil)
+options:
+  - {id: initial_tune, label: "Başlangıç ayarı (pervane/bataryaya göre filtre & ivme limitleri)", type: bool, default: true}
+  - {id: failsafes, label: "Önerilen failsafe'ler (batarya düşük: RTL, kritik: Land; telemetri varsa GCS kaybı: RTL)", type: bool, default: true}
+  - {id: fence, label: "Geofence aç", type: bool, default: true}
+  - {id: fence_alt_max, label: Fence max irtifa, type: number, default: 120, min: 10, max: 1000, step: 1, unit: m, show_if: {fence: true}}
+  - {id: fence_radius, label: Fence yarıçap, type: number, default: 150, min: 30, max: 10000, step: 10, unit: m, show_if: {fence: true}}
+  - {id: nav_source, label: "Konum kaynağı", type: select, default: gps, options: [
+      {value: gps, label: "GPS (dış mekan)"}, {value: flow, label: "Optik akış (iç mekan, EKF kaynağı akış + baro)"}]}
+  - {id: gps_auto_switch, label: "İki GPS varsa", type: select, default: 1, options: [
+      {value: 1, label: En iyisini kullan}, {value: 2, label: Harmanla (blend)}, {value: 4, label: "Birincil 3D fix'teyse onu kullan"}, {value: 0, label: Yalnız birincil}]}

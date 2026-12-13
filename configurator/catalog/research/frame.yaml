@@ -1,0 +1,244 @@
+id: frame
+# Araştırma verisi (ArduCopter 4.7). Motor düzeni kaynağı: libraries/AP_Motors/AP_MotorsMatrix.cpp (Copter-4.7.3)
+presets:
+  - id: holybro_x500_v2
+    name: Holybro X500 V2
+    vendor: Holybro
+    specs:
+      wheelbase: 500 mm
+      prop: "1045 (10x4.5)"
+      motor: "Holybro 2216 KV920 (eski PX4 belgeleri KV880)"
+      esc: BLHeli S 20A
+      battery: 4S
+    values: {frame_class: 1, frame_type: 1, wheelbase_mm: 500}
+    sources:
+      - https://holybro.com/products/x500-v2-kits
+      - https://docs.px4.io/main/en/frames_multicopter/holybro_x500V2_pixhawk5x.html
+      - https://www.elektor.com/products/holybro-x500-v2-arf-drone-kit
+    notes: "Motor KV kaynaklarda 920/880 farklı; kitteki etikete bak. Ağırlık kaynakta yok."
+
+  - id: holybro_x650
+    name: Holybro X650
+    vendor: Holybro
+    specs:
+      wheelbase: 650 mm
+      prop: Gemfan 1555 karbon (15")
+      motor: T-Motor MN4014 KV330 (bayi listesi)
+      battery: 6S
+    values: {frame_class: 1, frame_type: 1, wheelbase_mm: 650}
+    sources:
+      - https://docs.holybro.com/drone-development-kit/x650-development-kit/overview
+      - https://holybro.com/products/x650-development-kit
+      - https://www.readymaderc.com/products/details/87063-holybro-x650-almost-ready-to-fly-arf-kit
+    notes: "Motor modeli bayi listesinden; resmi sayfayla doğrula."
+
+  - id: holybro_s500_v2
+    name: Holybro S500 V2
+    vendor: Holybro
+    specs:
+      wheelbase: 480 mm
+      prop: "1045"
+      motor: "2216 KV880 (Holybro mağazası V2 güncellemesi: KV920)"
+      weight: 782 g (Holybro mağazası)
+      battery: 4S 5000 mAh
+    values: {frame_class: 1, frame_type: 1, wheelbase_mm: 480}
+    sources:
+      - https://holybro.com/products/s500-v2-kit
+      - https://docs.px4.io/main/en/frames_multicopter/holybro_s500_v2_pixhawk4.html
+    notes: "Motor KV kaynaklarda farklı (880/920)."
+
+  - id: holybro_qav250
+    name: Holybro QAV250
+    vendor: Holybro
+    specs:
+      wheelbase: 250 mm
+      prop: 5" plastik
+      motor: 2207 KV1950 (eski Pixhawk 4 Mini kiti DR2205 KV2300)
+      weight: 456 g (tam kit, bataryasız)
+      battery: 4S 2200-3000 mAh
+    values: {frame_class: 1, frame_type: 1, wheelbase_mm: 250}
+    sources:
+      - https://holybro.com/products/qav250-kit
+      - https://docs.px4.io/main/en/frames_multicopter/holybro_qav250_pixhawk4_mini.html
+    notes: "Motorlar ArduPilot X sırasına göre bağlanmalı (M1 ön-sağ CCW). BetaFlight sırası istenirse frame_type 12."
+
+  - id: dji_f450
+    name: DJI Flame Wheel F450
+    vendor: DJI
+    specs:
+      wheelbase: 450 mm
+      frame_weight: 282 g
+      prop: "10x4.5 veya 8x4.5"
+      motor: DJI E300 (ARF kiti) / 2212 sınıfı
+    values: {frame_class: 1, frame_type: 1, wheelbase_mm: 450}
+    sources:
+      - https://www.dji.com/downloads/products/flame-wheel-arf
+      - https://www.buzzflyer.co.uk/manuals/dji-hobby-f450-manual.pdf
+      - https://www.getfpv.com/discontinued/dji-flamewheel-f450-arf-kit.html
+
+  - id: dji_f550
+    name: DJI Flame Wheel F550 (Hexa)
+    vendor: DJI
+    specs:
+      wheelbase: 550 mm
+      frame_weight: 478 g
+      prop: "10x3.8 veya 8x4.5"
+      motor: 22x12 mm stator (2212)
+    values: {frame_class: 2, frame_type: 1, wheelbase_mm: 550}
+    sources:
+      - https://www.dji.com/downloads/products/flame-wheel-arf
+      - https://trackimo.com/dji-f550-hexacopter/
+    notes: "Hexa X: ArduPilot motor sırası 'Connect ESCs and Motors' sayfasındaki Hexa X şemasına göre."
+
+  - id: tarot_650_sport
+    name: Tarot 650 Sport (TL65S01)
+    vendor: Tarot
+    specs:
+      wheelbase: 600 mm (satıcı verisi)
+      frame_weight: ~700-750 g
+      prop: 12-15" karbon
+      motor: "4006 620KV (4S) / 4114 320KV / 4008 380KV (6S) önerilen"
+    values: {frame_class: 1, frame_type: 1, wheelbase_mm: 600}
+    verify: true
+    sources:
+      - https://www.getfpv.com/tarot-650-sport-quadcopter-with-retractable-landing-gear.html
+      - https://www.robotshop.com/products/tarot-650-sport-folding-carbon-fiber-quadcopter-frame
+    notes: "Ad '650' olmasına rağmen satıcılar 600 mm dingil mesafesi yazıyor; ölç ve doğrula."
+
+  - id: tarot_680_pro
+    name: Tarot 680 Pro (TL68P00, Hexa)
+    vendor: Tarot
+    specs:
+      wheelbase: 695 mm
+      frame_weight: ~810 g (net)
+      prop: 12-13" karbon
+      motor: 4006 620KV önerilen
+      battery: 4S 4000-5000 mAh
+    values: {frame_class: 2, frame_type: 1, wheelbase_mm: 695}
+    sources:
+      - https://hobbyking.com/tarot-680pro-hexacopter-folding-frame-3k-carbon-kit.html
+      - https://rcdrone.top/products/tarot-680-pro-hexacopter-frame-kit-tl68p00
+
+  - id: tarot_x4
+    name: Tarot X4 (TL4X001)
+    vendor: Tarot
+    specs:
+      wheelbase: 960 mm
+      frame_weight: ~1.6 kg
+      prop: 22-24"
+      esc: 60A
+      mtow: 8 kg (satıcı)
+    values: {frame_class: 1, frame_type: 1, wheelbase_mm: 960}
+    sources:
+      - https://rcdrone.top/products/tarot-x4-tl4x001-quadcopter-frame
+      - https://robu.in/product/tarot-x4-quadcopter-frame-tl4x001/
+
+  - id: tarot_x6
+    name: Tarot X6 (TL6X001, Hexa)
+    vendor: Tarot
+    specs:
+      wheelbase: 960 mm (motor-motor)
+    values: {frame_class: 2, frame_type: 1, wheelbase_mm: 960}
+    verify: true
+    sources:
+      - https://hobbyking.com/tarot-x6-heavy-lift-hexacopter-frame-tl6x001.html
+    notes: "Pervane/motor önerisi kaynakta bulunamadı; üretici belgesine bak."
+
+  - id: tarot_x8
+    name: Tarot X8 (TL8X000, Octa)
+    vendor: Tarot
+    specs:
+      wheelbase: 1058 mm (X8-II Pro varyantı 1125 mm)
+      prop: Tarot 1555 (tam kombo)
+    values: {frame_class: 3, frame_type: 1, wheelbase_mm: 1058}
+    verify: true
+    sources:
+      - https://hobbyking.com/tarot-x8-heavy-lift-octocopter-frame-tl8x000.html
+      - https://www.readymaderc.com/products/details/85597-tarot-tl8x000-x8-octocopter-full-combo-motor-esc-props
+    notes: "Düz 8 kollu octo (koaksiyel değil). Dingil mesafesi varyanta göre değişir."
+
+  - id: foxtech_hover1
+    name: Foxtech Hover 1
+    vendor: Foxtech
+    specs:
+      wheelbase: 610 mm
+      motor: T-Motor MN3508 KV380
+      prop: 15" (1552 katlanır / 15x5.0)
+      takeoff_weight: 1.4 kg (bataryasız)
+      esc: Hobbywing XRotor 40A
+    values: {frame_class: 1, frame_type: 1, wheelbase_mm: 610}
+    sources:
+      - https://store.foxtech.com/hover-1-quadcopter
+    notes: "Yalnız üretici verisi; pervane bilgisi sayfada tutarsız."
+
+  - id: generic_fpv_5in
+    name: Genel 5" FPV (BetaFlight sırası)
+    vendor: Genel
+    specs:
+      prop: 5"
+    values: {frame_class: 1, frame_type: 12}
+    need_input: [wheelbase_mm]
+    sources:
+      - https://github.com/ArduPilot/ardupilot/blob/Copter-4.7.3/libraries/AP_Motors/AP_MotorsMatrix.cpp#L627
+      - https://ardupilot.org/copter/docs/connect-escs-and-motors.html
+    notes: "BF_X: M1 arka-sağ CW, M2 ön-sağ CCW, M3 arka-sol CCW, M4 ön-sol CW. 'Props out' (ters yön) ise frame_type 18."
+
+  - id: generic_fpv_7in
+    name: Genel 7" FPV (BetaFlight sırası)
+    vendor: Genel
+    specs:
+      prop: 7"
+    values: {frame_class: 1, frame_type: 12}
+    need_input: [wheelbase_mm]
+    sources:
+      - https://github.com/ArduPilot/ardupilot/blob/Copter-4.7.3/libraries/AP_Motors/AP_MotorsMatrix.cpp#L627
+      - https://ardupilot.org/copter/docs/connect-escs-and-motors.html
+
+  - id: generic_hexa_x
+    name: Genel Hexa X
+    vendor: Genel
+    values: {frame_class: 2, frame_type: 1}
+    need_input: [wheelbase_mm]
+    sources:
+      - https://github.com/ArduPilot/ardupilot/blob/Copter-4.7.3/libraries/AP_Motors/AP_MotorsMatrix.cpp#L793
+
+  - id: generic_y6
+    name: Genel Y6 (koaksiyel, Y6B)
+    vendor: Genel
+    values: {frame_class: 5, frame_type: 10}
+    need_input: [wheelbase_mm]
+    verify: true
+    sources:
+      - https://github.com/ArduPilot/ardupilot/blob/Copter-4.7.3/libraries/AP_Motors/AP_MotorsMatrix.cpp#L1196
+      - https://ardupilot.org/copter/docs/connect-escs-and-motors.html
+    notes: "Y6 için 10=Y6B, 11=Y6F (FireFly), diğer değerler 'default' (eski Y6A) düzeni. Motor sırasını şemaya göre seç."
+
+  - id: generic_x8_octaquad
+    name: Genel X8 (OctaQuad, koaksiyel)
+    vendor: Genel
+    values: {frame_class: 4, frame_type: 1}
+    need_input: [wheelbase_mm]
+    sources:
+      - https://github.com/ArduPilot/ardupilot/blob/Copter-4.7.3/libraries/AP_Motors/AP_MotorsMatrix.cpp#L993
+      - https://ardupilot.org/copter/docs/connect-escs-and-motors.html
+    notes: "Üst/alt motor çiftleri ters döner. FRAME_TYPE 20/21 (co-rotating) bu katalogda yok."
+
+  - id: custom_scripting_matrix
+    name: Özel gövde (Lua motor matrisi)
+    vendor: Genel
+    values: {frame_class: 15}
+    need_input: [motors]
+    sources:
+      - https://github.com/ArduPilot/ardupilot/blob/Copter-4.7.3/libraries/AP_Scripting/examples/MotorMatrix_setup.lua
+      - https://github.com/ArduPilot/ardupilot/blob/Copter-4.7.3/libraries/AP_Motors/AP_MotorsMatrix.cpp#L537
+    notes: "SCR_ENABLE=1, betik APM/scripts/ altına, yeniden başlat. Ayrıntı: research/custom_frame_notes.md"
+
+  - id: generic_tricopter
+    name: Genel Tricopter (Y3, kuyruk servolu)
+    vendor: Genel
+    values: {frame_class: 7}
+    need_input: [wheelbase_mm]
+    sources:
+      - https://ardupilot.org/copter/docs/tricopter.html
+      - https://ardupilot.org/copter/docs/connect-escs-and-motors.html
+    notes: "Kuyruk servosu varsayılan SERVO7 (SERVOx_FUNCTION=39). MOT_YAW_SV_ANGLE varsayılan 30°. Servo MIN/MAX/TRIM/REVERSED ayarlanmalı."

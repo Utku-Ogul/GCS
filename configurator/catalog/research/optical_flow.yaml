@@ -1,0 +1,68 @@
+id: optical_flow
+# FLOW_TYPE: 0:None,1:PX4Flow,2:Pixart,3:Bebop,4:CXOF,5:MAVLink,6:DroneCAN,7:MSP,8:UPFLOW,10:SITL
+#   (libraries/AP_OpticalFlow/AP_OpticalFlow.cpp:30, Copter-4.7.3)
+# GPS'siz uçuş (ArduPilot optik akış kurulum sayfası):
+#   EK3_SRC1_POSXY=0, EK3_SRC1_VELXY=5, EK3_SRC1_POSZ=1, EK3_SRC1_VELZ=0, EK3_SRC1_YAW=1, EK3_SRC_OPTIONS=0
+# GPS + akış kaynak değiştirme: RC9_OPTION=90 (EKF Pos Source), SRC2 = akış (POSXY=0, VELXY=5, POSZ=1, VELZ=0, YAW=1)
+# Loiter/RTL için aşağı bakan mesafe sensörü gerekir. Uçuş öncesi RC8_OPTION=158 ile akış kalibrasyonu.
+presets:
+  - id: micoair_mtf01
+    name: MicoAir MTF-01 (akış + 8 m lidar)
+    vendor: MicoAir
+    values: {flow_type: 5, baud: 115}
+    sources:
+      - https://ardupilot.org/copter/docs/common-mtf-01.html
+      - https://ardupilot.org/copter/docs/common-optical-flow-sensor-setup.html
+    notes: "SERIALn_PROTOCOL=1 (MAVLink1), SERIALn_BAUD=115. Lidar: RNGFND1_TYPE=10 (MAVLink), RNGFND1_MIN=0.01, RNGFND1_MAX=8, RNGFND1_ORIENT=25. 4.7'de MAVn_OPTIONS=2 (yönlendirme yapma), 4.7 öncesi SERIALn_OPTIONS=1024. FW 4.5+ için MicoAssistant'ta mav_id=200 yap. INAV/FMT yönünde montajda FLOW_ORIENT_YAW=18000."
+
+  - id: matek_3901_l0x
+    name: Matek 3901-L0X (MSP)
+    vendor: Mateksys
+    values: {flow_type: 7, baud: 115}
+    sources:
+      - https://ardupilot.org/copter/docs/common-mateksys-optflow-3901L0X.html
+    notes: "MSP kullanır (MAVLink değil): SERIALn_PROTOCOL=32 (MSP), FLOW_FXSCALER=-800, FLOW_FYSCALER=-800. Dahili VL53L0X: RNGFND1_TYPE=32 (MSP), RNGFND1_MAX=1.2 — belge bunu önermiyor (menzil kısa), ayrı lidar tercih et."
+
+  - id: cubepilot_hereflow
+    name: CubePilot HereFlow (DroneCAN)
+    vendor: CubePilot
+    values: {flow_type: 6, can_port: 1}
+    sources:
+      - https://ardupilot.org/copter/docs/common-hereflow.html
+    notes: "CAN_P1_DRIVER=1, CAN_D1_PROTOCOL=1 (DroneCAN). İsteğe bağlı BRD_BOOT_DELAY=3000. Dahili lidar: RNGFND1_TYPE=24, RNGFND1_MAX=3 (belge önermiyor)."
+
+  - id: ark_flow
+    name: ARK Flow (DroneCAN, 30 m lidar)
+    vendor: ARK Electronics
+    values: {flow_type: 6, can_port: 1}
+    sources:
+      - https://ardupilot.org/copter/docs/common-arkflow.html
+    notes: "CAN_P1_DRIVER=1, CAN_D1_PROTOCOL=1. Dahili lidar: RNGFND1_TYPE=24 (DroneCAN), RNGFND1_MAX=30; RNGFND1_MIN belgede yok."
+
+  - id: cheerson_cxof
+    name: Cheerson CX-OF (seri)
+    vendor: Cheerson
+    values: {flow_type: 4, baud: 19}
+    sources:
+      - https://ardupilot.org/copter/docs/common-cheerson-cxof.html
+      - https://github.com/ArduPilot/ardupilot/blob/Copter-4.7.3/libraries/AP_OpticalFlow/AP_OpticalFlow_CXOF.cpp#L88
+    notes: "SERIALn_PROTOCOL=18 (OpticalFlow). Sürücü portu 19200'de sabit açar (uart->begin(19200)). EK3_FLOW_DELAY=80. Ayrı mesafe sensörü gerekir."
+
+  - id: upixels_upflow
+    name: UPixels UPFLOW (seri)
+    vendor: UPixels
+    values: {flow_type: 8, baud: 19}
+    sources:
+      - https://ardupilot.org/copter/docs/common-upixels-upflow.html
+      - https://github.com/ArduPilot/ardupilot/blob/Copter-4.7.3/libraries/AP_OpticalFlow/AP_OpticalFlow_UPFLOW.cpp#L89
+    notes: "SERIALn_PROTOCOL=18 (OpticalFlow). Sürücü 19200 sabit. EK3_FLOW_DELAY=10. Ayrı mesafe sensörü gerekir."
+
+  - id: holybro_pmw3901
+    name: Holybro PMW3901 (SPI)
+    vendor: Holybro
+    values: {}
+    need_input: [flow_type]
+    verify: true
+    sources:
+      - https://github.com/ArduPilot/ardupilot/blob/Copter-4.7.3/libraries/AP_OpticalFlow/AP_OpticalFlow_Pixart.cpp#L91
+    notes: "ArduPilot'ta FLOW_TYPE=2 (Pixart) yalnız SPI ve hwdef'inde 'pixartflow' cihazı tanımlı kartlarda (ör. MatekH743, SkyViper) çalışır; I2C desteği yok. Bu katalogda tip 2 seçeneği yok — çoğu Pixhawk için uygun değil, DroneCAN/MAVLink akış sensörü tercih et."

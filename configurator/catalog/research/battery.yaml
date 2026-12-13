@@ -1,0 +1,245 @@
+# Batarya araştırma verisi. Li-Ion paket kapasitesi = hücre kapasitesi x paralel sayısı.
+presets:
+  - id: lipo_3s_2200
+    name: Genel LiPo 3S 2200mAh
+    vendor: Genel
+    values: {chemistry: lipo, cells: 3, capacity_mah: 2200}
+    need_input: [c_rating]
+    sources: [https://ardupilot.org/copter/docs/common-power-module-configuration-in-mission-planner.html]
+    notes: "Genel boyut; değerler paket etiketinden."
+
+  - id: cnhl_black_4s_1500_100c
+    name: CNHL Black Series 4S 1500mAh 100C
+    vendor: CNHL
+    values: {chemistry: lipo, cells: 4, capacity_mah: 1500, c_rating: 100}
+    sources: [https://www.getfpv.com/cnhl-black-series-100c-4s-lipo-battery-1500mah.html]
+
+  - id: lipo_4s_5200
+    name: Genel LiPo 4S 5200mAh
+    vendor: Genel
+    values: {chemistry: lipo, cells: 4, capacity_mah: 5200}
+    need_input: [c_rating]
+    sources: [https://docs.holybro.com/drone-development-kit/px4-development-kit-x500v2]
+    notes: "X500 V2 için 4S 2000-5000mAh öneriliyor; değerler etiketten."
+
+  - id: tattu_rline3_6s_1300_120c
+    name: Tattu R-Line 3.0 6S 1300mAh 120C
+    vendor: Tattu
+    values: {chemistry: lipo, cells: 6, capacity_mah: 1300, c_rating: 120}
+    sources: [https://www.mepsking.shop/tattu-1300mah-6s-120c-222vr-line-version-3-0-lipo.html]
+
+  - id: tattu_rline4_6s_1300_130c
+    name: Tattu R-Line 4.0 6S 1300mAh 130C
+    vendor: Tattu
+    values: {chemistry: lipo, cells: 6, capacity_mah: 1300, c_rating: 130}
+    sources: [https://www.getfpv.com/distribution/tattu/tattu-r-line-version-4-0-1300mah-6s1p-130c-lipo-battery.html]
+
+  - id: lipo_6s_5000
+    name: Genel LiPo 6S 5000mAh
+    vendor: Genel
+    values: {chemistry: lipo, cells: 6, capacity_mah: 5000}
+    need_input: [c_rating]
+    sources: [https://ardupilot.org/copter/docs/common-power-module-configuration-in-mission-planner.html]
+    notes: "Genel boyut; C değeri etiketten."
+
+  - id: tattu_6s_5500_25c
+    name: Tattu 6S 5500mAh 25C
+    vendor: Tattu
+    values: {chemistry: lipo, cells: 6, capacity_mah: 5500, c_rating: 25}
+    sources: [https://www.getfpv.com/tattu-5500mah-6s-25c-lipo-battery.html]
+
+  - id: tattu_gtech_6s_7000_25c
+    name: Tattu G-Tech 6S 7000mAh 25C
+    vendor: Tattu
+    values: {chemistry: lipo, cells: 6, capacity_mah: 7000, c_rating: 25}
+    sources: [https://www.getfpv.com/batteries/commercial-consumer-batteries/tattu-7000mah-6s-25c-lipo-battery.html]
+
+  - id: tattu_gtech_6s_9000_25c
+    name: Tattu G-Tech 6S 9000mAh 25C
+    vendor: Tattu
+    values: {chemistry: lipo, cells: 6, capacity_mah: 9000, c_rating: 25}
+    sources: [https://www.getfpv.com/tattu-g-tech-9000mah-6s-25c-lipo-battery-xt60.html]
+
+  - id: lipo_6s_10000
+    name: Genel LiPo 6S 10000mAh
+    vendor: Genel
+    values: {chemistry: lipo, cells: 6, capacity_mah: 10000}
+    need_input: [c_rating]
+    sources: [https://ardupilot.org/copter/docs/common-power-module-configuration-in-mission-planner.html]
+    notes: "Genel boyut; C değeri etiketten."
+
+  - id: tattu_6s_12500_25c
+    name: Tattu 6S 12500mAh 25C
+    vendor: Tattu
+    values: {chemistry: lipo, cells: 6, capacity_mah: 12500, c_rating: 25}
+    sources: [https://www.getfpv.com/tattu-12500mah-6s-25c-lipo-battery.html]
+
+  - id: tattu_6s_16000_15c
+    name: Tattu 6S 16000mAh 15C
+    vendor: Tattu
+    values: {chemistry: lipo, cells: 6, capacity_mah: 16000, c_rating: 15}
+    sources: [https://www.getfpv.com/tattu-16000mah-6s-15c-lipo-battery.html]
+    notes: "Üretimden kalkmış; S800/S1000 sınıfı."
+
+  - id: tattu_6s_16000_30c
+    name: Tattu 6S 16000mAh 30C
+    vendor: Tattu
+    values: {chemistry: lipo, cells: 6, capacity_mah: 16000, c_rating: 30}
+    sources: [https://www.adorama.com/taa166s30x.html]
+
+  - id: tattu_6s_22000_25c
+    name: Tattu 6S 22000mAh 25C
+    vendor: Tattu
+    values: {chemistry: lipo, cells: 6, capacity_mah: 22000, c_rating: 25}
+    sources:
+      - https://www.getfpv.com/tattu-22000mah-6s-25c-lipo-battery.html
+      - https://www.batteryspace.com/Tattu-Plus-22.2V-22000mAh-488.4Wh-25C-6S1P.aspx
+
+  - id: tattu_hv_6s_11000_25c
+    name: Tattu HV 6S 11000mAh 25C (22.8V)
+    vendor: Tattu
+    values: {chemistry: lipohv, cells: 6, capacity_mah: 11000, c_rating: 25}
+    sources: [https://www.gensace.de/tattu-11000mah-22-8v-hv-25c-6s1p-lipo-battery-pack-with-ec5-plug.html]
+
+  - id: tattu_hv_6s_23000_25c
+    name: Tattu HV 6S 23000mAh 25C (22.8V)
+    vendor: Tattu
+    values: {chemistry: lipohv, cells: 6, capacity_mah: 23000, c_rating: 25}
+    sources: [https://www.gensace.de/tattu-23000mah-22-8v-25c-6s1p-lipo-battery-pack-with-xt90-s.html]
+
+  - id: tattu_plus_12s_16000_15c
+    name: Tattu Plus 1.0 12S 16000mAh 15C (akıllı)
+    vendor: Tattu
+    specs: {energy: "710.4Wh", burst: "30C", comm: "CAN/SMBus"}
+    values: {chemistry: lipo, cells: 12, capacity_mah: 16000, c_rating: 15}
+    sources:
+      - https://grepow.com/uav-battery/15c-16000-12s-lipo-tattu-smart-uav-battery.html
+      - https://genstattu.com/ta-plus1-0-15c-16000-12s1p-c-xt90.html
+    notes: "Akıllı batarya; analog PM ile de kullanılabilir."
+
+  - id: liion_p42a_4s2p
+    name: Li-Ion 4S2P Molicel P42A (8400mAh)
+    vendor: DIY / Molicel
+    specs: {cell: "P42A 4200mAh, 45A"}
+    values: {chemistry: liion, cells: 4, capacity_mah: 8400}
+    sources: [https://www.18650batterystore.com/products/molicel-p42a]
+    notes: "4200 x 2. Hücre min 2.8V varsayılan; uçuşta 3.0V daha güvenli."
+
+  - id: liion_p42a_6s2p
+    name: Li-Ion 6S2P Molicel P42A (8400mAh)
+    vendor: DIY / Molicel
+    specs: {cell: "P42A 4200mAh, 45A"}
+    values: {chemistry: liion, cells: 6, capacity_mah: 8400}
+    sources: [https://www.18650batterystore.com/products/molicel-p42a]
+    notes: "4200 x 2."
+
+  - id: liion_p42a_6s3p
+    name: Li-Ion 6S3P Molicel P42A (12600mAh)
+    vendor: DIY / Molicel
+    specs: {cell: "P42A 4200mAh, 45A"}
+    values: {chemistry: liion, cells: 6, capacity_mah: 12600}
+    sources: [https://www.18650batterystore.com/products/molicel-p42a]
+    notes: "4200 x 3."
+
+  - id: liion_p45b_6s2p
+    name: Li-Ion 6S2P Molicel P45B (9000mAh)
+    vendor: DIY / Molicel
+    specs: {cell: "P45B 4500mAh, 50A (sıcaklık sınırlı)"}
+    values: {chemistry: liion, cells: 6, capacity_mah: 9000}
+    sources: [https://www.imrbatteries.com/content/molicel_p45b.pdf]
+    notes: "4500 x 2."
+
+  - id: liion_p50b_6s2p
+    name: Li-Ion 6S2P Molicel P50B (10000mAh)
+    vendor: DIY / Molicel
+    specs: {cell: "P50B 5000mAh, 60A"}
+    values: {chemistry: liion, cells: 6, capacity_mah: 10000}
+    sources: [https://www.18650batterystore.com/products/molicel-21700-p50b-5000mah-50a-battery]
+    notes: "5000 x 2."
+
+  - id: liion_p50b_6s3p
+    name: Li-Ion 6S3P Molicel P50B (15000mAh)
+    vendor: DIY / Molicel
+    specs: {cell: "P50B 5000mAh, 60A"}
+    values: {chemistry: liion, cells: 6, capacity_mah: 15000}
+    sources: [https://www.18650batterystore.com/products/molicel-21700-p50b-5000mah-50a-battery]
+    notes: "5000 x 3."
+
+  - id: tattu_rline_4s_650_95c
+    name: Tattu R-Line 4S 650mAh 95C (XT30)
+    vendor: Tattu
+    values: {chemistry: lipo, cells: 4, capacity_mah: 650, c_rating: 95}
+    sources:
+      - https://genstattu.com/tattu-r-line-95c-650mah-4s1p-xt30-plug-lipo-battery.html
+      - https://newbeedrone.com/products/tattu-r-line-v4-650mah-4s-95c-lipo-battery
+
+  - id: tattu_rline4_4s_850_130c
+    name: Tattu R-Line 4.0 4S 850mAh 130C
+    vendor: Tattu
+    specs: {weight: "102 g"}
+    values: {chemistry: lipo, cells: 4, capacity_mah: 850, c_rating: 130}
+    sources:
+      - https://rotorriot.com/products/r-line-version-4-0-4s-850mah-130c-lipo-battery-with-xt60-connector
+      - https://www.readymaderc.com/products/details/tattu-rline-v4-850mah-130c-4s-xt60-lipo
+
+  - id: tattu_rline4_4s_1300_130c
+    name: Tattu R-Line 4.0 4S 1300mAh 130C
+    vendor: Tattu
+    specs: {weight: "143 g"}
+    values: {chemistry: lipo, cells: 4, capacity_mah: 1300, c_rating: 130}
+    sources:
+      - https://www.getfpv.com/tattu-r-line-version-4-0-1300mah-4s-130c-lipo-battery-xt60.html
+
+  - id: tattu_rline3_6s_1050_120c
+    name: Tattu R-Line 3.0 6S 1050mAh 120C
+    vendor: Tattu
+    values: {chemistry: lipo, cells: 6, capacity_mah: 1050, c_rating: 120}
+    sources:
+      - https://www.progressiverc.com/tattu-r-line-v3-6s-1050mah-120c.html
+      - https://www.readymaderc.com/products/details/tattu-rline-1050mah-120c-6s1p-lipo-xt60
+
+  - id: tattu_rline5_6s_1800_150c
+    name: Tattu R-Line 5.0 6S 1800mAh 150C
+    vendor: Tattu
+    specs: {weight: "287 g"}
+    values: {chemistry: lipo, cells: 6, capacity_mah: 1800, c_rating: 150}
+    sources:
+      - https://genstattu.com/tattu-r-line-version-5-0-1800mah-6s-150c-22-2v-lipo-battery-pack-with-xt60-plug/
+      - https://www.getfpv.com/tattu-r-line-version-5-0-1800mah-6s-150c-22-2v-lipo-battery-xt60.html
+
+  - id: tattu_rline_6s_2200_95c
+    name: Tattu R-Line 6S 2200mAh 95C (7")
+    vendor: Tattu
+    specs: {weight: "321 g"}
+    values: {chemistry: lipo, cells: 6, capacity_mah: 2200, c_rating: 95}
+    sources:
+      - https://www.getfpv.com/tattu-r-line-22-2v-2200mah-6s-95c-lipo-battery-xt60.html
+      - https://pyrodrone.com/collections/6s-batteries/products/tattu-2200mah-6s-95c-22-2v-r-line-lipo-battery-for-7-quads-xt60
+
+  - id: liion_p42a_6s1p
+    name: Li-Ion 6S1P Molicel P42A (4200mAh)
+    vendor: DIY / Molicel
+    specs: {cell: "P42A 4200mAh, 45A"}
+    values: {chemistry: liion, cells: 6, capacity_mah: 4200}
+    sources: [https://www.18650batterystore.com/products/molicel-p42a]
+    notes: "Tek hücre = paket kapasitesi. 7\" uzun menzil için tipik."
+
+  - id: tattu_pro_12s_22000_25c
+    name: Tattu Pro 12S 22000mAh 25C (akıllı, 44.4V)
+    vendor: Tattu
+    specs: {connector: AS150U-F, comm: "SMBus / UAVCAN"}
+    values: {chemistry: lipo, cells: 12, capacity_mah: 22000, c_rating: 25}
+    sources:
+      - https://grepow.com/uav-battery/tattu-pro-12s-22000mah-44-4v-25c-lipo-smart-drone-battery.html
+      - https://genstattu.com/tattu-pro-22000mah-44-4v-25c-12s-1p-lipo-smart-battery-pack-with-as150u-f-plug
+
+  - id: tattu3_14s_28000_25c_hv
+    name: Tattu 3.0 14S 28000mAh 25C HV (53.2V, tarım)
+    vendor: Tattu
+    specs: {max_cont: "150A", weight: "~10 kg (bayi)"}
+    values: {chemistry: lipohv, cells: 14, capacity_mah: 28000, c_rating: 25}
+    sources:
+      - https://www.grepow.com/uav-battery/tattu-3-0-14s-28000mah-53-2v-25c-lipo-smart-drone-battery.html
+      - https://www.gensace.de/tattu-3-0-28000mah-53-2v-25c-14s1p-high-voltage-lipo-battery-pack-with-qs9-plug.html
+    verify: true
+    notes: "53.2V nominal = 3.8V/hücre (HV). Bazı bayiler 51.8V sürümünü listeliyor; etikete bakın."

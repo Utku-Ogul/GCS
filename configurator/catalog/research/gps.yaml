@@ -1,0 +1,834 @@
+# GPS / RTK / Pusula modülleri - araştırma verisi (ArduCopter 4.7 hedefli)
+# Genel notlar (kaynak: libraries/AP_GPS/AP_GPS.cpp, AP_GPS_NMEA.cpp, AP_GPS_SBF.cpp):
+#  - Seri GPS sürücüleri baud'u kendisi tarar (9600..460800); SERIALn_BAUD GPS protokolünde
+#    genelde etkisizdir. Bu yüzden baud yalnız dokümanda açıkça yazıyorsa verildi.
+#  - Unicore (GPS_TYPE 24/25) ve Septentrio (10/26) alıcıları GPS_AUTO_CONFIG açıkken
+#    ArduPilot tarafından otomatik yapılandırılır (Unicore: AGRICA/UNIHEADINGA/MODE MOVINGBASE;
+#    SBF: sso/sem/spm komutları).
+#  - Moving baseline yön ofseti (GPSn_MB_OFS_*) yönü hesaplayan örnekte okunur: u-blox/DroneCAN
+#    çiftinde ROVER örneği (18/23), tek kutu çift antende (25/26) aynı örnek. GPSn_MB_TYPE=1 gerekir.
+presets:
+
+# ---------------------------------------------------------------- Holybro (UART, tek bant)
+  - id: holybro_m10
+    name: Holybro M10 GPS
+    vendor: Holybro
+    specs:
+      gnss: u-blox M10
+      compass: IST8310 (Holybro dokümanı; bazı satıcı sayfaları IST8308 yazıyor)
+      bands: L1 (GPS L1, Galileo E1, GLONASS L1, BeiDou B1, SBAS, QZSS)
+      rtk: false
+      connector: JST-GH 10pin (6pin GPS2 sürümü de var)
+      weight: 32 g (V1) / 36.8 g (V2)
+      default_baud: 115200
+    values:
+      interface: uart
+      gps_type: 1
+      compass: true
+    sources:
+      - https://docs.holybro.com/gps-and-rtk-system/m8n-m9n-m10-gps/standard-m10-m9n-m8n-gps/overview.md
+      - https://ardupilot.org/copter/docs/common-positioning-landing-page.html
+    notes: "SERIALx_PROTOCOL=5 yeterli; ArduPilot u-blox'u otomatik algılar ve yapılandırır. 4 GNSS eşzamanlıda en fazla 10 Hz."
+    verify: false
+
+  - id: holybro_micro_m10
+    name: Holybro Micro M10 GPS
+    vendor: Holybro
+    specs:
+      gnss: u-blox M10
+      compass: IST8310
+      bands: L1 (GPS, Galileo, GLONASS, BeiDou, QZSS)
+      rtk: false
+      connector: JST-GH 6pin
+      weight: 14 g (kasasız) / 16 g (kasalı)
+      default_baud: 115200
+    values:
+      interface: uart
+      gps_type: 1
+      compass: true
+    sources:
+      - https://docs.holybro.com/gps-and-rtk-system/m8n-m9n-m10-gps/micro-m10-m9n-gps/overview.md
+      - https://ardupilot.org/copter/docs/common-positioning-landing-page.html
+    verify: false
+
+  - id: holybro_m9n
+    name: Holybro M9N GPS
+    vendor: Holybro
+    specs:
+      gnss: u-blox M9N
+      compass: IST8310
+      bands: L1 (GPS L1, Galileo E1, GLONASS L1, BeiDou B1, SBAS, QZSS)
+      rtk: false
+      connector: JST-GH 10pin (6pin GPS2 sürümü de var)
+      weight: 32 g (V1) / 36.8 g (V2)
+      default_baud: 115200
+    values:
+      interface: uart
+      gps_type: 1
+      compass: true
+    sources:
+      - https://docs.holybro.com/gps-and-rtk-system/m8n-m9n-m10-gps/standard-m10-m9n-m8n-gps/overview.md
+      - https://ardupilot.org/copter/docs/common-positioning-landing-page.html
+    notes: "4 GNSS eşzamanlı 25 Hz'e kadar."
+    verify: false
+
+  - id: holybro_dronecan_m9n
+    name: Holybro DroneCAN M9N GPS
+    vendor: Holybro
+    specs:
+      gnss: u-blox M9N
+      compass: BMM150 veya IST8310 (üretim partisine göre)
+      bands: L1 (GPS L1 C/A, GLONASS L1OF, BeiDou B1I, Galileo E1B/C)
+      rtk: false
+      connector: JST-GH 4pin CAN (GHR-04V-S)
+      weight: 36 g
+      mcu: STM32G4
+    values:
+      interface: dronecan
+      gps_type: 9
+      compass: true
+    sources:
+      - https://docs.holybro.com/gps-and-rtk-system/m8n-m9n-m10-gps/dronecan-m9n-m8n/dronecan-gps-setup-guide.md
+      - https://docs.holybro.com/gps-and-rtk-system/m8n-m9n-m10-gps/dronecan-m9n-m8n/overview.md
+    notes: "Holybro: CAN_P1_DRIVER=1, CAN_D1_PROTOCOL=1 (CAN2 için CAN_P2_DRIVER=1, CAN_D2_PROTOCOL=1), NTF_LED_TYPES=231 (DroneCAN LED). Harici güvenlik anahtarı yoksa BRD_SAFETY_DEFLT=0 (eski adı BRD_SAFETYENABLE)."
+    verify: false
+
+# ---------------------------------------------------------------- Holybro H-RTK F9P (UART)
+  - id: holybro_h_rtk_f9p_rover
+    name: Holybro H-RTK F9P Rover (UART)
+    vendor: Holybro
+    specs:
+      gnss: u-blox ZED-F9P
+      compass: IST8310
+      bands: L1+L2 (GPS L1C/A L2C, GLONASS L1OF L2OF, BeiDou B1 B2, Galileo E1 E5b)
+      rtk: true
+      connector: JST-GH 10pin (6pin GPS2 sürümü de var)
+      weight: 106 g (Rover Lite)
+      default_baud: 115200
+    values:
+      interface: uart
+      gps_type: 1
+      compass: true
+    sources:
+      - https://ardupilot.org/copter/docs/common-holybro-rtk-f9p.html
+      - https://docs.holybro.com/gps-and-rtk-system/f9p-h-rtk-series/standard-f9p-uart/specification-and-comparison.md
+    notes: "SERIALx_PROTOCOL=5. ArduPilot F9P takımyıldız ayarını yapmaz; bölgeye göre u-center ile ayarlanmalı. Pusula kalibrasyonu yapılamazsa COMPASS_ORIENT=6 (Yaw270) (ArduPilot dokümanı). RTK maks 8 Hz."
+    verify: false
+
+  - id: holybro_h_rtk_f9p_helical
+    name: Holybro H-RTK F9P Helical (UART)
+    vendor: Holybro
+    specs:
+      gnss: u-blox ZED-F9P
+      compass: IST8310
+      bands: L1+L2
+      rtk: true
+      connector: "Port1 JST-GH 10pin, Port2 USB-C, Port3 UART2 JST-GH 6pin"
+      weight: 49 g
+      default_baud: 115200
+    values:
+      interface: uart
+      gps_type: 1
+      compass: true
+    sources:
+      - https://ardupilot.org/copter/docs/common-holybro-rtk-f9p.html
+      - https://docs.holybro.com/gps-and-rtk-system/f9p-h-rtk-series/standard-f9p-uart/specification-and-comparison.md
+    notes: "Tek alıcı RTK kullanımı. Pusula kalibrasyonu yapılamazsa COMPASS_ORIENT=6 (Yaw270). Moving base RTK maks 5 Hz."
+    verify: false
+
+  - id: holybro_h_rtk_f9p_mb_base
+    name: Holybro H-RTK F9P (UART) - Moving Baseline BASE (GPS1)
+    vendor: Holybro
+    specs:
+      gnss: u-blox ZED-F9P
+      compass: IST8310
+      bands: L1+L2
+      rtk: true
+      connector: JST-GH 10pin + UART2 JST-GH 6pin
+    values:
+      interface: uart
+      gps_type: 17
+      auto_config: 1
+      compass: true
+    need_input: [pos_x, pos_y, pos_z]
+    sources:
+      - https://ardupilot.org/copter/docs/common-gps-for-yaw.html
+      - https://docs.holybro.com/gps-and-rtk-system/f9p-h-rtk-series/gps-heading-yaw-aka-moving-baseline.md
+    notes: "İki F9P ile GPS yönü (yaw). Bu preset GPS1 (BASE). ArduPilot dokümanı: GPS1_TYPE=17, GPS2_TYPE=18, GPS_AUTO_CONFIG=1, GPS_AUTO_SWITCH=1 (2/blend kullanma), EK3_SRC1_YAW=2 (pusula yedekli: 3), AHRS_EKF_TYPE=3, EK3_ENABLE=1. İki modül UART2'den çapraz kabloyla bağlıysa GPS_DRV_OPTIONS=1 (bit0). Antenler en az 30 cm aralıklı. F9P firmware >= 1.32 olmalı. GPS1_POS_X/Y/Z ve GPS2_POS_X/Y/Z girilmeli."
+    verify: false
+
+  - id: holybro_h_rtk_f9p_mb_rover
+    name: Holybro H-RTK F9P (UART) - Moving Baseline ROVER (GPS2)
+    vendor: Holybro
+    specs:
+      gnss: u-blox ZED-F9P
+      compass: IST8310
+      bands: L1+L2
+      rtk: true
+      connector: JST-GH 10pin + UART2 JST-GH 6pin
+    values:
+      interface: uart
+      gps_type: 18
+      auto_config: 1
+      compass: true
+    need_input: [pos_x, pos_y, pos_z]
+    sources:
+      - https://ardupilot.org/copter/docs/common-gps-for-yaw.html
+    notes: "Bu preset GPS2 (ROVER); BASE preset'i ile birlikte kullanılır. EK3_SRC1_YAW=2, GPS_AUTO_SWITCH=1. Antenler arası ofset bilinmiyorsa MB_OFS boş bırakılabilir; girilecekse GPS2_MB_TYPE=1 gerekir (ofset parametreleri yönü hesaplayan rover örneğinde okunur - kaynak: AP_GPS GPS_Backend.cpp). İkinci modülde pusula varsa ikisi de pusula listesine girer."
+    verify: true
+
+# ---------------------------------------------------------------- Holybro H-RTK F9P (DroneCAN)
+  - id: holybro_dronecan_h_rtk_f9p_rover
+    name: Holybro DroneCAN H-RTK F9P Rover
+    vendor: Holybro
+    specs:
+      gnss: u-blox ZED-F9P
+      compass: BMM150 veya IST8310
+      bands: L1+L2 (B1I B2I E1B/C E5b L1C/A L1OF L2C L2OF)
+      rtk: true
+      connector: Sabit CAN kablosu (27 cm / 50 cm), JST-GH 4pin
+      weight: 123 g
+      mcu: STM32G473
+    values:
+      interface: dronecan
+      gps_type: 9
+      compass: true
+    sources:
+      - https://holybro.com/collections/gps-rtk-systems/products/dronecan-h-rtk-f9p-rover
+      - https://docs.holybro.com/gps-and-rtk-system/f9p-h-rtk-series/dronecan-f9p/specification.md
+      - https://docs.holybro.com/gps-and-rtk-system/zed-f9p-h-rtk-series/setup-and-getting-started-ardupilot.md
+    notes: "Holybro: CAN_P1_DRIVER=1, CAN_D1_PROTOCOL=1, GPS1_TYPE=9, NTF_LED_TYPES=231. İkinci GPS ile blend için GPS_AUTO_SWITCH=2 ve GPS_BLEND_MASK=7 önerilir (moving baseline'da blend kullanma)."
+    verify: false
+
+  - id: holybro_dronecan_h_rtk_f9p_helical
+    name: Holybro DroneCAN H-RTK F9P Helical
+    vendor: Holybro
+    specs:
+      gnss: u-blox ZED-F9P
+      compass: BMM150 veya IST8310
+      bands: L1+L2
+      rtk: true
+      connector: JST-GH 4pin CAN; anten SMA
+      weight: 58 g
+      mcu: STM32G473 veya NXP S32K146
+    values:
+      interface: dronecan
+      gps_type: 9
+      compass: true
+    sources:
+      - https://holybro.com/collections/gps-rtk-systems/products/dronecan-h-rtk-f9p-helical
+      - https://docs.holybro.com/gps-and-rtk-system/f9p-h-rtk-series/dronecan-f9p/specification.md
+      - https://docs.holybro.com/gps-and-rtk-system/zed-f9p-h-rtk-series/setup-and-getting-started-ardupilot.md
+    notes: "CAN_P1_DRIVER=1, CAN_D1_PROTOCOL=1, NTF_LED_TYPES=231 (Holybro)."
+    verify: false
+
+  - id: holybro_dronecan_h_rtk_f9p_mb_base
+    name: Holybro DroneCAN H-RTK F9P - Moving Baseline BASE (GPS1)
+    vendor: Holybro
+    specs:
+      gnss: u-blox ZED-F9P
+      compass: BMM150 veya IST8310
+      bands: L1+L2
+      rtk: true
+      connector: JST-GH 4pin CAN
+    values:
+      interface: dronecan
+      gps_type: 22
+      auto_config: 2
+      compass: true
+    need_input: [pos_x, pos_y, pos_z]
+    sources:
+      - https://ardupilot.org/copter/docs/common-gps-for-yaw.html
+      - https://docs.holybro.com/gps-and-rtk-system/zed-f9p-h-rtk-series/setup-and-getting-started-ardupilot.md
+    notes: "İki DroneCAN F9P ile yaw. ArduPilot dokümanı: GPS1_TYPE=22, GPS2_TYPE=23, GPS_AUTO_CONFIG=2, GPS_AUTO_SWITCH=1, EK3_SRC1_YAW=2 (veya 3). Hiçbir SERIAL portu protocol 5 olmamalı; iki modül aynı CAN hattında (splitter). Düğüm eşleşmesi GPS1_CAN_OVRIDE / GPS2_CAN_OVRIDE ile sabitlenebilir. Modüller arasında ikinci CAN portu ile doğrudan RTCM bağlantısı varsa GPS_DRV_OPTIONS=8 (bit3). Antenler >= 30 cm. DroneCAN firmware farklıdır (Holybro), ArduCopter >= 4.1.5."
+    verify: false
+
+  - id: holybro_dronecan_h_rtk_f9p_mb_rover
+    name: Holybro DroneCAN H-RTK F9P - Moving Baseline ROVER (GPS2)
+    vendor: Holybro
+    specs:
+      gnss: u-blox ZED-F9P
+      compass: BMM150 veya IST8310
+      bands: L1+L2
+      rtk: true
+      connector: JST-GH 4pin CAN
+    values:
+      interface: dronecan
+      gps_type: 23
+      auto_config: 2
+      compass: true
+    need_input: [pos_x, pos_y, pos_z]
+    sources:
+      - https://ardupilot.org/copter/docs/common-gps-for-yaw.html
+    notes: "BASE preset'i ile birlikte. EK3_SRC1_YAW=2, GPS_AUTO_SWITCH=1. MB ofsetleri girilecekse GPS2_MB_TYPE=1 gerekir."
+    verify: false
+
+# ---------------------------------------------------------------- Holybro H-RTK ZED-F9P (RM3100 serisi)
+  - id: holybro_h_rtk_zed_f9p_rm3100_uart
+    name: Holybro H-RTK ZED-F9P Rover (RM3100, UART)
+    vendor: Holybro
+    specs:
+      gnss: u-blox ZED-F9P
+      compass: RM3100
+      bands: L1+L2 (GPS L1C/A L2C, GLONASS L1OF L2OF, Galileo E1 E5b, BeiDou B1I B2I, QZSS)
+      rtk: true
+      connector: JST-GH 10pin (GPS1, SKU12054) / JST-GH 6pin (GPS2, SKU12058)
+      weight: 117 g
+    values:
+      interface: uart
+      gps_type: 1
+      compass: true
+    sources:
+      - https://holybro.com/collections/h-rtk-gps/products/h-rtk-zed-f9p-rover
+      - https://docs.holybro.com/gps-and-rtk-system/zed-f9p-h-rtk-series/specification.md
+      - https://docs.holybro.com/gps-and-rtk-system/zed-f9p-h-rtk-series/setup-and-getting-started-ardupilot.md
+    notes: "IP66. Holybro dokümanı ikinci GPS olarak UART için GPS2_TYPE=1 veriyor. RM3100 sürümünde güvenlik anahtarı yok: BRD_SAFETY_DEFLT=0 veya harici anahtar."
+    verify: false
+
+  - id: holybro_h_rtk_zed_f9p_rm3100_dronecan
+    name: Holybro H-RTK ZED-F9P Rover (RM3100, DroneCAN)
+    vendor: Holybro
+    specs:
+      gnss: u-blox ZED-F9P
+      compass: RM3100
+      bands: L1+L2
+      rtk: true
+      connector: JST-GH 4pin CAN (SKU12059)
+      weight: 117 g
+      extra: STM32G4, ICM42688 IMU, ICP20100 baro (destek beklemede)
+    values:
+      interface: dronecan
+      gps_type: 9
+      compass: true
+    sources:
+      - https://docs.holybro.com/gps-and-rtk-system/zed-f9p-h-rtk-series/specification.md
+      - https://docs.holybro.com/gps-and-rtk-system/zed-f9p-h-rtk-series/setup-and-getting-started-ardupilot.md
+    notes: "Holybro: CAN_P1_DRIVER=1, CAN_D1_PROTOCOL=1, GPS1_TYPE=9, NTF_LED_TYPES=231, BRD_SAFETY_DEFLT=0 (güvenlik anahtarı yok). Moving baseline için GPS_TYPE 22/23 preset mantığı DroneCAN F9P ile aynı."
+    verify: false
+
+# ---------------------------------------------------------------- Holybro Unicore / Septentrio çift anten
+  - id: holybro_h_rtk_um982_dual
+    name: Holybro H-RTK Unicore UM982 (çift anten, yaw)
+    vendor: Holybro
+    specs:
+      gnss: Unicore UM982
+      compass: IST8310
+      bands: L1+L2+L5 (GPS L1C/A L2P L2C L5, GLONASS L1/L2, Galileo E1/E5a/E5b, BDS B1I/B2I/B3I, QZSS)
+      rtk: true
+      connector: "Port1 JST-GH 10pin (COM1 -> FC), Port2 USB-C, Port3 UART2 JST-GH 6pin"
+      weight: 40.3 g (antensiz)
+      factory_baud: 230400 (COM1)
+    values:
+      interface: uart
+      gps_type: 25
+      baud: 230
+      compass: true
+    sources:
+      - https://holybro.com/products/h-rtk-unicore-um982
+      - https://docs.holybro.com/gps-and-rtk-system/h-rtk-unicore-um982/setup-and-getting-started-ardupilot.md
+      - https://docs.holybro.com/gps-and-rtk-system/h-rtk-unicore-um982/factory-setting-and-com-port-allocation.md
+      - https://ardupilot.org/copter/docs/common-gps-for-yaw.html
+    notes: "Holybro/ArduPilot: GPS1_TYPE=25, AHRS_EKF_TYPE=3, EK3_ENABLE=1, EK3_SRC1_YAW=2 (pusula yedekli: 3), GPS1_MB_TYPE=1, GPS1_MB_OFS_X/Y/Z = master antenin slave'e göre ofseti (X ileri+, Y sağ+, Z aşağı+). Antenler >= 30 cm. GPS_AUTO_CONFIG açık kalmalı: ArduPilot alıcıya 'CONFIG HEADING FIXLENGTH', 'MODE MOVINGBASE', AGRICA/UNIHEADINGA komutlarını kendisi gönderir (AP_GPS_NMEA.cpp). Baud 230: Holybro fabrika COM1 ayarı; ArduPilot zaten baud tarar."
+    verify: false
+
+  - id: holybro_h_rtk_um982_single
+    name: Holybro H-RTK Unicore UM982 (tek anten / yalnız konum)
+    vendor: Holybro
+    specs:
+      gnss: Unicore UM982
+      compass: IST8310
+      bands: L1+L2+L5
+      rtk: true
+      connector: JST-GH 10pin
+      weight: 40.3 g (antensiz)
+    values:
+      interface: uart
+      gps_type: 24
+      baud: 230
+      compass: true
+    sources:
+      - https://docs.holybro.com/gps-and-rtk-system/h-rtk-unicore-um982/setup-and-getting-started-ardupilot.md
+      - https://ardupilot.org/copter/docs/common-gps-for-yaw.html
+    notes: "Yalnız master anten; yön bilgisi vermez. Holybro örneği tek GPS iken kullanılmayan GPS portunu SERIALx_PROTOCOL=-1 yapmayı öneriyor (yanlış algılamayı önlemek için)."
+    verify: false
+
+  - id: holybro_h_rtk_mosaic_h
+    name: Holybro H-RTK mosaic-H (çift anten, yaw)
+    vendor: Holybro
+    specs:
+      gnss: Septentrio mosaic-H
+      compass: IST8310
+      bands: L1+L2 (GPS L1/L2, Galileo E1/E5b, GLONASS L1/L2, BeiDou B1/B2/B3, QZSS)
+      rtk: true
+      connector: "USB-C, UART1 JST-GH 10pin, UART2 JST-GH 6pin; anten SMA"
+      weight: 54.5 g (antensiz)
+      default_baud: 230400
+    values:
+      interface: uart
+      gps_type: 26
+      baud: 230
+      rate_ms: 100
+      compass: true
+    sources:
+      - https://holybro.com/collections/h-rtk-gps/products/h-rtk-mosaic
+      - https://docs.holybro.com/gps-and-rtk-system/h-rtk-mosaic-h/setup-and-getting-started-ardupilot.md
+      - https://docs.holybro.com/gps-and-rtk-system/h-rtk-mosaic-h/overview-and-specification.md
+      - https://ardupilot.org/copter/docs/common-gps-septentrio.html
+    notes: "ArduPilot 4.5+: GPS1_TYPE=26 (SBF-DualAntenna), GPS1_MB_TYPE=1, GPS1_MB_OFS_X/Y/Z (ana antenin ikinciye göre ofseti; ör. ikinci anten 50 cm sağdaysa GPS1_MB_OFS_Y=-0.5), EK3_SRC1_YAW=2. Antenler >= 30 cm. RTCM için GPS_INJECT_TO=0 (GPS1). SBF çıkışını ArduPilot kendisi açar (sso/sem/spm komutları, GPS_AUTO_CONFIG açıkken). Septentrio sürücüsü RATE_MS'i kullanmaz ama blend ağırlığı için 100 önerilir. Yaw yalnız araç dikken doğru."
+    verify: false
+
+# ---------------------------------------------------------------- CubePilot
+  - id: cubepilot_here3plus
+    name: CubePilot Here3+ (DroneCAN)
+    vendor: CubePilot
+    specs:
+      gnss: u-blox M8P-2
+      compass: RM3100
+      bands: L1 (GPS L1C/A, GLONASS L1OF, BeiDou B1I)
+      rtk: true
+      connector: JST-GH 4pin CAN
+      weight: 51.8 g
+      extra: STM32H757, ICM42688 IMU, DroneCAN 8 Mbit
+    values:
+      interface: dronecan
+      gps_type: 9
+      compass: true
+    sources:
+      - https://docs.cubepilot.org/user-guides/here-3/here-3-manual
+    notes: "CubePilot: CAN_P1_DRIVER=1, CAN_D1_PROTOCOL=1 (CAN2 için P2/D2 de 1), GPS1_TYPE=9, NTF_LED_TYPES=231, harici güvenlik anahtarı yoksa BRD_SAFETY_DEFLT=0 (eski BRD_SAFETYENABLE). Güncel firmware yalnız CAN1 kablosunu destekler."
+    verify: false
+
+  - id: cubepilot_here4
+    name: CubePilot Here4 (DroneCAN, L1/L5)
+    vendor: CubePilot
+    specs:
+      gnss: u-blox NEO-F9P
+      compass: RM3100
+      bands: L1+L5 (L1C/A L1OF L5, E1B/C E5a, B1I B2a)
+      rtk: true
+      connector: JST-GH 4pin CAN
+      weight: 60 g (kablo dahil)
+      extra: STM32H757, ICM42688 IMU, MS5611 baro, DroneCAN 8 Mbit
+    values:
+      interface: dronecan
+      gps_type: 9
+      compass: true
+    sources:
+      - https://docs.cubepilot.org/user-guides/here-4/here-4-manual
+    notes: "CubePilot: CAN_P1_DRIVER=1, CAN_D1_PROTOCOL=1 (CAN2: CAN_P2_DRIVER=1, CAN_D2_PROTOCOL=1), GPS1_TYPE=9, NTF_LED_TYPES=231. Güncel firmware yalnız CAN1 (yeşil/mavi/beyaz/gri kablo) destekler. Tek bir Here4 sürümü var (çift bant L1/L5); 'tek bant' sürüm bulunamadı."
+    verify: false
+
+  - id: cubepilot_here4_mb_base
+    name: CubePilot Here4 - Moving Baseline BASE (GPS1)
+    vendor: CubePilot
+    specs:
+      gnss: u-blox NEO-F9P
+      compass: RM3100
+      bands: L1+L5
+      rtk: true
+      connector: JST-GH 4pin CAN
+    values:
+      interface: dronecan
+      gps_type: 22
+      auto_config: 2
+      compass: true
+    need_input: [pos_x, pos_y, pos_z]
+    sources:
+      - https://docs.cubepilot.org/user-guides/here-4/here-4-manual
+      - https://ardupilot.org/copter/docs/common-gps-for-yaw.html
+    notes: "CubePilot: GPS1_TYPE=22, GPS2_TYPE=23, GPS_AUTO_CONFIG=2, GPS_AUTO_SWITCH=1, EK3_SRC1_YAW=2. Yalnız Aralık 2023 sonrası üniteler moving baseline destekler (DroneCAN penceresinde u-blox fw hash 49f616, node fw >= 1.13). u-blox sitesinden firmware yüklemek MB desteğini siler."
+    verify: false
+
+  - id: cubepilot_here4_mb_rover
+    name: CubePilot Here4 - Moving Baseline ROVER (GPS2)
+    vendor: CubePilot
+    specs:
+      gnss: u-blox NEO-F9P
+      compass: RM3100
+      bands: L1+L5
+      rtk: true
+      connector: JST-GH 4pin CAN
+    values:
+      interface: dronecan
+      gps_type: 23
+      auto_config: 2
+      compass: true
+    need_input: [pos_x, pos_y, pos_z]
+    sources:
+      - https://docs.cubepilot.org/user-guides/here-4/here-4-manual
+      - https://ardupilot.org/copter/docs/common-gps-for-yaw.html
+    notes: "BASE preset'i ile birlikte. Antenler >= 30 cm. MB ofseti girilecekse GPS2_MB_TYPE=1."
+    verify: false
+
+# ---------------------------------------------------------------- ARK Electronics
+  - id: ark_gps
+    name: ARK GPS (DroneCAN)
+    vendor: ARK Electronics
+    specs:
+      gnss: u-blox NEO-M9N
+      compass: Bosch BMM150
+      bands: L1 (4 GNSS eşzamanlı)
+      rtk: false
+      connector: 2x JST-GH 4pin CAN, JST-SH 6pin debug
+      weight: 16 g
+    values:
+      interface: dronecan
+      gps_type: 9
+      auto_config: 1
+      compass: true
+    sources:
+      - https://ardupilot.org/copter/docs/common-ark-gps.html
+      - https://docs.arkelectron.com/products/gps/ark-gps/ardupilot-instructions.md
+      - https://docs.arkelectron.com/products/gps/ark-gps/hardware.md
+    notes: "ARK: CAN_P1_DRIVER=1, CAN_D1_PROTOCOL=1, GPS1_TYPE=9, GPS_AUTO_CONFIG=1. ARK firmware ile GPS_AUTO_CONFIG=2 veya 3 YAPMA: ArduPilot yalnız AP_Periph'in verdiği bir parametreyi bekler ve GPS verisini hiç kullanmaz."
+    verify: false
+
+  - id: ark_rtk_gps
+    name: ARK RTK GPS (DroneCAN, F9P)
+    vendor: ARK Electronics
+    specs:
+      gnss: u-blox ZED-F9P
+      compass: Bosch BMM150
+      bands: L1+L2
+      rtk: true
+      connector: 2x JST-GH 4pin CAN, F9P UART2 JST-GH 3pin, JST-SH 6pin debug
+      weight: 16 g
+      extra: BMP388 baro, ICM-42688-P IMU
+    values:
+      interface: dronecan
+      gps_type: 9
+      auto_config: 1
+      compass: true
+    sources:
+      - https://ardupilot.org/copter/docs/common-ark-rtk-f9p-gps.html
+      - https://docs.arkelectron.com/products/gps/ark-rtk-gps/ardupilot-instructions.md
+      - https://docs.arkelectron.com/products/gps/ark-rtk-gps/hardware.md
+    notes: "ARK: CAN_P1_DRIVER=1, CAN_D1_PROTOCOL=1, GPS1_TYPE=9. GPS_AUTO_CONFIG=2 yalnız modül AP_Periph firmware çalıştırıyorsa; ARK firmware'de 1 olmalı. L1L5 sürümü (ZED-F9P-15B) moving baseline desteklemez."
+    verify: false
+
+  - id: ark_rtk_gps_mb_base
+    name: ARK RTK GPS - Moving Baseline BASE (GPS1)
+    vendor: ARK Electronics
+    specs:
+      gnss: u-blox ZED-F9P
+      compass: Bosch BMM150
+      bands: L1+L2
+      rtk: true
+      connector: JST-GH 4pin CAN
+    values:
+      interface: dronecan
+      gps_type: 22
+      auto_config: 2
+      compass: true
+    need_input: [pos_x, pos_y, pos_z]
+    sources:
+      - https://docs.arkelectron.com/products/gps/ark-rtk-gps/ardupilot-instructions.md
+      - https://ardupilot.org/copter/docs/common-gps-for-yaw.html
+    notes: "ARK MB tablosu: AHRS_EKF_TYPE=3, EK2_ENABLE=0, EK3_ENABLE=1, EK3_SRC1_YAW=2 (veya 3), GPS1_TYPE=22, GPS2_TYPE=23, GPS_AUTO_CONFIG=2, GPS_AUTO_SWITCH=1, GPS1_MB_TYPE=1. Antenler >= 30 cm, yalnız L1/L2 sürüm. DİKKAT: ARK aynı sayfada AUTO_CONFIG=2'nin yalnız AP_Periph firmware ile çalıştığını söylüyor - modül firmware'ini kontrol et. ARK GPS1_MB_TYPE yazıyor; ArduPilot kaynağına göre ofset rover örneğinde (GPS2_MB_*) okunur."
+    verify: true
+
+  - id: ark_rtk_gps_mb_rover
+    name: ARK RTK GPS - Moving Baseline ROVER (GPS2)
+    vendor: ARK Electronics
+    specs:
+      gnss: u-blox ZED-F9P
+      compass: Bosch BMM150
+      bands: L1+L2
+      rtk: true
+      connector: JST-GH 4pin CAN
+    values:
+      interface: dronecan
+      gps_type: 23
+      auto_config: 2
+      compass: true
+    need_input: [pos_x, pos_y, pos_z]
+    sources:
+      - https://docs.arkelectron.com/products/gps/ark-rtk-gps/ardupilot-instructions.md
+      - https://ardupilot.org/copter/docs/common-gps-for-yaw.html
+    notes: "BASE preset'i ile birlikte; GPS1_CAN_OVRIDE / GPS2_CAN_OVRIDE düğüm no'ları açılışta otomatik dolar."
+    verify: true
+
+  - id: ark_mosaic_x5
+    name: ARK MOSAIC-X5 RTK GPS (DroneCAN)
+    vendor: ARK Electronics
+    specs:
+      gnss: Septentrio mosaic-X5
+      compass: ST IIS2MDC
+      bands: L1+L2+L5
+      rtk: true
+      connector: 2x JST-GH 4pin CAN, JST-GH 6pin GPS, mosaic UART2 JST-GH 5pin, USB-C, microSD
+      mcu: STM32F412
+    values:
+      interface: dronecan
+      gps_type: 9
+      auto_config: 1
+      compass: true
+    sources:
+      - https://ardupilot.org/copter/docs/common-ark-mosaic-rtk-gps.html
+      - https://docs.arkelectron.com/products/gps/ark-mosaic-x5-rtk-gps/ardupilot-instructions.md
+    notes: "ARK: CAN_P1_DRIVER=1, CAN_D1_PROTOCOL=1, GPS1_TYPE=9, GPS_AUTO_CONFIG=1. GPS_AUTO_CONFIG=2 YAPMA (sessiz el sıkışma hatası, 0 uydu görünür). DroneCAN üzerinden bağlandığı için SBF ayarı gerekmez. Tek anten, yaw yok."
+    verify: false
+
+# ---------------------------------------------------------------- Matek
+  - id: matek_m10q_5883
+    name: Matek M10Q-5883
+    vendor: Matek
+    specs:
+      gnss: u-blox M10
+      compass: QMC5883L
+      bands: L1 (GPS, GLONASS, Galileo, BeiDou B1C, QZSS, SBAS)
+      rtk: false
+      connector: JST-GH 6pin
+      weight: 8 g
+      default_baud: 9600
+    values:
+      interface: uart
+      gps_type: 1
+      compass: true
+    sources:
+      - https://www.mateksys.com/?portfolio=m10q-5883
+    notes: "ArduPilot >= 4.3 gerekir. Düz montajda (ok ileri) pusula yönü None. Üretici ürünü 'discontinued' olarak işaretlemiş; sahte üniteler dolaşımda."
+    verify: false
+
+  - id: matek_m9n_5883
+    name: Matek M9N-5883
+    vendor: Matek
+    specs:
+      gnss: u-blox NEO-M9N
+      compass: QMC5883L (Ocak 2026'dan itibaren QMC5883P)
+      bands: L1 (GPS, Galileo, GLONASS, BeiDou)
+      rtk: false
+      connector: JST-GH 6pin
+      weight: 14.5 g
+      default_baud: 38400
+    values:
+      interface: uart
+      gps_type: 1
+      compass: true
+    sources:
+      - https://www.mateksys.com/?portfolio=m9n-5883
+    notes: "ArduPilot >= 4.3 gerekir. Düz montajda pusula yönü None. QMC5883P'li yeni üretim için ArduPilot sürümünde QMC5883P sürücüsünün olduğunu doğrula."
+    verify: true
+
+  - id: matek_m9n_g4_3100
+    name: Matek M9N-G4-3100 (DroneCAN)
+    vendor: Matek
+    specs:
+      gnss: u-blox M9N
+      compass: PNI RM3100
+      bands: L1 (GPS, GLONASS, Galileo, BeiDou)
+      rtk: false
+      connector: JST-GH 4pin CAN
+      weight: 16 g
+    values:
+      interface: dronecan
+      gps_type: 9
+      compass: true
+    sources:
+      - https://www.mateksys.com/?portfolio=m9n-g4-3100
+    notes: "Matek: CAN_D1_PROTOCOL=1, CAN_P1_DRIVER=1, GPS_TYPE=9, COMPASS_TYPEMASK=0 (DroneCAN biti işaretsiz olmalı). Alternatif MSP-UART modu: SERIALx_PROTOCOL=32, SERIALx_BAUD=115, GPS_TYPE=19 (MSP; parts şemasında 19 seçeneği yok)."
+    verify: false
+
+  - id: matek_m10_l4_3100
+    name: Matek M10-L4-3100 (DroneCAN)
+    vendor: Matek
+    specs:
+      gnss: u-blox M10
+      compass: PNI RM3100
+      bands: L1 (GPS, GLONASS, Galileo, BeiDou)
+      rtk: false
+      connector: JST-GH 4pin CAN + I2C (airspeed)
+      weight: 16 g
+      extra: SPL06-001 baro, STM32L431
+    values:
+      interface: dronecan
+      gps_type: 9
+      compass: true
+    sources:
+      - https://www.mateksys.com/?portfolio=m10-l4-3100
+    notes: "Matek: CAN_D1_PROTOCOL=1, CAN_P1_DRIVER=1, GPS_TYPE=9, COMPASS_TYPEMASK=0. Aralık 2024'ten beri üretimden kalktı, yerine M9N-G4-3100."
+    verify: false
+
+# ---------------------------------------------------------------- mRo
+  - id: mro_locaton_one
+    name: mRo Locaton One (DroneCAN)
+    vendor: mRo
+    specs:
+      gnss: u-blox M9N
+      compass: RM3100
+      rtk: false
+      connector: CAN
+    values:
+      interface: dronecan
+      gps_type: 9
+      compass: true
+    sources:
+      - https://ardupilot.org/copter/docs/common-mrobotics-location-one-gps.html
+    notes: "ArduPilot: CAN_P1_DRIVER=1, CAN_D1_PROTOCOL=1, GPS1_TYPE=9. LED için NTF_LED_TYPES'a bit5 (+32) ekle. Güvenlik anahtarı için BRD_SAFETY_DEFLT=1. mRo M10 için kaynak bulunamadı, eklenmedi."
+    verify: false
+
+# ---------------------------------------------------------------- Genel / diğer
+  - id: ardusimple_simplertk2b_f9p
+    name: ArduSimple simpleRTK2B Budget (u-blox ZED-F9P)
+    vendor: ArduSimple
+    specs:
+      gnss: u-blox ZED-F9P
+      bands: L1+L2 (E5b)
+      rtk: true
+      connector: JST-GH 6pin (Pixhawk standardı, UART1)
+    values:
+      interface: uart
+      gps_type: 1
+    need_input: [compass]
+    sources:
+      - https://ardupilot.org/copter/docs/common-ardusimple-rtk-gps-simplertk2b-budget.html
+    notes: "SERIALx_PROTOCOL=5, varsayılanlar yeterli. Kartta pusula olduğu dokümanda belirtilmiyor (genelde ayrı pusula gerekir). İki kart ile moving baseline için Holybro F9P BASE/ROVER preset'lerindeki gps_type 17/18 mantığı geçerli."
+    verify: true
+
+  - id: ardusimple_simplertk3b_pro_mosaic_x5
+    name: ArduSimple simpleRTK3B Pro (Septentrio mosaic-X5)
+    vendor: ArduSimple
+    specs:
+      gnss: Septentrio mosaic-X5
+      compass: yok
+      bands: L1+L2+L5
+      rtk: true
+      connector: JST-GH 6pin (COM3)
+    values:
+      interface: uart
+      gps_type: 10
+      baud: 115
+      rate_ms: 100
+      compass: false
+    sources:
+      - https://ardupilot.org/copter/docs/common-ardusimple-rtk-gps-simplertk3b-pro.html
+      - https://ardupilot.org/copter/docs/common-gps-septentrio.html
+    notes: "ArduPilot Septentrio sayfası: GPS1_TYPE=10, SERIALx_BAUD=115, GPS1_RATE_MS=100, GPS_INJECT_TO=0. Baud ArduPilot tarafından otomatik müzakere edilir, 115200'den farklı olabilir. SBF çıkışını ArduPilot ayarlar (GPS_AUTO_CONFIG açık). Kartta pusula yok."
+    verify: false
+
+  - id: septentrio_mosaic_x5_generic
+    name: Septentrio mosaic-X5 (genel, UART)
+    vendor: Septentrio
+    specs:
+      gnss: Septentrio mosaic-X5
+      bands: L1+L2+L5
+      rtk: true
+    values:
+      interface: uart
+      gps_type: 10
+      baud: 115
+      rate_ms: 100
+    need_input: [compass]
+    sources:
+      - https://ardupilot.org/copter/docs/common-gps-septentrio.html
+    notes: "GPS1_TYPE=10 (SBF), SERIALx_BAUD=115, GPS1_RATE_MS=100 (sürücü kullanmaz, blend ağırlığı), GPS_INJECT_TO=0 (GPS2 ise 1, ikisine 127). GPS_DRV_OPTIONS bit1 = SBF'de GPS yaw için baz istasyonu kullan."
+    verify: false
+
+  - id: septentrio_mosaic_h_generic
+    name: Septentrio mosaic-H (genel, çift anten)
+    vendor: Septentrio
+    specs:
+      gnss: Septentrio mosaic-H
+      bands: L1+L2
+      rtk: true
+    values:
+      interface: uart
+      gps_type: 26
+      rate_ms: 100
+    need_input: [compass]
+    sources:
+      - https://ardupilot.org/copter/docs/common-gps-septentrio.html
+      - https://ardupilot.org/copter/docs/common-gps-for-yaw.html
+    notes: "ArduPilot 4.5+: GPS1_TYPE=26, GPS1_MB_TYPE=1, GPS1_MB_OFS_X/Y/Z, EK3_SRC1_YAW=2. Antenler >= 30 cm. Baud otomatik müzakere edilir."
+    verify: false
+
+  - id: ardusimple_simplertk3b_compass_um982
+    name: ArduSimple simpleRTK3B Compass (Unicore UM982, çift anten)
+    vendor: ArduSimple
+    specs:
+      gnss: Unicore UM982
+      bands: L1+L2+L5
+      rtk: true
+      connector: JST-GH 6pin (COM3)
+    values:
+      interface: uart
+      gps_type: 25
+    need_input: [compass]
+    sources:
+      - https://ardupilot.org/copter/docs/common-ardusimple-rtk-gps-simplertk3b-compass.html
+      - https://ardupilot.org/copter/docs/common-gps-for-yaw.html
+    notes: "GPS1_TYPE=25, EK3_SRC1_YAW=2 (pusula varsa 3), GPS1_MB_TYPE=1, GPS1_MB_OFS_X/Y/Z. Antenler >= 30 cm. 'Compass' adı manyetometre değil, çift anten yönü anlamında; kartta manyetometre olduğu belirtilmemiş. GPS_AUTO_CONFIG açıkken ArduPilot UM982'yi kendisi yapılandırır."
+    verify: true
+
+  - id: unicore_um980_generic
+    name: Unicore UM980 (genel, tek anten)
+    vendor: Unicore
+    specs:
+      gnss: Unicore UM980
+      bands: L1+L2+L5
+      rtk: true
+    values:
+      interface: uart
+      gps_type: 24
+      auto_config: 1
+    need_input: [compass]
+    sources:
+      - https://ardupilot.org/copter/docs/common-gps-for-yaw.html
+      - https://discuss.ardupilot.org/t/about-rtk-module-supporting/95348
+    notes: "GPS_TYPE=24 (UnicoreNMEA). ArduPilot alıcıya AGRICA/GNGGA/GNRMC çıkışını kendisi açar (AP_GPS_NMEA.cpp, GPS_AUTO_CONFIG açık olmalı). Tek anten: yaw yok. Kaynak kısmen forum."
+    verify: true
+
+  - id: beitian_bn880
+    name: Beitian BN-880 (GPS + pusula)
+    vendor: Beitian
+    specs:
+      gnss: u-blox M8N
+      compass: HMC5883L
+      bands: L1 (GPS, GLONASS, Galileo, BeiDou, QZSS, SBAS)
+      rtk: false
+    values:
+      interface: uart
+      gps_type: 1
+      compass: true
+    sources:
+      - https://ardupilot.org/copter/docs/common-beitian-gps.html
+    notes: "Varsayılan çıkış NMEA; ArduPilot u-blox'u algılayıp UBX'e çevirir. Küçük modüllerde kilitlenme uzun sürebilir (zemin düzlemi büyütmek yardımcı). Pusula yönünü kalibrasyonla doğrula. Konnektör tipi standart değil, kablo uyarlaması gerekebilir."
+    verify: false
+
+  - id: beitian_be880
+    name: Beitian BE-880 (M10 + pusula)
+    vendor: Beitian
+    specs:
+      gnss: u-blox M10 (satıcı bilgisi)
+      compass: HMC5883L (satıcı bilgisi, doğrulanmadı)
+      bands: L1
+      rtk: false
+      weight: ~10 g (satıcı)
+    values:
+      interface: uart
+      gps_type: 1
+      compass: true
+    sources:
+      - https://bigl.ua/p3177783799-gps-modul-beitian
+      - https://ardupilot.org/copter/docs/common-beitian-gps.html
+    notes: "Resmi Beitian datasheet'i bulunamadı; bilgiler satıcı sayfalarından. Pusula çipi ArduPilot'ta algılanmazsa compass=false yap."
+    verify: true
+
+  - id: foxeer_m10q_250
+    name: Foxeer M10Q-250 (GPS + 5883 pusula)
+    vendor: Foxeer
+    specs:
+      gnss: u-blox M10
+      compass: QMC5883 (satıcı bilgisi)
+      bands: L1 (GPS, GLONASS, BeiDou, Galileo)
+      rtk: false
+      weight: 12 g (satıcı)
+      default_baud: 115200 (satıcı)
+    values:
+      interface: uart
+      gps_type: 1
+      compass: true
+    sources:
+      - https://www.getfpv.com/foxeer-m10q-250-gps-w-5883-compass.html
+    notes: "Resmi Foxeer datasheet'i alınamadı; bilgiler perakende sayfalarından. Pusula yönünü kalibrasyonla doğrula."
+    verify: true

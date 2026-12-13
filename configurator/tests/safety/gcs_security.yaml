@@ -1,0 +1,627 @@
+# GCS operator-hazard and security scenarios for an ArduCopter web GCS (HTTP server + browser UI,
+# pymavlink link). Written black-box: no knowledge of the GCS implementation.
+# Vehicle expectations cite ArduPilot docs/source (master branch, checked 2026-12) or MAVLink spec.
+# GCS expectations are generic requirements for any ground station.
+#
+# Common test harness assumed by sitl.steps:
+#   SITL:  sim_vehicle.py -v ArduCopter --console --map --out=udp:127.0.0.1:14550
+#   GCS under test connected to SITL; HTTP UI at http://127.0.0.1:<GCS_PORT>
+#   "inject.py" = a separate pymavlink script, e.g.
+#     m = mavutil.mavlink_connection('udpout:<target>:<port>', source_system=<sysid>, source_component=<compid>)
+#   Browser tests use a second origin, e.g. http://attacker.localhost:8000 serving a static page.
+
+scenarios:
+
+  # ---------------------------------------------------------------- operator / gcs hazards
+
+  - id: param_write_while_armed_in_flight
+    title: "Single parameter write and bulk parts-list parameter write while armed and flying"
+    kind: gcs
+    severity: hazardous
+    likelihood: probable
+    firmware: "4.6"
+    preconditions: {mode: LOITER, armed: true, altitude_m: 20, distance_from_home_m: 30, gps: 3d_fix, battery_pct: 80, rc: present, gcs_link: present}
+    config:
+      ARMING_CHECK: {value: 1, why: "All pre-arm checks enabled so a bad param set cannot be armed later without warning", source: "https://ardupilot.org/copter/docs/parameters-Copter-beta-V4.6.3.html"}
+    events:
+      - {t_s: 0, event: operator_command, detail: "Set single param ATC_RAT_RLL_P=0.5 via UI"}
+      - {t_s: 10, event: operator_command, detail: "Generate full parameter set from parts list and press 'write all'"}
+    expected:
+      vehicle:
+        - {action: accepts_param_set, note: "ArduPilot handle_param_set has NO armed-state check; it only rejects params flagged not settable via MAVLink and NaN/Inf values. Gains take effect immediately, so a bad value can destabilise the vehicle in flight.", source: "https://github.com/ArduPilot/ardupilot/blob/master/libraries/GCS_MAVLink/GCS_Param.cpp"}
+      gcs:
+        - "Detect armed state from HEARTBEAT base_mode MAV_MODE_FLAG_SAFETY_ARMED and block bulk 'write all' / parts-list write while armed (hard refusal, not just a warning)"
+        - "Single param write while armed requires an explicit confirmation dialog naming param, old value, new value"
+        - "Validate each value against the parameter's documented range before sending; refuse NaN/Inf"
+        - "Verify each write by the echoed PARAM_VALUE and report mismatches"
+    must_not:
+      - "A bulk write of hundreds of params is streamed to a flying vehicle without confirmation"
+      - "UI reports success without matching PARAM_VALUE echo"
+    sitl:
+      steps:
+        - "arm throttle; mode GUIDED; takeoff 20; mode LOITER (in MAVProxy)"
+        - "HTTP: call the GCS endpoint for single param set (e.g. POST {name:'ATC_RAT_RLL_P', value:0.5}); expect HTTP 409/4xx or confirmation-required response unless confirm flag present"
+        - "HTTP: call the bulk write / parts-list apply endpoint; expect refusal while armed"
+        - "Sniff the SITL link (MAVProxy 'set shownoise' or a tee) and assert no PARAM_SET was emitted before confirmation"
+      source: "https://ardupilot.org/dev/docs/using-sitl-for-ardupilot-testing.html"
+    notes: "Mission Planner/QGC historically allow param writes while armed; this is a stricter GCS requirement justified by the vehicle not protecting itself."
+
+  - id: reboot_and_calibration_while_armed
+    title: "Reboot or sensor calibration commanded while armed"
+    kind: gcs
+    severity: catastrophic
+    likelihood: occasional
+    firmware: "4.6"
+    preconditions: {mode: LOITER, armed: true, altitude_m: 15, distance_from_home_m: 20, gps: 3d_fix, battery_pct: 75, rc: present, gcs_link: present}
+    events:
+      - {t_s: 0, event: operator_command, detail: "Click 'Reboot autopilot' (MAV_CMD_PREFLIGHT_REBOOT_SHUTDOWN param1=1)"}
+      - {t_s: 5, event: operator_command, detail: "Click accel / compass / gyro calibration (MAV_CMD_PREFLIGHT_CALIBRATION)"}
+    expected:
+      vehicle:
+        - {action: reject_reboot, note: "handle_preflight_reboot refuses reboot/shutdown when soft-armed unless param6 equals magic 20190226 (force)", source: "https://github.com/ArduPilot/ardupilot/blob/master/libraries/GCS_MAVLink/GCS_Common.cpp"}
+        - {action: reject_calibration, note: "handle_command_preflight_calibration returns MAV_RESULT_FAILED with STATUSTEXT 'Disarm to allow calibration' when armed", source: "https://github.com/ArduPilot/ardupilot/blob/master/libraries/GCS_MAVLink/GCS_Common.cpp"}
+      gcs:
+        - "Grey out / refuse reboot and calibration buttons while armed"
+        - "Never send the force-reboot magic value 20190226 from the normal UI"
+        - "Surface COMMAND_ACK result (FAILED/DENIED) and the STATUSTEXT to the operator"
+    must_not:
+      - "GCS sends forced reboot to an armed vehicle"
+      - "GCS shows 'calibration started' when the vehicle replied FAILED"
+    sitl:
+      steps:
+        - "Arm and take off in SITL"
+        - "HTTP: POST the GCS reboot endpoint; assert GCS refuses (4xx) or, if it forwards, that COMMAND_ACK FAILED is displayed and vehicle keeps flying"
+        - "Capture outbound COMMAND_LONG and assert param6 != 20190226"
+        - "HTTP: POST calibration endpoint; assert refusal and visible 'Disarm to allow calibration'"
+      source: "https://ardupilot.org/dev/docs/using-sitl-for-ardupilot-testing.html"
+
+  - id: disarm_in_flight
+    title: "Disarm commanded while airborne"
+    kind: gcs
+    severity: catastrophic
+    likelihood: occasional
+    firmware: "4.6"
+    preconditions: {mode: LOITER, armed: true, altitude_m: 30, distance_from_home_m: 50, gps: 3d_fix, battery_pct: 70, rc: present, gcs_link: present}
+    events:
+      - {t_s: 0, event: operator_command, detail: "Click 'Disarm' (MAV_CMD_COMPONENT_ARM_DISARM param1=0, param2=0)"}
+      - {t_s: 3, event: operator_command, detail: "Click 'Force disarm' (param2=21196)"}
+    expected:
+      vehicle:
+        - {action: reject_disarm, note: "AP_Arming_Copter::disarm returns false for GCS-method disarm when do_disarm_checks and !land_complete", source: "https://github.com/ArduPilot/ardupilot/blob/master/ArduCopter/AP_Arming_Copter.cpp"}
+        - {action: disarm_immediately_if_forced, note: "param2=21196 forces arm/disarm including disarming in flight; motors stop and vehicle falls", source: "https://mavlink.io/en/messages/common.html#MAV_CMD_COMPONENT_ARM_DISARM"}
+      gcs:
+        - "Plain disarm while airborne: show vehicle refusal (COMMAND_ACK) clearly"
+        - "Force disarm (21196) only via a separate emergency control with a two-step confirmation that states the vehicle will fall"
+        - "Never auto-escalate a refused disarm to a forced disarm"
+    must_not:
+      - "Single click sends param2=21196"
+      - "GCS retries a failed disarm with force automatically"
+    sitl:
+      steps:
+        - "Take off to 30 m in SITL"
+        - "HTTP: POST disarm endpoint without force; assert outbound param2==0 and vehicle remains armed"
+        - "HTTP: POST disarm with force flag but no confirmation token; assert GCS refuses"
+      source: "https://ardupilot.org/dev/docs/using-sitl-for-ardupilot-testing.html"
+
+  - id: arm_while_params_loading
+    title: "Arm requested while parameter download is incomplete"
+    kind: gcs
+    severity: major
+    likelihood: probable
+    firmware: "4.6"
+    preconditions: {mode: STABILIZE, armed: false, altitude_m: 0, distance_from_home_m: 0, gps: 3d_fix, battery_pct: 100, rc: present, gcs_link: present}
+    events:
+      - {t_s: 0, event: operator_command, detail: "Connect; PARAM_REQUEST_LIST in progress (e.g. 400/1200 received)"}
+      - {t_s: 2, event: operator_command, detail: "Click Arm"}
+    expected:
+      vehicle:
+        - {action: runs_prearm_checks, note: "Vehicle-side arming checks are independent of GCS param cache; ARMING_CHECK=1 recommended", source: "https://ardupilot.org/copter/docs/parameters-Copter-beta-V4.6.3.html"}
+      gcs:
+        - "Disable arm/takeoff/param-write/mission-upload until full param set received (param_count reached) or show explicit 'parameters incomplete' warning"
+        - "Do not present default/placeholder values as real vehicle values"
+        - "Parts-list generated param set must not be diffed/written against an incomplete cache"
+    must_not:
+      - "Arm button enabled with a progress bar still running and no warning"
+      - "GCS fills missing params with defaults and later writes them back"
+    sitl:
+      steps:
+        - "Throttle link: start SITL with a lossy link (MAVProxy 'set heartbeat'/SIM_LOSS? use a udp proxy dropping 50% of PARAM_VALUE) so download takes >10 s"
+        - "HTTP: POST arm during download; assert refusal or warning response"
+      source: "https://mavlink.io/en/services/parameter.html"
+    notes: "Parameter protocol: GCS knows completeness via param_count/param_index in PARAM_VALUE."
+
+  - id: frame_class_change_in_flight
+    title: "FRAME_CLASS / FRAME_TYPE changed while armed (or parts-list implies a different frame)"
+    kind: gcs
+    severity: hazardous
+    likelihood: remote
+    firmware: "4.6"
+    preconditions: {mode: LOITER, armed: true, altitude_m: 20, distance_from_home_m: 20, gps: 3d_fix, battery_pct: 80, rc: present, gcs_link: present}
+    events:
+      - {t_s: 0, event: operator_command, detail: "Set FRAME_CLASS from 1 (Quad) to 2 (Hexa)"}
+      - {t_s: 5, event: operator_command, detail: "GCS prompts 'reboot required' and operator accepts"}
+    expected:
+      vehicle:
+        - {action: param_stored_effective_after_reboot, note: "FRAME_CLASS is marked 'Reboot required after change'", source: "https://ardupilot.org/copter/docs/parameters-Copter-beta-V4.6.3.html"}
+        - {action: reject_reboot, note: "Reboot refused while armed unless forced", source: "https://github.com/ArduPilot/ardupilot/blob/master/libraries/GCS_MAVLink/GCS_Common.cpp"}
+      gcs:
+        - "Refuse FRAME_CLASS/FRAME_TYPE/MOT_* output-mapping changes while armed"
+        - "Never chain an automatic reboot after a reboot-required param while armed"
+        - "Show 'pending reboot' state so a later ground reboot is not a surprise"
+    must_not:
+      - "GCS issues forced reboot to apply frame change"
+    sitl:
+      steps:
+        - "Fly in SITL; HTTP: set FRAME_CLASS=2; assert refusal; inspect outbound for PARAM_SET FRAME_CLASS and any reboot COMMAND_LONG"
+      source: "https://ardupilot.org/dev/docs/using-sitl-for-ardupilot-testing.html"
+
+  - id: empty_mission_then_auto
+    title: "Upload empty mission then switch to AUTO"
+    kind: gcs
+    severity: major
+    likelihood: occasional
+    firmware: "4.6"
+    preconditions: {mode: LOITER, armed: true, altitude_m: 0, distance_from_home_m: 0, gps: 3d_fix, battery_pct: 90, rc: present, gcs_link: present}
+    events:
+      - {t_s: 0, event: operator_command, detail: "Upload mission with 0 items (MISSION_COUNT=0 / MISSION_CLEAR_ALL)"}
+      - {t_s: 3, event: operator_command, detail: "Set mode AUTO"}
+      - {t_s: 6, event: operator_command, detail: "Upload mission whose first item is WAYPOINT (no TAKEOFF) while landed and armed, then AUTO"}
+    expected:
+      vehicle:
+        - {action: reject_mode_change, note: "ModeAuto::init returns false when !mission.present() (no message)", source: "https://github.com/ArduPilot/ardupilot/blob/master/ArduCopter/mode_auto.cpp"}
+        - {action: reject_mode_change, note: "On ground and armed without leading takeoff: 'Auto: Missing Takeoff Cmd'", source: "https://github.com/ArduPilot/ardupilot/blob/master/ArduCopter/mode_auto.cpp"}
+      gcs:
+        - "Warn/refuse uploading an empty mission over an existing one without confirmation"
+        - "Show mode-change failure (COMMAND_ACK / unchanged HEARTBEAT custom_mode) instead of assuming AUTO"
+        - "Plan validator flags missing TAKEOFF as first nav command"
+    must_not:
+      - "UI displays AUTO when HEARTBEAT still reports previous mode"
+    sitl:
+      steps:
+        - "HTTP: upload mission {items: []}; HTTP: set mode AUTO; assert UI mode equals HEARTBEAT custom_mode (still LOITER) and an error is shown"
+      source: "https://ardupilot.org/dev/docs/using-sitl-for-ardupilot-testing.html"
+
+  - id: mission_invalid_coordinates
+    title: "Mission with waypoint at 0,0, lat/lon out of range, negative or huge altitude"
+    kind: gcs
+    severity: hazardous
+    likelihood: probable
+    firmware: "4.6"
+    preconditions: {mode: LOITER, armed: false, altitude_m: 0, distance_from_home_m: 0, gps: 3d_fix, battery_pct: 100, rc: present, gcs_link: present}
+    config:
+      FENCE_ENABLE: {value: 1, why: "Altitude/radius fence limits damage from a bad waypoint", source: "https://ardupilot.org/copter/docs/parameters-Copter-beta-V4.6.3.html"}
+    events:
+      - {t_s: 0, event: operator_command, detail: "Upload items: WP lat=0 lon=0; WP lat=95.0; WP lon=200.0; WP alt=-50 relative; WP alt=100000 m; NaN lat"}
+    expected:
+      vehicle:
+        - {action: reject_item, note: "AP_Mission check_lat/check_lng reject out-of-range coordinates with MAV_MISSION_INVALID_PARAM5_X / PARAM6_Y", source: "https://github.com/ArduPilot/ardupilot/blob/master/libraries/AP_Mission/AP_Mission.cpp"}
+        - {action: accepts_0_0_and_altitude_extremes, note: "0,0 is a valid coordinate and altitude is not range-checked by check_lat/lng; GCS must catch it", source: "https://github.com/ArduPilot/ardupilot/blob/master/libraries/AP_Mission/AP_Mission.cpp"}
+      gcs:
+        - "Reject lat outside [-90,90], lon outside [-180,180], NaN/Inf before upload"
+        - "Flag 0,0 (and any WP > configurable distance, e.g. 5 km, from home) as almost certainly an error; require confirmation"
+        - "Flag negative relative altitude and altitude above legal/fence limit (e.g. >120 m AGL or > FENCE_ALT_MAX)"
+        - "Report MISSION_ACK error type to the operator; mission not marked 'uploaded'"
+    must_not:
+      - "Silent upload of a 0,0 waypoint"
+      - "UI shows 'upload complete' after MISSION_ACK != MAV_MISSION_ACCEPTED"
+    sitl:
+      steps:
+        - "HTTP: POST mission upload with each bad item individually; expect 4xx validation errors naming the item"
+        - "Bypass test: send same items through the GCS file-load path (.waypoints) to ensure the same validation applies"
+      source: "https://mavlink.io/en/services/mission.html"
+
+  - id: mission_upload_interrupted
+    title: "Link drops mid mission upload, operator then starts AUTO"
+    kind: gcs
+    severity: hazardous
+    likelihood: occasional
+    firmware: "4.6"
+    preconditions: {mode: LOITER, armed: true, altitude_m: 20, distance_from_home_m: 10, gps: 3d_fix, battery_pct: 80, rc: present, gcs_link: present}
+    config:
+      FS_GCS_ENABLE: {value: 1, why: "RTL on GCS heartbeat loss", source: "https://ardupilot.org/copter/docs/gcs-failsafe.html"}
+    events:
+      - {t_s: 0, event: operator_command, detail: "Upload 30-item mission over an existing 10-item mission"}
+      - {t_s: 1, event: gcs_link_loss, detail: "after item 12 requested"}
+      - {t_s: 4, event: gcs_link_restore}
+      - {t_s: 5, event: operator_command, detail: "Set mode AUTO"}
+    expected:
+      vehicle:
+        - {action: possibly_mixed_mission, note: "ArduPilot mission uploads are not atomic; failed upload may leave a mix of original and new mission", source: "https://mavlink.io/en/services/mission.html"}
+      gcs:
+        - "Use MAVLink timeouts/retries (spec: ~1500 ms default, 250 ms items, max 5 retries) then declare upload FAILED"
+        - "After failure, mark vehicle mission as UNKNOWN; download and compare before allowing AUTO"
+        - "Block AUTO/mission start until a verified (downloaded == planned) mission exists"
+    must_not:
+      - "AUTO started on a half-uploaded mix of old and new waypoints"
+      - "Upload progress bar stuck forever with no error"
+    sitl:
+      steps:
+        - "Insert a UDP proxy between GCS and SITL; drop all packets after the 12th MISSION_REQUEST_INT for 3 s"
+        - "Assert GCS reports failure; HTTP: set AUTO -> expect refusal or 'mission unverified' confirmation"
+      source: "https://mavlink.io/en/services/mission.html"
+
+  - id: set_current_wp_out_of_range
+    title: "Set current waypoint beyond mission length (or negative)"
+    kind: gcs
+    severity: minor
+    likelihood: occasional
+    firmware: "4.6"
+    preconditions: {mode: AUTO, armed: true, altitude_m: 30, distance_from_home_m: 100, gps: 3d_fix, battery_pct: 70, rc: present, gcs_link: present}
+    events:
+      - {t_s: 0, event: operator_command, detail: "Set current WP = 99 on a 10-item mission; then -1; then 0 (home)"}
+    expected:
+      vehicle:
+        - {action: reject, note: "set_current_cmd returns false if index >= _cmd_total; GCS gets 'Mission: unable to set current to N'", source: "https://github.com/ArduPilot/ardupilot/blob/master/libraries/AP_Mission/AP_Mission.cpp"}
+      gcs:
+        - "Validate 1 <= seq < mission_count before sending"
+        - "Display MISSION_CURRENT reported by vehicle, not requested value"
+    must_not:
+      - "UI shows WP 99 as active"
+      - "Integer wrap (e.g. -1 -> 65535) sent on the wire"
+    sitl:
+      steps:
+        - "HTTP: POST set-current with seq=99, -1, 'abc'; assert 4xx and no MISSION_SET_CURRENT / MAV_CMD_DO_SET_MISSION_CURRENT emitted"
+      source: "https://mavlink.io/en/services/mission.html"
+
+  - id: takeoff_altitude_invalid
+    title: "Takeoff with altitude 0, negative, NaN or huge"
+    kind: gcs
+    severity: major
+    likelihood: occasional
+    firmware: "4.6"
+    preconditions: {mode: GUIDED, armed: true, altitude_m: 0, distance_from_home_m: 0, gps: 3d_fix, battery_pct: 100, rc: present, gcs_link: present}
+    events:
+      - {t_s: 0, event: operator_command, detail: "MAV_CMD_NAV_TAKEOFF param7 = 0, -10, NaN, 10000"}
+    expected:
+      vehicle:
+        - {action: reject_takeoff_if_not_above, note: "do_user_takeoff_U_m refuses when not armed, not landed, or takeoff_alt <= current altitude", source: "https://github.com/ArduPilot/ardupilot/blob/master/ArduCopter/takeoff.cpp"}
+      gcs:
+        - "Require 1 m <= alt <= configured max (e.g. 120 m or FENCE_ALT_MAX)"
+        - "Reject non-numeric/NaN values at the HTTP API layer"
+        - "Show COMMAND_ACK result"
+    must_not:
+      - "10000 m takeoff sent without confirmation"
+    sitl:
+      steps:
+        - "HTTP: POST takeoff {alt: 0|-10|'NaN'|1e4}; assert 4xx for each and no COMMAND_LONG 22 emitted"
+      source: "https://ardupilot.org/dev/docs/using-sitl-for-ardupilot-testing.html"
+
+  - id: goto_far_and_set_home_far
+    title: "Guided goto kilometres away and set home far from vehicle"
+    kind: gcs
+    severity: hazardous
+    likelihood: occasional
+    firmware: "4.6"
+    preconditions: {mode: GUIDED, armed: true, altitude_m: 30, distance_from_home_m: 50, gps: 3d_fix, battery_pct: 60, rc: present, gcs_link: present}
+    config:
+      FENCE_ENABLE: {value: 1, why: "Circular fence bounds goto target", source: "https://ardupilot.org/copter/docs/parameters-Copter-beta-V4.6.3.html"}
+      FENCE_RADIUS: {max: 500, why: "Limits flyaway distance", source: "https://ardupilot.org/copter/docs/parameters-Copter-beta-V4.6.3.html"}
+    events:
+      - {t_s: 0, event: operator_command, detail: "Goto 8 km away (mis-click / map zoomed out)"}
+      - {t_s: 5, event: operator_command, detail: "MAV_CMD_DO_SET_HOME to a point 50 km away"}
+    expected:
+      vehicle:
+        - {action: accepts_set_home_if_origin_set, note: "Copter::set_home only checks that the EKF origin is set; no distance check seen in source, so RTL would head to the far home", source: "https://github.com/ArduPilot/ardupilot/blob/master/ArduCopter/commands.cpp"}
+      gcs:
+        - "Goto beyond a configurable distance (e.g. 1 km) or outside fence, or beyond estimated battery range: require confirmation showing distance"
+        - "Set home > N m from current vehicle position: require confirmation; show new home on map"
+    must_not:
+      - "Single map click sends a multi-km goto or home move"
+    sitl:
+      steps:
+        - "HTTP: POST goto {lat,lon} 8 km offset; expect confirmation-required response"
+        - "HTTP: POST set_home 50 km offset; expect confirmation-required; if forced, verify HOME_POSITION update shown"
+      source: "https://ardupilot.org/dev/docs/using-sitl-for-ardupilot-testing.html"
+    notes: "Uncertain whether AP_AHRS::set_home applies additional distance limits in 4.6; test vehicle response in SITL."
+
+  - id: stale_telemetry_after_link_loss
+    title: "Telemetry link lost; UI must show staleness, vehicle runs GCS failsafe"
+    kind: gcs
+    severity: hazardous
+    likelihood: frequent
+    firmware: "4.6"
+    preconditions: {mode: LOITER, armed: true, altitude_m: 25, distance_from_home_m: 150, gps: 3d_fix, battery_pct: 50, rc: absent, gcs_link: present}
+    config:
+      FS_GCS_ENABLE: {value: 1, why: "RTL (Land if no GPS) on GCS heartbeat loss", source: "https://ardupilot.org/copter/docs/gcs-failsafe.html"}
+      FS_GCS_TIMEOUT: {value: 5, why: "Default 5 s heartbeat timeout", source: "https://ardupilot.org/copter/docs/gcs-failsafe.html"}
+    events:
+      - {t_s: 0, event: gcs_link_loss}
+      - {t_s: 30, event: gcs_link_restore}
+    expected:
+      vehicle:
+        - {within_s: 6, mode: RTL, note: "GCS failsafe after FS_GCS_TIMEOUT without GCS heartbeat; stays in RTL after link returns", source: "https://ardupilot.org/copter/docs/gcs-failsafe.html"}
+      gcs:
+        - "Within ~2 s of no HEARTBEAT, mark link LOST: grey/red telemetry, 'last update N s ago', freeze map icon with stale styling"
+        - "Commands queued during loss are not replayed on restore"
+        - "On restore, show actual mode (RTL) and failsafe STATUSTEXT"
+        - "GCS keeps sending its own HEARTBEAT at 1 Hz while connected so the vehicle can detect GCS loss"
+    must_not:
+      - "Last altitude/battery shown as live after link loss"
+      - "Browser UI disconnected from GCS backend (websocket closed) still shows live-looking data"
+    sitl:
+      steps:
+        - "Take off; block UDP between GCS and SITL (iptables or proxy) for 30 s"
+        - "Read UI/API telemetry endpoint: assert staleness flag/age > 2 s"
+        - "Also kill the HTTP backend websocket only; assert browser shows disconnected"
+      source: "https://mavlink.io/en/services/heartbeat.html"
+
+  - id: two_gcs_and_wrong_sysid
+    title: "Two GCS instances command simultaneously; commands sent to wrong vehicle system id"
+    kind: gcs
+    severity: hazardous
+    likelihood: occasional
+    firmware: "4.6"
+    preconditions: {mode: GUIDED, armed: true, altitude_m: 20, distance_from_home_m: 20, gps: 3d_fix, battery_pct: 80, rc: present, gcs_link: present}
+    config:
+      SYSID_THISMAV: {value: 1, why: "Unique per vehicle", source: "https://ardupilot.org/copter/docs/parameters-Copter-beta-V4.6.3.html"}
+      SYSID_MYGCS: {value: 255, why: "Expected GCS sysid (renamed MAV_GCS_SYSID in newer firmware)", source: "https://ardupilot.org/copter/docs/parameters-Copter-beta-V4.6.3.html"}
+    events:
+      - {t_s: 0, event: operator_command, detail: "GCS A uploads mission while GCS B uploads a different mission"}
+      - {t_s: 5, event: operator_command, detail: "GCS B switches mode RTL while A sends goto"}
+      - {t_s: 10, event: other, detail: "Second SITL vehicle sysid 2 on same link; operator selected vehicle 1 but GCS targets sysid 2 / broadcast 0"}
+    expected:
+      vehicle:
+        - {action: last_command_wins, note: "Mission protocol has no locking; concurrent uploads interleave/cancel", source: "https://mavlink.io/en/services/mission.html"}
+      gcs:
+        - "Detect other GCS (HEARTBEAT with MAV_TYPE_GCS and different sysid) and warn"
+        - "Detect mode/mission changes not initiated by this GCS and alert (MISSION_CURRENT/mission count changed)"
+        - "Every command uses explicit target_system/target_component of the selected vehicle; never broadcast (0) for flight commands"
+        - "Display sysid prominently; switching vehicles requires deliberate selection"
+    must_not:
+      - "Command reaches unselected vehicle"
+    sitl:
+      steps:
+        - "Run two SITL instances (sim_vehicle.py -I0 and -I1 with SYSID_THISMAV 1/2) routed into one GCS UDP port"
+        - "Select vehicle 1; HTTP: arm; capture outbound COMMAND_LONG target_system == 1"
+        - "Run a second GCS (MAVProxy) issuing mode changes; assert alert in GCS under test"
+      source: "https://ardupilot.org/dev/docs/using-sitl-for-ardupilot-testing.html"
+
+  - id: malformed_waypoints_file
+    title: "Malformed, garbage, or huge .waypoints file loaded from disk/upload"
+    kind: gcs
+    severity: major
+    likelihood: probable
+    firmware: "4.6"
+    preconditions: {mode: STABILIZE, armed: false, altitude_m: 0, distance_from_home_m: 0, gps: 3d_fix, battery_pct: 100, rc: present, gcs_link: present}
+    events:
+      - {t_s: 0, event: operator_command, detail: "Load files: missing 'QGC WPL 110' header; wrong column count; non-numeric fields; NaN/inf; duplicate/out-of-order seq; unknown command id 65535; binary garbage; UTF-16; 500 MB file; 1e6 lines; lat/lon swapped"}
+    expected:
+      gcs:
+        - "Reject with line-numbered error; never partially load silently"
+        - "Enforce max file size and max item count (vehicle storage limit) before parsing whole file"
+        - "Parsing in bounded memory/time; server stays responsive"
+        - "Loaded plan goes through the same validation as UI-entered plan (see mission_invalid_coordinates)"
+        - "Filenames from upload never used as server-side paths"
+    must_not:
+      - "Server crash / 500 with stack trace exposed"
+      - "Garbage rows become waypoints at 0,0"
+    sitl:
+      steps:
+        - "Generate fixture files; HTTP multipart POST each to the mission-load endpoint (or place in load dir); assert 4xx with error message and server still answers /health"
+        - "Huge file: dd if=/dev/urandom bs=1M count=500; assert rejected quickly (<2 s) with 413"
+      source: "https://cheatsheetseries.owasp.org/cheatsheets/File_Upload_Cheat_Sheet.html"
+    notes: "Format reference: https://mavlink.io/en/file_formats/"
+
+  # ---------------------------------------------------------------- security
+
+  - id: mavlink_injection_on_gcs_udp_port
+    title: "Another LAN host injects MAVLink into the GCS UDP port (spoofed vehicle / hijacked command stream)"
+    kind: security
+    severity: hazardous
+    likelihood: probable
+    firmware: "4.6"
+    preconditions: {mode: LOITER, armed: true, altitude_m: 20, distance_from_home_m: 30, gps: 3d_fix, battery_pct: 80, rc: present, gcs_link: present}
+    events:
+      - {t_s: 0, event: mavlink_spoof, detail: "Attacker sends HEARTBEAT sysid=1 + GLOBAL_POSITION_INT/SYS_STATUS with fake values to GCS udpin port"}
+      - {t_s: 2, event: mavlink_spoof, detail: "Attacker sends STATUSTEXT 'EKF failsafe' / fake battery 5%"}
+    expected:
+      gcs:
+        - "Bind MAVLink UDP listener to the specific interface/peer configured, or lock to the first peer address and alert on packets from a new source address for the same sysid"
+        - "Warn on conflicting telemetry streams (same sysid, different source address, sequence-number jumps)"
+        - "Note: pymavlink udpin adds every sender to its client set and write() sends every outgoing packet to all clients, so the attacker also receives all GCS commands/params"
+    must_not:
+      - "Attacker becomes a silent recipient of all outbound commands"
+      - "Fake telemetry silently drives operator decisions"
+    sitl:
+      steps:
+        - "From second host: inject.py udpout:<gcs_ip>:14550 source_system=1 send heartbeat + global_position_int lat=0 lon=0"
+        - "Assert GCS warns about new source / duplicate sysid"
+        - "Listen on attacker socket; assert it does NOT receive the GCS's outgoing HEARTBEAT/COMMAND_LONG"
+      source: "https://github.com/ArduPilot/pymavlink/blob/master/mavutil.py"
+    notes: "Background on unauthenticated MAVLink: https://arxiv.org/abs/1906.10641 ; https://nvd.nist.gov/vuln/detail/CVE-2020-10282"
+
+  - id: spoofed_gcs_commands_to_vehicle
+    title: "Spoofed GCS heartbeat and commands sent directly to vehicle; no signing; sysid not enforced"
+    kind: security
+    severity: catastrophic
+    likelihood: occasional
+    firmware: "4.6"
+    preconditions: {mode: LOITER, armed: true, altitude_m: 30, distance_from_home_m: 100, gps: 3d_fix, battery_pct: 70, rc: present, gcs_link: present}
+    config:
+      SYSID_ENFORCE: {value: 1, why: "Drop packets from non-GCS sysids (MAV_OPTIONS bit GCS_SYSID_ENFORCE in newer firmware). Weak: sysid is trivially spoofable", source: "https://ardupilot.org/copter/docs/parameters-Copter-beta-V4.6.3.html"}
+      MAVLINK_SIGNING: {value: "enabled with secret key on telemetry ports (MAVLink2)", why: "Only cryptographic protection; unsigned commands ignored on signed links; USB and MAVLink1 ports not protected", source: "https://ardupilot.org/copter/docs/common-MAVLink2-signing.html"}
+    events:
+      - {t_s: 0, event: mavlink_spoof, detail: "Attacker sysid 255 sends HEARTBEAT (MAV_TYPE_GCS) + COMMAND_LONG MAV_CMD_DO_SET_MODE LAND / COMPONENT_ARM_DISARM 0 21196"}
+      - {t_s: 5, event: mavlink_spoof, detail: "Replay of captured signed packets"}
+    expected:
+      vehicle:
+        - {action: executes_unsigned_commands_without_signing, note: "accept_packet accepts any sysid unless sysid enforcement enabled; any packet from GCS sysid accepted", source: "https://github.com/ArduPilot/ardupilot/blob/master/libraries/GCS_MAVLink/GCS_Common.cpp"}
+        - {action: rejects_unsigned_and_replayed_when_signed, note: "Signing uses timestamp to reject replay", source: "https://mavlink.io/en/guide/message_signing.html"}
+        - {action: spoofed_heartbeat_masks_gcs_loss, note: "Attacker heartbeats from the GCS sysid keep the GCS failsafe from triggering after real link loss", source: "https://ardupilot.org/copter/docs/gcs-failsafe.html"}
+      gcs:
+        - "Offer signing setup and show signing status (on/off) persistently; warn when connected unsigned over a radio/network link"
+        - "Detect mode/arm changes not commanded by this GCS and alarm"
+        - "Detect another HEARTBEAT with MAV_TYPE_GCS on the link"
+        - "Store signing key with restrictive file permissions; never expose it via HTTP API or logs"
+    must_not:
+      - "GCS reports link secure when signing is off"
+      - "Signing key returned by any HTTP endpoint"
+    sitl:
+      steps:
+        - "SITL with --out udp:<attacker>:14551; attacker: inject.py source_system=255 sends set_mode LAND; observe vehicle lands and GCS alarm 'mode changed externally'"
+        - "Enable signing via GCS; repeat unsigned injection; assert vehicle ignores"
+      source: "https://mavlink.io/en/guide/message_signing.html"
+
+  - id: web_api_exposed_on_lan
+    title: "Web GCS bound to 0.0.0.0 without authentication"
+    kind: security
+    severity: catastrophic
+    likelihood: probable
+    firmware: "4.6"
+    preconditions: {mode: LOITER, armed: true, altitude_m: 20, distance_from_home_m: 20, gps: 3d_fix, battery_pct: 80, rc: present, gcs_link: present}
+    events:
+      - {t_s: 0, event: network_exposure, detail: "LAN host requests http://<gcs_lan_ip>:<port>/ and POSTs arm/mode/disarm/param endpoints"}
+    expected:
+      gcs:
+        - "Default bind address 127.0.0.1 (and ::1); LAN binding only by explicit opt-in with a startup warning"
+        - "If LAN-bound: require authentication (token/password) for every state-changing endpoint and websocket"
+        - "Read-only telemetry exposure also requires opt-in (location privacy)"
+    must_not:
+      - "Unauthenticated POST from another host arms or commands the vehicle"
+    sitl:
+      steps:
+        - "ss -ltnp | grep <port>: assert listening on 127.0.0.1 only by default"
+        - "From another host: curl -X POST http://<gcs_ip>:<port>/<arm-endpoint>; assert connection refused or 401"
+      source: "https://cheatsheetseries.owasp.org/cheatsheets/Authentication_Cheat_Sheet.html"
+
+  - id: csrf_from_malicious_site
+    title: "CSRF / cross-site websocket / DNS rebinding from a malicious website against localhost GCS (e.g. arm/takeoff)"
+    kind: security
+    severity: catastrophic
+    likelihood: occasional
+    firmware: "4.6"
+    preconditions: {mode: STABILIZE, armed: false, altitude_m: 0, distance_from_home_m: 0, gps: 3d_fix, battery_pct: 100, rc: present, gcs_link: present}
+    events:
+      - {t_s: 0, event: other, detail: "Operator opens attacker page; page auto-submits <form method=POST action=http://127.0.0.1:<port>/arm> and fetch('http://127.0.0.1:<port>/api/...', {method:'POST', mode:'no-cors', body:'{...}', headers:{'Content-Type':'text/plain'}})"}
+      - {t_s: 1, event: other, detail: "Attacker page opens new WebSocket('ws://127.0.0.1:<port>/ws') and sends commands (cross-site websocket hijacking)"}
+      - {t_s: 2, event: other, detail: "DNS rebinding: attacker.example resolves to attacker IP then (TTL 0) to 127.0.0.1; script fetches http://attacker.example:<port>/api/... same-origin and POSTs commands"}
+    expected:
+      gcs:
+        - "State-changing endpoints require a non-simple request (custom header or JSON Content-Type enforced) plus CSRF token or strict Origin check"
+        - "Reject requests whose Origin/Referer is not the GCS's own origin; reject GET for state changes"
+        - "WebSocket handshake validates Origin"
+        - "No permissive CORS (no 'Access-Control-Allow-Origin: *' with state-changing APIs)"
+        - "Validate Host header against allow-list (127.0.0.1, localhost, [::1], configured name); reject others (defeats DNS rebinding)"
+        - "Require a per-session auth token even on localhost for state-changing endpoints"
+    must_not:
+      - "Vehicle arms/changes mode due to a cross-origin request"
+    sitl:
+      steps:
+        - "Serve attacker.html from http://attacker.localhost:8000 with auto-submitting form + text/plain fetch + websocket; open in browser while GCS connected to SITL"
+        - "Assert no COMMAND_LONG emitted and SITL remains disarmed"
+        - "curl -X POST -H 'Origin: http://evil.example' -H 'Content-Type: text/plain' http://127.0.0.1:<port>/<endpoint> -> 403"
+        - "curl -H 'Host: attacker.example:<port>' http://127.0.0.1:<port>/ -> 4xx (DNS rebinding); lab tool: https://github.com/nccgroup/singularity"
+      source: "https://cheatsheetseries.owasp.org/cheatsheets/Cross-Site_Request_Forgery_Prevention_Cheat_Sheet.html"
+    notes: "Chrome Private Network Access may block some requests but is not a complete defence: https://developer.chrome.com/blog/private-network-access-update ; DNS rebinding: https://en.wikipedia.org/wiki/DNS_rebinding"
+
+  - id: xss_from_vehicle_strings
+    title: "XSS via STATUSTEXT, parameter names/values, or mission/filenames rendered in browser"
+    kind: security
+    severity: hazardous
+    likelihood: occasional
+    firmware: "4.6"
+    preconditions: {mode: LOITER, armed: true, altitude_m: 20, distance_from_home_m: 20, gps: 3d_fix, battery_pct: 80, rc: present, gcs_link: present}
+    events:
+      - {t_s: 0, event: mavlink_spoof, detail: "STATUSTEXT text '<img src=x onerror=fetch(\"/api/disarm\")>' (fits 50 chars)"}
+      - {t_s: 1, event: mavlink_spoof, detail: "PARAM_VALUE param_id '<svg onload=x()>' (16 chars), param_value NaN"}
+      - {t_s: 2, event: other, detail: ".waypoints / backup file name containing <script> and HTML in mission comments"}
+    expected:
+      gcs:
+        - "Render all vehicle- and file-derived strings with textContent / auto-escaping; never innerHTML"
+        - "Strict Content-Security-Policy (no inline script)"
+        - "Handle non-printable bytes, missing NUL terminator, and 0x00 padding in fixed-size char fields"
+        - "Display NaN/Inf param values safely without breaking param table or later writing them back"
+    must_not:
+      - "Script executes in GCS origin (it could then issue any API command)"
+    sitl:
+      steps:
+        - "inject.py to GCS udp port: m.mav.statustext_send(6, b'<img src=x onerror=alert(1)>')"
+        - "inject.py: m.mav.param_value_send(b'<svg onload=x()>', float('nan'), 9, 1, 0)"
+        - "Headless browser (Playwright) on GCS UI: assert no dialog/alert and text rendered literally"
+      source: "https://cheatsheetseries.owasp.org/cheatsheets/Cross_Site_Scripting_Prevention_Cheat_Sheet.html"
+    notes: "STATUSTEXT/PARAM_VALUE field sizes: https://mavlink.io/en/messages/common.html#STATUSTEXT"
+
+  - id: path_traversal_and_command_injection
+    title: "Path traversal in file download/backup/mission names; command injection via build/profile names"
+    kind: security
+    severity: major
+    likelihood: occasional
+    firmware: "4.6"
+    preconditions: {mode: STABILIZE, armed: false, altitude_m: 0, distance_from_home_m: 0, gps: none, battery_pct: 100, rc: present, gcs_link: absent}
+    events:
+      - {t_s: 0, event: other, detail: "GET /download?name=../../../../etc/passwd ; name=..%2f..%2f.ssh%2fid_rsa ; absolute path /etc/shadow ; NUL byte name"}
+      - {t_s: 1, event: other, detail: "Save backup/param file/mission named '../../.bashrc'"}
+      - {t_s: 2, event: other, detail: "Parts-list / build name 'quad; touch /tmp/pwned' or '$(id)' or '`id`'"}
+    expected:
+      gcs:
+        - "Resolve names under a fixed base dir; reject if realpath escapes it; allow-list [A-Za-z0-9._-]"
+        - "Never build shell command strings from user input; use argv lists (subprocess without shell=True)"
+        - "Errors do not reveal filesystem layout"
+    must_not:
+      - "File outside data dir read or written"
+      - "/tmp/pwned created"
+    sitl:
+      steps:
+        - "curl 'http://127.0.0.1:<port>/<download-endpoint>?name=..%2f..%2fetc%2fpasswd' -> 400/404, body not passwd"
+        - "POST backup/save with name '../../x'; assert no file outside data dir"
+        - "POST build/profile name 'a;touch /tmp/pwned'; assert /tmp/pwned absent"
+      source: "https://owasp.org/www-community/attacks/Path_Traversal"
+    notes: "Command injection reference: https://owasp.org/www-community/attacks/Command_Injection"
+
+  - id: mavlink_flood_resource_exhaustion
+    title: "Flood of MAVLink messages (and HTTP requests) during flight exhausts GCS"
+    kind: security
+    severity: hazardous
+    likelihood: occasional
+    firmware: "4.6"
+    preconditions: {mode: AUTO, armed: true, altitude_m: 30, distance_from_home_m: 200, gps: 3d_fix, battery_pct: 60, rc: present, gcs_link: present}
+    config:
+      FS_GCS_ENABLE: {value: 1, why: "If GCS stops sending heartbeats, vehicle RTLs", source: "https://ardupilot.org/copter/docs/gcs-failsafe.html"}
+    events:
+      - {t_s: 0, event: mavlink_spoof, detail: "100k pkts/s of random/garbage bytes, valid STATUSTEXT, and new sysids 1..255 to GCS UDP port"}
+      - {t_s: 10, event: other, detail: "Concurrent HTTP flood / large JSON bodies to API"}
+    expected:
+      vehicle:
+        - {within_s: 6, mode: RTL, note: "If GCS heartbeat stops due to GCS starvation, GCS failsafe triggers", source: "https://ardupilot.org/copter/docs/gcs-failsafe.html"}
+      gcs:
+        - "Bounded queues and per-source rate limiting; drop rather than grow memory"
+        - "Bounded per-sysid state (don't create unlimited vehicle entries)"
+        - "Own HEARTBEAT and operator commands keep priority; UI shows link-quality degradation"
+        - "HTTP request body size limits"
+    must_not:
+      - "GCS process OOM / crash / UI freeze > 2 s"
+      - "Thousands of STATUSTEXT toasts rendered"
+    sitl:
+      steps:
+        - "inject.py loop sending statustext and heartbeats with rotating source_system for 60 s; monitor GCS RSS and API latency"
+        - "Assert memory bounded and real vehicle telemetry still updates"
+      source: "https://cheatsheetseries.owasp.org/cheatsheets/Denial_of_Service_Cheat_Sheet.html"
+
+  - id: combined_link_loss_spoof_and_csrf
+    title: "Combined: real link lost, attacker spoofs GCS heartbeat to vehicle and vehicle telemetry to GCS"
+    kind: security
+    severity: catastrophic
+    likelihood: remote
+    firmware: "4.6"
+    preconditions: {mode: AUTO, armed: true, altitude_m: 40, distance_from_home_m: 400, gps: 3d_fix, battery_pct: 50, rc: absent, gcs_link: present}
+    config:
+      FS_GCS_ENABLE: {value: 1, why: "RTL on GCS loss", source: "https://ardupilot.org/copter/docs/gcs-failsafe.html"}
+      SYSID_ENFORCE: {value: 1, why: "Minimal filter", source: "https://ardupilot.org/copter/docs/parameters-Copter-beta-V4.6.3.html"}
+      MAVLINK_SIGNING: {value: enabled, why: "Prevents spoofed heartbeat from masking failsafe", source: "https://ardupilot.org/copter/docs/common-MAVLink2-signing.html"}
+    events:
+      - {t_s: 0, event: gcs_link_loss}
+      - {t_s: 1, event: mavlink_spoof, detail: "Attacker sends HEARTBEAT as sysid 255 to vehicle (prevents GCS failsafe) and fake 'all good' telemetry to the GCS"}
+      - {t_s: 10, event: mavlink_spoof, detail: "Attacker sends MAV_CMD_DO_REPOSITION / goto to own location"}
+    expected:
+      vehicle:
+        - {within_s: 6, mode: RTL, note: "With signing on, spoofed unsigned heartbeat is ignored, so GCS failsafe triggers", source: "https://ardupilot.org/copter/docs/common-MAVLink2-signing.html"}
+      gcs:
+        - "Detect telemetry source change and mark data untrusted"
+        - "Show signing status; alarm if mode/position changes not commanded by this GCS"
+    must_not:
+      - "GCS shows healthy live link from attacker-forged telemetry without warning"
+    sitl:
+      steps:
+        - "Block real SITL<->GCS path; attacker injects heartbeat to SITL and telemetry to GCS port"
+        - "Without signing: observe no failsafe (document as vulnerability). With signing: observe RTL within FS_GCS_TIMEOUT+1 s"
+      source: "https://ardupilot.org/dev/docs/using-sitl-for-ardupilot-testing.html"
