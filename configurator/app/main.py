@@ -20,13 +20,14 @@ from .safety import PRESENCE, SafetyError
 from .vehicle import SOURCE_SYSTEM
 from .flight import FLIGHT, MISSION_COMMANDS
 from .logs import LOGS, summarize as summarize_log
+from .version import VERSION, version_info
 from .vehicle import VEHICLE, VehicleError
 
 ROOT = Path(__file__).resolve().parent.parent
 BUILDS_DIR = ROOT / "builds"
 WEB_DIR = ROOT / "web"
 
-app = FastAPI(title="GCS Parça Yapılandırıcı", version="0.1.0")
+app = FastAPI(title="GCS Parça Yapılandırıcı", version=VERSION)
 
 # Sunucunun durum sorgusu sayılan uçları: tarayıcı bunları sorguladıkça "operatör var" kabul edilir
 PRESENCE_PATHS = ("/api/flight", "/api/vehicle")
@@ -242,6 +243,12 @@ def vehicle_connect(req: ConnectReq):
     except (VehicleError, OSError) as e:
         _err(e)
     return VEHICLE.status()
+
+
+@app.get("/api/version")
+def api_version():
+    """Application version (VERSION file) and git build info."""
+    return version_info()
 
 
 @app.get("/api/vehicle/ports")

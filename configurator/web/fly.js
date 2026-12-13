@@ -1,4 +1,5 @@
 // GCS uçuş ekranı: pencere sistemi + HUD + harita + göstergeler + eylemler
+import { showVersion } from "./version.js";
 import { $, esc, api, setViewState, loadJSON, saveJSON } from "./util.js";
 import { Workspace, PRESETS } from "./widgets.js";
 import { initPlan } from "./plan.js";
@@ -672,3 +673,5 @@ function frame() {
 
 // birim değişince yeniden çiz
 window.addEventListener("gcs-units", () => { renderQuick(); plan.render(); geo.render(); updateMap(); });
+
+showVersion();

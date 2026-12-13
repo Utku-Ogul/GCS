@@ -4,6 +4,12 @@
 # ============================================================================
 
 # ---------------------------------------------------------------------------
+# Sürüm: QGC'nin git etiketi yerine bizim VERSION dosyamız + bizim git bilgimiz
+# (version/Git.cmake, QGC'nin include(Git) çağrısında QGC'nin kendi modülünden önce bulunur)
+# ---------------------------------------------------------------------------
+list(PREPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_LIST_DIR}/version")
+
+# ---------------------------------------------------------------------------
 # Marka / uygulama kimliği  (isimleri burada değiştirin)
 # ---------------------------------------------------------------------------
 set(QGC_APP_NAME        "GCS"                          CACHE STRING "App Name"         FORCE)

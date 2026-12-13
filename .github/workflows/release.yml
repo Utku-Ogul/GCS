@@ -1,0 +1,36 @@
+name: Release
+
+# Runs when a version tag is pushed (created by `make release-patch|minor|major`):
+# verifies the tag matches VERSION, runs the tests and publishes a GitHub Release
+# whose notes are the tag's section of CHANGELOG.md.
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.12.7"
+      - name: Tag matches VERSION, pyproject.toml, uv.lock and CHANGELOG.md
+        run: python3 scripts/version.py check --tag "${GITHUB_REF_NAME}"
+      - name: Tests
+        working-directory: configurator
+        run: uv sync --frozen && uv run --frozen pytest -q
+      - name: Source archive with the web GCS
+        run: git archive --format=tar.gz --prefix="gcs-${GITHUB_REF_NAME}/" -o "gcs-${GITHUB_REF_NAME}.tar.gz" "${GITHUB_REF_NAME}"
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 scripts/version.py notes "${GITHUB_REF_NAME}" > notes.md
+          gh release create "${GITHUB_REF_NAME}" "gcs-${GITHUB_REF_NAME}.tar.gz" \
+            --title "GCS ${GITHUB_REF_NAME}" --notes-file notes.md --verify-tag

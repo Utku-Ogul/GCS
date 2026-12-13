@@ -9,7 +9,7 @@ UV    := $(shell command -v uv 2>/dev/null)
 PY    := $(CFG)/.venv/bin/python
 
 .DEFAULT_GOAL := help
-.PHONY: help setup setup-dev test test-fast run sitl lock lock-check audit qgc qgc-debug qgc-clean qgc-run ardupilot clean
+.PHONY: version version-check release-patch release-minor release-major help setup setup-dev test test-fast run sitl lock lock-check audit qgc qgc-debug qgc-clean qgc-run ardupilot clean
 
 help:  ## Bu yardım
 	@grep -hE '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  \033[1m%-12s\033[0m %s\n", $$1, $$2}'
@@ -55,6 +55,22 @@ requirements:
 
 audit: setup-dev  ## Bilinen açık taraması (pip-audit) + kod taraması (bandit)
 	cd $(CFG) && .venv/bin/pip-audit -r requirements.txt && .venv/bin/bandit -q -ll -r app -c pyproject.toml
+
+# ------------------------------------------------------------------ versioning (VERSION, CHANGELOG.md, git tags)
+version:  ## Show the version and git build string
+	@python3 scripts/version.py show
+
+version-check:  ## Check VERSION / pyproject.toml / uv.lock / CHANGELOG.md agree
+	@python3 scripts/version.py check
+
+release-patch: test  ## Bug-fix release: x.y.Z+1 (tests, commit, tag; push yourself)
+	python3 scripts/version.py bump patch
+
+release-minor: test  ## Feature release: x.Y+1.0
+	python3 scripts/version.py bump minor
+
+release-major: test  ## Breaking release: X+1.0.0
+	python3 scripts/version.py bump major
 
 # ------------------------------------------------------------------ QGC masaüstü (C++/CMake)
 qgc:  ## QGC tabanlı masaüstü GCS'yi derle (Release)

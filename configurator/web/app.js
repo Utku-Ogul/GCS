@@ -1,4 +1,5 @@
 // GCS Parça Yapılandırıcı — arayüz (v2)
+import { showVersion } from "./version.js";
 import { $, esc, fmt, api, download, loadJSON } from "./util.js";
 import { PartsForm, presetValues } from "./parts.js";
 
@@ -521,3 +522,5 @@ async function main() {
 }
 
 main();
+
+showVersion();

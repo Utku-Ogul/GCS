@@ -21,11 +21,15 @@ jobs:
         working-directory: configurator
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0             # tags, for the version string
       - uses: astral-sh/setup-uv@v6
         with:
           version: "0.12.7"            # yerel uv ile aynı: requirements çıktısı birebir eşleşsin
           enable-cache: true
           cache-dependency-glob: configurator/uv.lock
+      - name: Version consistency (VERSION, pyproject, uv.lock, CHANGELOG)
+        run: python3 ../scripts/version.py check
       - name: uv.lock pyproject.toml ile uyumlu mu
         run: uv lock --check
       - name: requirements*.txt uv.lock ile aynı mı
