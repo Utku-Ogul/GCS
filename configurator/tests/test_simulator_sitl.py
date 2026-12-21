@@ -51,7 +51,7 @@ def station(tmp_path, monkeypatch):
     def make(kind):
         program = sim.find_program(kind)
         if program is None:
-            pytest.skip("no simulator on this computer")
+            pytest.fail("no simulator on this computer: a skipped flight must not look like a successful one")
         monkeypatch.setenv("GCS_SITL_DIR", str(program.parent))
         monkeypatch.setenv("GCS_DATA_DIR", str(tmp_path / "data"))
         monkeypatch.setattr(vehicle, "BACKUP_DIR", tmp_path / "backups")
