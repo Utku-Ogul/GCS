@@ -165,8 +165,8 @@ function drawHUD(t = {}, st = {}) {
 // ======================================================================= map
 const map = L.map("map", { zoomControl: true }).setView([39.925, 32.837], 16);
 const sat = L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
-  { maxZoom: 21, maxNativeZoom: 19, attribution: "Esri World Imagery" }).addTo(map);
-const osm = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 21, maxNativeZoom: 19, attribution: "© OpenStreetMap" });
+  { maxZoom: 21, maxNativeZoom: 19, attribution: 'Powered by <a href="https://www.esri.com" target="_blank" rel="noopener">Esri</a> | Esri, Maxar, Earthstar Geographics, GIS User Community' }).addTo(map);
+const osm = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 21, maxNativeZoom: 19, referrerPolicy: "strict-origin-when-cross-origin", attribution: '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors' });
 L.control.layers({ [tt("Satellite")]: sat, [tt("Map")]: osm }, {}, { position: "topright" }).addTo(map);
 L.control.scale({ imperial: false }).addTo(map);
 hooks.resize.map = () => map.invalidateSize();

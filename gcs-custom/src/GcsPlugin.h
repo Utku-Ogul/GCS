@@ -1,11 +1,20 @@
 #pragma once
 
+#include <QtQml/QQmlAbstractUrlInterceptor>
+
 #include "QGCCorePlugin.h"
 #include "QGCOptions.h"
 
 Q_DECLARE_LOGGING_CATEGORY(GcsLog)
 
 class GcsPlugin;
+
+/// Replaces the QGroundControl logo resources with our own artwork (res/icons).
+class GcsUrlInterceptor : public QQmlAbstractUrlInterceptor
+{
+public:
+    QUrl intercept(const QUrl &url, DataType type) final;
+};
 
 /// Fly view options (override QGC defaults here).
 class GcsFlyViewOptions : public QGCFlyViewOptions
@@ -53,8 +62,12 @@ public:
     /// If it returns false QGC does not process the message.
     bool mavlinkMessage(Vehicle *vehicle, LinkInterface *link, const mavlink_message_t &message) final;
 
+    QQmlApplicationEngine *createQmlApplicationEngine(QObject *parent) final;
+    void destroyQmlApplicationEngine(QQmlApplicationEngine *qmlEngine) final;
+
     QString stableDownloadLocation() const final { return QString(); }
 
 private:
     GcsOptions *_options = nullptr;
+    GcsUrlInterceptor _urlInterceptor;
 };

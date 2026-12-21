@@ -1,36 +1,50 @@
 name: Release
 
-# Runs when a version tag is pushed (created by `make release-patch|minor|major`):
-# verifies the tag matches VERSION, runs the tests and publishes a GitHub Release
-# whose notes are the tag's section of CHANGELOG.md.
+# Runs when a merged pull request changed the VERSION file (`make release-patch|minor|major` prepares that pull request):
+# checks the version, runs the tests, creates the tag vX.Y.Z on the merge commit and publishes a GitHub Release
+# whose notes are the version's section of CHANGELOG.md. A version that already has a tag is skipped.
 on:
   push:
-    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+    branches: [main]
+    paths: [VERSION]
 
 permissions:
   contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
 
 jobs:
   release:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           fetch-depth: 0
-      - uses: astral-sh/setup-uv@v6
+      - name: Is this version new?
+        id: version
+        run: |
+          tag="v$(cat VERSION)"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          if git rev-parse -q --verify "refs/tags/$tag" > /dev/null; then echo "new=false"; else echo "new=true"; fi >> "$GITHUB_OUTPUT"
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+        if: steps.version.outputs.new == 'true'
         with:
           version: "0.12.7"
-      - name: Tag matches VERSION, pyproject.toml, uv.lock and CHANGELOG.md
-        run: python3 scripts/version.py check --tag "${GITHUB_REF_NAME}"
+      - name: VERSION, pyproject.toml, uv.lock and CHANGELOG.md agree
+        if: steps.version.outputs.new == 'true'
+        run: python3 scripts/version.py check
       - name: Tests
+        if: steps.version.outputs.new == 'true'
         working-directory: configurator
         run: uv sync --frozen && uv run --frozen pytest -q
-      - name: Source archive with the web GCS
-        run: git archive --format=tar.gz --prefix="gcs-${GITHUB_REF_NAME}/" -o "gcs-${GITHUB_REF_NAME}.tar.gz" "${GITHUB_REF_NAME}"
-      - name: Publish GitHub Release
+      - name: Tag and publish the GitHub Release
+        if: steps.version.outputs.new == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
         run: |
-          python3 scripts/version.py notes "${GITHUB_REF_NAME}" > notes.md
-          gh release create "${GITHUB_REF_NAME}" "gcs-${GITHUB_REF_NAME}.tar.gz" \
-            --title "GCS ${GITHUB_REF_NAME}" --notes-file notes.md --verify-tag
+          git archive --format=tar.gz --prefix="gcs-$TAG/" -o "gcs-$TAG.tar.gz" "$GITHUB_SHA"
+          python3 scripts/version.py notes "$TAG" > notes.md
+          gh release create "$TAG" "gcs-$TAG.tar.gz" --target "$GITHUB_SHA" --title "GCS $TAG" --notes-file notes.md
