@@ -1,0 +1,71 @@
+name: Desktop GCS (experimental)
+
+# The desktop application (custom build of QGroundControl) for Linux and Windows. Started by hand only, and NOT VERIFIED: no run of
+# this workflow has succeeded yet. It takes about an hour or more, downloads several GB (Qt, GStreamer, Visual Studio is on the
+# runner) and publishes nothing: the result is an artifact of the run. Releases of the web GCS do not depend on it.
+# Follows the steps of .github/workflows/windows.yml and custom-build.yml in QGroundControl v5.1.5, with our own scripts.
+
+on:
+  workflow_dispatch:
+    inputs:
+      system:
+        description: Build for
+        type: choice
+        default: both
+        options: [both, linux, windows]
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    if: inputs.system != 'windows'
+    runs-on: ubuntu-24.04            # the system QGroundControl builds its custom example on
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0             # tags, for the version string
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+        with:
+          version: "0.12.7"
+      - run: ./scripts/fetch_qgc.sh
+      - run: ./scripts/install_deps.sh
+      - run: ./scripts/install_qt.sh
+      - run: ./scripts/build.sh
+      - name: AppImage
+        run: cmake --install build --config Release
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: desktop-linux-unverified
+          path: build/*.AppImage
+          if-no-files-found: error
+          retention-days: 14
+
+  windows:
+    if: inputs.system != 'linux'
+    runs-on: windows-2022            # Visual Studio 2022, the compiler Qt's msvc2022 packages are for
+    timeout-minutes: 240
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+        with:
+          version: "0.12.7"
+      - run: ./scripts/fetch_qgc.ps1
+      - name: NSIS (the compiler, CMake, Ninja and Python are part of the runner)
+        run: python external/qgroundcontrol/tools/setup/install_dependencies --platform windows --nsis --skip-gstreamer
+      - run: ./scripts/install_qt.ps1
+      - run: ./scripts/build.ps1 -Installer
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: desktop-windows-unverified
+          path: build/*installer*.exe
+          if-no-files-found: error
+          retention-days: 14
