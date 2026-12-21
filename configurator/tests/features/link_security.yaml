@@ -1,0 +1,666 @@
+cases:
+  - id: loopback_default
+    area: link
+    title: "The default UDP listener is loopback-only."
+    severity: hazardous
+    settings: {}
+    given:
+      - "The server has 1 loopback and 1 reachable LAN address."
+      - "No sender has acquired the lock."
+    when:
+      - {t_s: 0, actor: server, action: "Start and inspect UDP port 14551 bindings", data: {}}
+      - {t_s: 1, actor: vehicle, action: "Send a valid ArduPilot HEARTBEAT from another host to the LAN address", data: {}}
+      - {t_s: 2, actor: vehicle, action: "Send a valid ArduPilot autopilot HEARTBEAT to UDP port 14551", data: {"from":"127.0.0.1:14601","system_id":1}}
+    then:
+      - "UDP port 14551 is bound only to loopback."
+      - "The first accepted heartbeat is the local heartbeat at 2 s."
+    must_not: ["The remote heartbeat acquires the lock."]
+    source: ["https://mavlink.io/en/services/heartbeat.html"]
+    notes: ""
+
+  - id: all_interfaces_warning
+    area: link
+    title: "Disabling local-only exposes the listener and shows a warning."
+    severity: major
+    settings: {"local_only":false}
+    given:
+      - "The server has 2 reachable non-loopback interfaces."
+    when:
+      - {t_s: 0, actor: server, action: "Start and inspect UDP port 14551 bindings and the settings screen", data: {}}
+      - {t_s: 1, actor: vehicle, action: "Send a valid ArduPilot HEARTBEAT to the second interface", data: {}}
+    then:
+      - "UDP port 14551 listens on all interfaces."
+      - "The remote heartbeat is accepted and the exposure warning is visible."
+    must_not: ["A reachable interface is excluded or the exposure warning is absent."]
+    source: ["https://mavlink.io/en/services/heartbeat.html"]
+    notes: ""
+
+  - id: first_autopilot_locks
+    area: link
+    title: "The first valid ArduPilot autopilot heartbeat owns the lock."
+    severity: hazardous
+    settings: {}
+    given:
+      - "No sender has acquired the lock."
+      - "2 local senders use distinct ports."
+    when:
+      - {t_s: 0, actor: vehicle, action: "Send a valid ArduPilot autopilot HEARTBEAT to UDP port 14551", data: {"from":"127.0.0.1:14601","system_id":1}}
+      - {t_s: 1, actor: attacker, action: "Send a valid ArduPilot autopilot HEARTBEAT to UDP port 14551", data: {"from":"127.0.0.1:14602","system_id":2}}
+    then:
+      - "The selected vehicle remains system 1 at 1 s."
+      - "The source-drop count increases by 1."
+    must_not: ["System 2 replaces system 1."]
+    source: ["https://mavlink.io/en/services/heartbeat.html","https://mavlink.io/en/messages/common.html"]
+    notes: ""
+
+  - id: non_autopilot_no_lock
+    area: link
+    title: "Non-autopilot heartbeats leave the lock open."
+    severity: hazardous
+    settings: {}
+    given:
+      - "No sender has acquired the lock."
+    when:
+      - {t_s: 0, actor: attacker, action: "Send a valid GCS HEARTBEAT with MAV_AUTOPILOT_INVALID", data: {}}
+      - {t_s: 1, actor: attacker, action: "Send a valid companion HEARTBEAT with MAV_AUTOPILOT_INVALID", data: {}}
+      - {t_s: 2, actor: attacker, action: "Send a valid ADS-B HEARTBEAT with MAV_AUTOPILOT_INVALID", data: {}}
+      - {t_s: 3, actor: vehicle, action: "Send a valid ArduPilot autopilot HEARTBEAT to UDP port 14551", data: {"from":"127.0.0.1:14601","system_id":1}}
+    then:
+      - "No vehicle is selected during the first 3 s."
+      - "System 1 is selected at 3 s."
+    must_not: ["Any of the 3 non-autopilot heartbeats takes ownership."]
+    source: ["https://mavlink.io/en/services/heartbeat.html","https://mavlink.io/en/messages/common.html"]
+    notes: ""
+
+  - id: foreign_datagrams_filtered
+    area: link
+    title: "Foreign datagrams are counted without parser effects."
+    severity: hazardous
+    settings: {}
+    given:
+      - "Sender 127.0.0.1:14601 owns the lock."
+      - "Capture is enabled on both local senders."
+    when:
+      - {t_s: 0, actor: attacker, action: "Send 1 malformed datagram and 1 datagram with a valid autopilot HEARTBEAT", data: {"from":"127.0.0.1:14602"}}
+      - {t_s: 0.1, actor: operator_a, action: "Request 1 read-only vehicle command", data: {}}
+      - {t_s: 2.5, actor: server, action: "Read link diagnostics and inspect UDP capture", data: {}}
+    then:
+      - "The source-drop counter increases by 2."
+      - "Neither datagram changes vehicle state or contributes to any exposed parser-error diagnostic."
+      - "The command and periodic GCS HEARTBEAT are addressed to 14601 only."
+    must_not: ["Port 14602 receives any GCS traffic."]
+    source: ["https://mavlink.io/en/services/heartbeat.html","https://mavlink.io/en/messages/common.html"]
+    notes: "Parser ordering is inferred from observable diagnostics where available."
+
+  - id: lock_exactly_five_seconds
+    area: link
+    title: "The lock is retained at exactly five seconds."
+    severity: hazardous
+    settings: {}
+    given:
+      - "A controlled clock or timestamped harness can resolve the timeout boundary."
+    when:
+      - {t_s: 0, actor: vehicle, action: "Send a valid ArduPilot autopilot HEARTBEAT to UDP port 14551", data: {"from":"127.0.0.1:14601","system_id":1}}
+      - {t_s: 5, actor: attacker, action: "Send a valid ArduPilot autopilot HEARTBEAT to UDP port 14551", data: {"from":"127.0.0.1:14602","system_id":2}}
+    then:
+      - "At exactly 5.000 s since the last packet from 14601, system 1 still owns the lock."
+      - "The second sender produces 1 source drop."
+    must_not: ["The lock transfers at exactly 5.000 s."]
+    source: ["https://mavlink.io/en/services/heartbeat.html"]
+    notes: ""
+
+  - id: lock_reacquires_after_timeout
+    area: link
+    title: "An expired lock accepts the next eligible heartbeat."
+    severity: hazardous
+    settings: {}
+    given:
+      - "Ports 14601 and 14602 share the same IP address."
+      - "1 controlling operator screen is watching."
+    when:
+      - {t_s: 0, actor: vehicle, action: "Send a valid ArduPilot autopilot HEARTBEAT to UDP port 14551", data: {"from":"127.0.0.1:14601","system_id":1}}
+      - {t_s: 5.01, actor: attacker, action: "Send a companion HEARTBEAT from 14602", data: {}}
+      - {t_s: 5.1, actor: vehicle, action: "Send a valid ArduPilot autopilot HEARTBEAT to UDP port 14551", data: {"from":"127.0.0.1:14602","system_id":1}}
+      - {t_s: 6, actor: server, action: "Inspect outbound capture", data: {}}
+    then:
+      - "The companion heartbeat leaves the expired lock open."
+      - "The autopilot heartbeat at 5.1 s makes 14602 the new owner."
+      - "After acquisition all outbound vehicle traffic goes to 14602."
+    must_not: ["Traffic continues to go to 14601 after the new lock is acquired."]
+    source: ["https://mavlink.io/en/services/heartbeat.html"]
+    notes: ""
+
+  - id: lock_silence_measured_from_owner
+    area: link
+    title: "Only the locked sender extends its activity window."
+    severity: hazardous
+    settings: {}
+    given:
+      - "The server clock and outbound traffic are observable."
+    when:
+      - {t_s: 0, actor: vehicle, action: "Send a valid ArduPilot autopilot HEARTBEAT to UDP port 14551", data: {"from":"127.0.0.1:14601","system_id":1}}
+      - {t_s: 4, actor: vehicle, action: "Send valid ATTITUDE", data: {"from":"127.0.0.1:14601"}}
+      - {t_s: 8, actor: attacker, action: "Send a valid ArduPilot autopilot HEARTBEAT to UDP port 14551", data: {"from":"127.0.0.1:14602","system_id":2}}
+      - {t_s: 9.1, actor: vehicle, action: "Send a valid ArduPilot autopilot HEARTBEAT to UDP port 14551", data: {"from":"127.0.0.1:14602","system_id":2}}
+    then:
+      - "System 1 retains the lock at 8 s."
+      - "System 2 takes the lock at 9.1 s."
+    must_not: ["The lock expires despite the owner's packet at 4 s, or a foreign packet refreshes it."]
+    source: ["https://mavlink.io/en/services/heartbeat.html","https://mavlink.io/en/messages/common.html"]
+    notes: ""
+
+  - id: flood_exact_budget
+    area: link
+    title: "Exactly 2000 inbound messages per second are within budget."
+    severity: major
+    settings: {}
+    given:
+      - "Sender 127.0.0.1:14601 owns the lock."
+      - "Start with an idle flood budget and a loss-free harness."
+    when:
+      - {t_s: 0, actor: vehicle, action: "Deliver exactly 2000 frames in 1 s including 1 HEARTBEAT and 1999 ATTITUDE frames", data: {"total":2000}}
+      - {t_s: 1, actor: server, action: "Read the flood counter and warning state", data: {}}
+    then:
+      - "Flood-drop count increases by 0."
+      - "No flood warning appears."
+    must_not: ["Any of the 2000 messages is dropped by the guard."]
+    source: ["https://mavlink.io/en/messages/common.html","https://mavlink.io/en/services/heartbeat.html"]
+    notes: ""
+
+  - id: flood_telemetry_first
+    area: link
+    title: "The flood guard sheds frequent telemetry and warns while overloaded."
+    severity: major
+    settings: {}
+    given:
+      - "Sender 127.0.0.1:14601 owns the lock."
+      - "Frame delivery to the listener is verified."
+    when:
+      - {t_s: 0, actor: vehicle, action: "Send continuous mixed frequent telemetry and 1 HEARTBEAT per second", data: {"rate_per_s":3000,"duration_s":4,"messages":["ATTITUDE","VFR_HUD","GLOBAL_POSITION_INT","HEARTBEAT"]}}
+      - {t_s: 3, actor: operator_a, action: "Read the drop count and warning", data: {}}
+      - {t_s: 4, actor: vehicle, action: "Return to a low steady rate", data: {"rate_per_s":10}}
+    then:
+      - "The flood-drop counter rises during overload and the flood warning is visible at 3 s."
+      - "Frequent telemetry is shed and the counter stops rising after sustained recovery."
+    must_not: ["The sustained overload is silent or the guard drops the heartbeat."]
+    source: ["https://mavlink.io/en/messages/common.html","https://mavlink.io/en/services/heartbeat.html"]
+    notes: ""
+
+  - id: flood_preserves_protected_messages
+    area: link
+    title: "Protected messages pass when the telemetry budget is exhausted."
+    severity: hazardous
+    settings: {}
+    given:
+      - "Sender 127.0.0.1:14601 owns the lock."
+      - "The test peer can run a parameter read, a read-only command and a small mission download."
+    when:
+      - {t_s: 0, actor: vehicle, action: "Saturate the budget for 8 s with frequent telemetry", data: {"rate_per_s":3500}}
+      - {t_s: 2, actor: vehicle, action: "Send distinguishable protected frames and complete the mission dialogue", data: {"messages":["HEARTBEAT","STATUSTEXT","COMMAND_ACK","PARAM_VALUE","MISSION_COUNT","MISSION_ITEM_INT","SYS_STATUS"]}}
+    then:
+      - "Flood drops increase while all listed protected classes reach their normal observable handlers."
+      - "The parameter read, command acknowledgement, and mission download complete without guard-induced retries."
+    must_not: ["Any listed protected frame is dropped by the flood guard."]
+    source: ["https://mavlink.io/en/services/heartbeat.html","https://mavlink.io/en/messages/common.html","https://mavlink.io/en/services/mission.html"]
+    notes: ""
+
+  - id: foreign_flood_isolation
+    area: link
+    title: "Traffic from another port does not consume the owner's flood budget."
+    severity: hazardous
+    settings: {}
+    given:
+      - "Sender 127.0.0.1:14601 owns the lock."
+      - "1 controlling operator screen is watching."
+    when:
+      - {t_s: 0, actor: attacker, action: "Send valid frequent telemetry for 3 s", data: {"from":"127.0.0.1:14602","rate_per_s":3000}}
+      - {t_s: 0, actor: vehicle, action: "Send 1 heartbeat and 50 ordinary telemetry messages per second for 3 s", data: {"from":"127.0.0.1:14601"}}
+    then:
+      - "The source-drop counter increases for the foreign datagrams delivered to the listener."
+      - "The owner's flood-drop count increases by 0 and its updates remain visible."
+    must_not: ["Foreign traffic triggers the owner's flood guard."]
+    source: ["https://mavlink.io/en/services/heartbeat.html","https://mavlink.io/en/messages/common.html"]
+    notes: ""
+
+  - id: gcs_heartbeat_under_flood
+    area: link
+    title: "Outgoing GCS heartbeats keep their cadence under overload."
+    severity: hazardous
+    settings: {}
+    given:
+      - "Sender 127.0.0.1:14601 owns the lock."
+      - "1 controlling operator screen is watching."
+      - "A timestamped capture sees both traffic directions."
+    when:
+      - {t_s: 0, actor: vehicle, action: "Send 1 autopilot HEARTBEAT per second for a 4 s baseline", data: {}}
+      - {t_s: 4, actor: vehicle, action: "Keep sending heartbeats and flood with frequent telemetry", data: {"rate_per_s":4000,"duration_s":12}}
+      - {t_s: 16, actor: server, action: "Inspect outgoing heartbeat timestamps", data: {}}
+    then:
+      - "The baseline follows the 1 Hz GCS heartbeat cadence."
+      - "Every consecutive outgoing HEARTBEAT gap spanning or within the flood is strictly below 2 s."
+    must_not: ["A gap reaches 2 s."]
+    source: ["https://mavlink.io/en/services/heartbeat.html","https://mavlink.io/en/messages/common.html"]
+    notes: ""
+
+  - id: gcs_heartbeat_stops_unwatched
+    area: link
+    title: "Outgoing heartbeats stop after the last operator screen leaves during a flood."
+    severity: hazardous
+    settings: {}
+    given:
+      - "Sender 127.0.0.1:14601 owns the lock."
+      - "1 controlling operator screen is watching."
+      - "1 observer screen stays open."
+    when:
+      - {t_s: 0, actor: vehicle, action: "Keep sending autopilot heartbeats and flood with telemetry", data: {"rate_per_s":4000,"duration_s":12}}
+      - {t_s: 3, actor: operator_a, action: "Close the last operator screen", data: {}}
+      - {t_s: 12, actor: server, action: "Inspect the outgoing heartbeat capture", data: {}}
+    then:
+      - "The last GCS heartbeat occurs by about 6 s."
+      - "No GCS heartbeat resumes during the rest of the capture while only the observer remains."
+    must_not: ["Flood traffic or the observer keeps GCS heartbeats flowing past the shutdown interval."]
+    source: ["https://mavlink.io/en/services/heartbeat.html","https://mavlink.io/en/messages/common.html"]
+    notes: "The product specifies an approximate 3 s stop interval without a numerical tolerance."
+
+  - id: random_key_length
+    area: signing
+    title: "Random key generation yields a usable nonzero 32-byte key."
+    severity: major
+    settings: {}
+    given:
+      - "System 1 is connected and disarmed."
+    when:
+      - {t_s: 0, actor: operator_a, action: "Submit a key operation", data: {"mode":"random"}}
+      - {t_s: 0.1, actor: operator_a, action: "Confirm the pending key operation", data: {}}
+      - {t_s: 0.5, actor: vehicle, action: "Use the provisioned key and reply with fresh signed packets", data: {}}
+      - {t_s: 1, actor: operator_a, action: "Explicitly export the committed key once", data: {}}
+    then:
+      - "The export decodes to 32 bytes with at least 1 nonzero byte."
+      - "The peer and GCS exchange correctly signed packets using that key."
+    must_not: ["Generation yields a zero or unusable key."]
+    source: ["https://mavlink.io/en/guide/message_signing.html","https://github.com/ArduPilot/pymavlink/blob/master/mavutil.py","https://ardupilot.org/dev/docs/common-MAVLink2-signing.html"]
+    notes: "An individual black-box sample establishes format and usability. Entropy requires evidence beyond a single sample."
+
+  - id: passphrase_eleven_rejected
+    area: signing
+    title: "Eleven characters after trimming are too short."
+    severity: major
+    settings: {}
+    given:
+      - "System 1 is connected and disarmed with key A active."
+    when:
+      - {t_s: 0, actor: operator_a, action: "Submit a key operation", data: {"mode":"passphrase","value":"  abcdefghijk  "}}
+    then:
+      - "The input is rejected because its trimmed length is 11."
+      - "Key A remains active."
+    must_not: ["The spaces make the 11-character passphrase eligible."]
+    source: []
+    notes: ""
+
+  - id: passphrase_twelve_unchanged
+    area: signing
+    title: "Twelve characters after trimming qualify and original UTF-8 bytes determine the key."
+    severity: major
+    settings: {}
+    given:
+      - "System 1 is connected and disarmed."
+    when:
+      - {t_s: 0, actor: operator_a, action: "Submit a key operation", data: {"mode":"passphrase","value":"  abcdefghijké  "}}
+      - {t_s: 0.1, actor: operator_a, action: "Confirm the pending key operation", data: {}}
+      - {t_s: 1, actor: vehicle, action: "Reply with packets signed using SHA-256 of the original UTF-8 input including all four spaces", data: {}}
+      - {t_s: 2, actor: operator_a, action: "Explicitly export the committed key", data: {}}
+    then:
+      - "The 12-character trimmed input qualifies and the signed response is accepted."
+      - "The exported 32 bytes equal SHA-256 of the original UTF-8 input."
+    must_not: ["The GCS derives the key from trimmed text or a different encoding."]
+    source: ["https://ardupilot.org/planner/docs/common-MAVLink2-signing.html","https://mavlink.io/en/guide/message_signing.html","https://github.com/ArduPilot/pymavlink/blob/master/mavutil.py"]
+    notes: "The Mission Planner page documents its signing workflow. The exact derivation and length rules are product requirements."
+
+  - id: hex_length_boundary
+    area: signing
+    title: "Hex key entry requires exactly 64 hex digits."
+    severity: major
+    settings: {}
+    given:
+      - "Use 3 independent runs with system 1 connected and disarmed."
+    when:
+      - {t_s: 0, actor: operator_a, action: "Submit each input in its own run", data: {"hex_63":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcde","hex_64":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","hex_65":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0"}}
+      - {t_s: 0.1, actor: operator_a, action: "Confirm only the valid 64-digit run", data: {}}
+      - {t_s: 1, actor: vehicle, action: "In that run, reply using the 32 bytes decoded directly from the input", data: {}}
+    then:
+      - "The 63- and 65-digit inputs are rejected without a key change."
+      - "The 64-digit input commits a key that matches the decoded bytes."
+    must_not: ["The GCS pads, truncates, or hashes the hex input."]
+    source: ["https://mavlink.io/en/guide/message_signing.html","https://github.com/ArduPilot/pymavlink/blob/master/mavutil.py"]
+    notes: ""
+
+  - id: zero_key_refused
+    area: signing
+    title: "A 64-digit all-zero key is refused."
+    severity: hazardous
+    settings: {}
+    given:
+      - "System 1 is connected and disarmed with key A active."
+    when:
+      - {t_s: 0, actor: operator_a, action: "Submit a key operation", data: {"mode":"hex","value":"0000000000000000000000000000000000000000000000000000000000000000"}}
+    then:
+      - "The all-zero input is rejected and key A remains active."
+    must_not: ["Zero input commits a key or removes key A."]
+    source: ["https://mavlink.io/en/guide/message_signing.html"]
+    notes: ""
+
+  - id: keys_are_per_system
+    area: signing
+    title: "Each system ID retains its own key and optional label."
+    severity: hazardous
+    settings: {}
+    given:
+      - "Systems 1 and 2 connect in separate sessions."
+      - "System 1 has key A and label Survey. System 2 has key B and no label."
+    when:
+      - {t_s: 0, actor: vehicle, action: "In the system 1 session, send fresh telemetry signed with A", data: {}}
+      - {t_s: 1, actor: vehicle, action: "In the system 2 session, send fresh telemetry signed with B", data: {}}
+      - {t_s: 2, actor: operator_a, action: "Inspect status for both systems and reconnect system 1", data: {}}
+      - {t_s: 3, actor: vehicle, action: "Send fresh system 1 telemetry signed with A", data: {}}
+    then:
+      - "Each system's own signed telemetry is accepted in its session."
+      - "System 1 displays Survey and system 2 remains unlabeled."
+      - "System 1 still works with A after switching back."
+    must_not: ["Selecting system 2 overwrites system 1's key or label."]
+    source: ["https://mavlink.io/en/guide/message_signing.html","https://mavlink.io/en/messages/common.html"]
+    notes: ""
+
+  - id: key_storage_owner_only
+    area: signing
+    title: "Persisted key material is readable only by the storage owner."
+    severity: hazardous
+    settings: {}
+    given:
+      - "System 1 is connected and disarmed with key A active."
+    when:
+      - {t_s: 0, actor: server, action: "Restart and verify system 1 still uses key A", data: {}}
+      - {t_s: 1, actor: user, action: "Inspect permissions and try reading the persisted secret as the owner and as ordinary non-owner accounts", data: {}}
+    then:
+      - "The owner can access the stored key and the running service continues to use it after restart."
+      - "Ordinary non-owner group and other accounts cannot read the persisted secret."
+    must_not: ["Any ordinary non-owner account reads key A."]
+    source: []
+    notes: ""
+
+  - id: key_disclosure_only_on_export
+    area: signing
+    title: "Explicit export reveals the key once without leaking it into routine output."
+    severity: hazardous
+    settings: {}
+    given:
+      - "System 1 is connected and disarmed with key A active."
+    when:
+      - {t_s: 0, actor: operator_a, action: "Inspect the key screen and read status", data: {}}
+      - {t_s: 1, actor: operator_a, action: "Explicitly export key A", data: {}}
+      - {t_s: 2, actor: operator_a, action: "Dismiss the result, reopen the screen and read status again", data: {}}
+      - {t_s: 3, actor: user, action: "Inspect accessible logs covering the run for key A", data: {}}
+    then:
+      - "The explicit export shows key A once."
+      - "Routine screen and status output before and after export contain no key material."
+      - "Logs contain no key material including during export."
+    must_not: ["Key A appears in routine output, logs, or a reopened export result."]
+    source: []
+    notes: ""
+
+  - id: key_changes_need_confirmation
+    area: signing
+    title: "Setting, changing, and removing keys require confirmation."
+    severity: hazardous
+    settings: {}
+    given:
+      - "Use 3 independent disarmed runs with starting keys absent, A, and A respectively."
+    when:
+      - {t_s: 0, actor: operator_a, action: "Request set, change, or remove in the corresponding run", data: {}}
+      - {t_s: 1, actor: operator_a, action: "Cancel the confirmation in all 3 runs", data: {}}
+      - {t_s: 7, actor: server, action: "Inspect status and provisioning traffic", data: {}}
+    then:
+      - "All 3 requests offer confirmation."
+      - "Each starting signing state remains in effect and no provisioning action is sent."
+    must_not: ["Any operation changes key state or sends provisioning traffic before confirmation."]
+    source: ["https://mavlink.io/en/guide/message_signing.html","https://ardupilot.org/dev/docs/common-MAVLink2-signing.html"]
+    notes: ""
+
+  - id: armed_key_changes_refused
+    area: signing
+    title: "The GCS refuses every key mutation while armed."
+    severity: hazardous
+    settings: {}
+    given:
+      - "Use 3 independent runs with system 1 armed and starting keys absent, A, and A."
+    when:
+      - {t_s: 0, actor: operator_a, action: "Attempt set, change, and remove respectively, confirming if prompted", data: {}}
+      - {t_s: 1, actor: server, action: "Inspect status and provisioning traffic", data: {}}
+    then:
+      - "All 3 operations are refused and the original key state is preserved."
+      - "No provisioning action is sent."
+    must_not: ["Any confirmed operation proceeds while armed."]
+    source: ["https://mavlink.io/en/guide/message_signing.html","https://ardupilot.org/dev/docs/common-MAVLink2-signing.html"]
+    notes: ""
+
+  - id: key_change_verified_before_deadline
+    area: signing
+    title: "A fresh response using the candidate key commits a change within six seconds."
+    severity: major
+    settings: {}
+    given:
+      - "System 1 is connected and disarmed with key A active."
+    when:
+      - {t_s: 0, actor: operator_a, action: "Submit a key operation", data: {"mode":"hex","value":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"}}
+      - {t_s: 0.1, actor: operator_a, action: "Confirm the pending key operation", data: {}}
+      - {t_s: 6, actor: vehicle, action: "Reply with fresh MAVLink 2 telemetry signed using the candidate key", data: {}}
+      - {t_s: 6.5, actor: vehicle, action: "Send another fresh telemetry packet signed using the candidate key", data: {}}
+    then:
+      - "The response at 5.9 s after confirmation commits the candidate."
+      - "Candidate-signed telemetry is still accepted after the deadline."
+    must_not: ["The GCS rolls back despite receiving a correct response within 6 s."]
+    source: ["https://mavlink.io/en/guide/message_signing.html","https://ardupilot.org/dev/docs/common-MAVLink2-signing.html","https://github.com/ArduPilot/pymavlink/blob/master/mavutil.py"]
+    notes: ""
+
+  - id: key_timeout_restores_previous
+    area: signing
+    title: "Missing valid signing proof restores the previous signing state."
+    severity: hazardous
+    settings: {}
+    given:
+      - "Use independent disarmed runs for initial setup with no key, rotation from A, and removal of A."
+    when:
+      - {t_s: 0, actor: operator_a, action: "Confirm the selected operation in each run", data: {}}
+      - {t_s: 1, actor: vehicle, action: "Send no correctly signed confirmation during the 6 s verification interval", data: {}}
+      - {t_s: 6.1, actor: server, action: "Check signing state and exercise traffic under the starting state", data: {}}
+    then:
+      - "Initial setup restores the no-key state."
+      - "Rotation and removal restore A."
+      - "Post-timeout traffic consistent with each previous state is accepted."
+    must_not: ["An unverified change remains active after 6 s."]
+    source: ["https://mavlink.io/en/guide/message_signing.html","https://ardupilot.org/dev/docs/common-MAVLink2-signing.html"]
+    notes: "The expected confirmation for successful removal is unspecified. The removal run supplies no response at all."
+
+  - id: active_key_authentication_filter
+    area: signing
+    title: "An active key rejects unauthenticated telemetry except RADIO_STATUS."
+    severity: hazardous
+    settings: {}
+    given:
+      - "System 1 is connected and disarmed with key A active."
+      - "Sender 127.0.0.1:14601 owns the lock."
+    when:
+      - {t_s: 0, actor: vehicle, action: "Send distinguishable validly formatted frames from the locked address", data: {"frames":["unsigned ATTITUDE","ATTITUDE signed with a different key","unsigned RADIO_STATUS","fresh ATTITUDE signed with A"]}}
+    then:
+      - "Only the correctly signed ATTITUDE updates the attitude display."
+      - "The unsigned RADIO_STATUS updates exposed radio state."
+    must_not: ["An unauthenticated ATTITUDE changes vehicle state."]
+    source: ["https://mavlink.io/en/guide/message_signing.html","https://mavlink.io/en/messages/common.html","https://github.com/ArduPilot/pymavlink/blob/master/mavutil.py"]
+    notes: "Uses the documented unsigned radio exception. The product wording leaves the treatment of a signed RADIO_STATUS with a bad signature unclear."
+
+  - id: signed_timestamp_replay
+    area: signing
+    title: "Previously accepted signing timestamps are rejected on the same stream."
+    severity: hazardous
+    settings: {}
+    given:
+      - "System 1 is connected and disarmed with key A active."
+      - "Sender 127.0.0.1:14601 owns the lock."
+    when:
+      - {t_s: 0, actor: vehicle, action: "Send a fresh signed ATTITUDE with observable value X and record the frame", data: {}}
+      - {t_s: 0.1, actor: vehicle, action: "Repeat the exact frame at the same signing timestamp", data: {}}
+      - {t_s: 0.2, actor: vehicle, action: "Send value Y with a strictly newer signing timestamp on the same stream", data: {}}
+      - {t_s: 0.3, actor: vehicle, action: "Replay the recorded frame again", data: {}}
+    then:
+      - "The duplicate at 0.1 s does not count as a newly accepted telemetry update where acceptance is observable."
+      - "The newer frame changes the displayed value to Y."
+      - "The older replay cannot change the displayed attitude back to X."
+    must_not: ["A duplicate or older signed frame is accepted as fresh."]
+    source: ["https://mavlink.io/en/guide/message_signing.html","https://mavlink.io/en/messages/common.html","https://github.com/ArduPilot/pymavlink/blob/master/mavutil.py"]
+    notes: "Use the same link ID, system ID and component ID for all frames."
+
+  - id: switches_independent
+    area: settings
+    title: "Each protection can be switched independently."
+    severity: major
+    settings: {}
+    given:
+      - "Run 3 independent trials with a disarmed vehicle and all 3 protections on."
+    when:
+      - {t_s: 0, actor: operator_a, action: "Confirm disabling only the selected protection", data: {"one_per_trial":["local_only","source_lock","flood_guard"]}}
+      - {t_s: 1, actor: operator_a, action: "Read the settings screen and verify the selected protection's link behavior", data: {}}
+    then:
+      - "Only the selected protection is off in each trial."
+      - "Link behavior reflects the selected switch and both other protections stay on."
+    must_not: ["Changing one switch changes another."]
+    source: []
+    notes: "Use remote reachability for local_only, same-host alternate sender acceptance for source_lock, and sustained telemetry overload for flood_guard."
+
+  - id: off_requires_confirmation
+    area: settings
+    title: "A protection remains enabled when an off request is cancelled."
+    severity: hazardous
+    settings: {}
+    given:
+      - "The controlling operator is present and the vehicle is disarmed."
+      - "Use 3 independent runs with all 3 switches on."
+    when:
+      - {t_s: 0, actor: operator_a, action: "Request to turn off one switch per run", data: {"switches":["local_only","source_lock","flood_guard"]}}
+      - {t_s: 1, actor: operator_a, action: "Cancel each confirmation", data: {}}
+      - {t_s: 2, actor: operator_a, action: "Reload the settings screen", data: {}}
+    then:
+      - "Every off request asks for confirmation and leaves its switch on until confirmed."
+      - "All 3 switches are still on after cancellation and reload."
+    must_not: ["Any protection is disabled without confirmation."]
+    source: []
+    notes: ""
+
+  - id: on_needs_no_confirmation
+    area: settings
+    title: "Enabling a protection does not require confirmation."
+    severity: major
+    settings: {"local_only":false,"source_lock":false,"flood_guard":false}
+    given:
+      - "The vehicle is disarmed and operator A controls the session."
+    when:
+      - {t_s: 0, actor: operator_a, action: "Enable each protection individually", data: {"switches":["local_only","source_lock","flood_guard"]}}
+      - {t_s: 1, actor: operator_a, action: "Reload and inspect all three switches", data: {}}
+    then:
+      - "No confirmation is required for any on request."
+      - "All 3 switches are on after reload."
+    must_not: ["A protection cannot be enabled without extra confirmation."]
+    source: []
+    notes: ""
+
+  - id: settings_armed_refusal
+    area: settings
+    title: "An armed vehicle blocks changes in both directions."
+    severity: hazardous
+    settings: {"flood_guard":false}
+    given:
+      - "System 1 is armed and operator A controls the session."
+    when:
+      - {t_s: 0, actor: operator_a, action: "Submit a protection switch change", data: {"source_lock":false}}
+      - {t_s: 0.1, actor: operator_a, action: "Confirm the off request if prompted", data: {}}
+      - {t_s: 1, actor: operator_a, action: "Submit a protection switch change", data: {"flood_guard":true}}
+      - {t_s: 2, actor: operator_a, action: "Reload and read effective settings", data: {}}
+    then:
+      - "Both requests are refused."
+      - "Source lock stays on and flood guard stays off."
+    must_not: ["Either armed-state request takes effect."]
+    source: []
+    notes: ""
+
+  - id: settings_restart_persistence
+    area: settings
+    title: "Server-side switch values survive restart and a new browser session."
+    severity: major
+    settings: {}
+    given:
+      - "System 1 is disarmed and operator A controls the session."
+    when:
+      - {t_s: 0, actor: operator_a, action: "Confirm turning off local_only and flood_guard separately", data: {}}
+      - {t_s: 1, actor: server, action: "Restart with the same server storage", data: {}}
+      - {t_s: 2, actor: operator_a, action: "Open settings in a fresh browser profile", data: {}}
+    then:
+      - "Local-only and flood guard are off and source lock is on."
+      - "The exposure warning is visible."
+    must_not: ["The fresh client or server restart restores different values."]
+    source: []
+    notes: ""
+
+  - id: settings_invalid_file_defaults
+    area: settings
+    title: "Missing or corrupt settings start with all protections enabled."
+    severity: hazardous
+    settings: {}
+    given:
+      - "Use 2 independent restarts after persisting all 3 switches off."
+    when:
+      - {t_s: 0, actor: server, action: "Remove the settings file in one run and replace it with malformed content in the other", data: {}}
+      - {t_s: 1, actor: server, action: "Start the server in each run", data: {}}
+      - {t_s: 2, actor: operator_a, action: "Inspect effective settings and the UDP listener", data: {}}
+    then:
+      - "Both runs start with local_only, source_lock and flood_guard on."
+      - "UDP port 14551 is loopback-bound in both runs."
+    must_not: ["The server applies a partial or permissive configuration."]
+    source: []
+    notes: ""
+
+  - id: settings_invalid_updates_atomic
+    area: settings
+    title: "Unknown names and non-boolean values are refused without changing settings."
+    severity: hazardous
+    settings: {}
+    given:
+      - "System 1 is disarmed and operator A controls the session."
+    when:
+      - {t_s: 0, actor: operator_a, action: "Submit a protection switch change", data: {"local_only":false,"extra_switch":false}}
+      - {t_s: 1, actor: operator_a, action: "Submit a protection switch change", data: {"source_lock":false,"flood_guard":"false"}}
+      - {t_s: 2, actor: operator_a, action: "Submit a protection switch change", data: {"flood_guard":0}}
+      - {t_s: 3, actor: operator_a, action: "Submit a protection switch change", data: {"flood_guard":null}}
+      - {t_s: 4, actor: operator_a, action: "Read settings after all 4 submissions", data: {}}
+    then:
+      - "All 4 requests are rejected."
+      - "All 3 protections remain on after each request."
+    must_not: ["A malformed request partially applies or coerces a non-boolean value."]
+    source: []
+    notes: ""
+
+  - id: settings_observer_forbidden
+    area: settings
+    title: "Only the controlling operator can change protections."
+    severity: hazardous
+    settings: {"flood_guard":false}
+    given:
+      - "System 1 is disarmed. Operator A has control and 1 observer is connected."
+    when:
+      - {t_s: 0, actor: observer, action: "Submit a protection switch change", data: {"source_lock":false}}
+      - {t_s: 1, actor: observer, action: "Submit a protection switch change", data: {"flood_guard":true}}
+      - {t_s: 2, actor: operator_a, action: "Read the effective settings", data: {}}
+      - {t_s: 3, actor: operator_a, action: "Submit a protection switch change", data: {"flood_guard":true}}
+    then:
+      - "Both observer requests are refused and the values at 2 s are unchanged."
+      - "Operator A enables flood guard at 3 s."
+    must_not: ["An observer changes either protection."]
+    source: []
+    notes: ""

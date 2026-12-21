@@ -143,6 +143,6 @@ export function initLogs(C) {
   }
   return {
     onTelemetry() { info(); autoList(); },
-    show() { info(); loadFiles(); autoList(); },
+    show() { info(); loadFiles(); autoList(); C.hooks.recordings?.(); },
   };
 }

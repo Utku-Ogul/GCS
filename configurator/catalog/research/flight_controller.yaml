@@ -617,3 +617,88 @@ presets:
       - libraries/AP_HAL_ChibiOS/hwdef/Pixracer-bdshot/hwdef.dat
     notes: "TELEM1/TELEM2 with RTS/CTS. SERIAL4 = UART8 'GPS2, FrSky Telem' (inverted by default; turned off with SERIAL4_OPTIONS=2). SERIAL5 = UART1 is 'spare' in the README (the board may have a WiFi/ESP8266 connector, default MAVLink2 921600). DEBUG = UART7."
     verify: true
+
+  # ---------------------------------------------------------------- added 2026-12
+  - id: speedybee_f405_wing
+    name: SpeedyBee F405 WING
+    vendor: SpeedyBee
+    values: {ports: 'UART1=1, UART2=2, UART3=3, UART4=4, UART5=5', iomcu: false, can_ports: 0, motor_outputs: 11, bdshot_outputs: 1-4, batt_volt_pin: 10, batt_curr_pin: 11, board_volt_mult: 11.05, board_amp_pervlt: 50, hwdef: SpeedyBeeF405WING}
+    sources:
+      - https://raw.githubusercontent.com/ArduPilot/ardupilot/master/libraries/AP_HAL_ChibiOS/hwdef/SpeedyBeeF405WING/hwdef.dat
+      - https://ardupilot.org/copter/docs/common-speedybeef405wing.html
+      - https://www.speedybee.com/speedybee-f405-wing-app-fixed-wing-flight-controller/
+    notes: ArduPilot SpeedyBeeF405WING/hwdef.dat. PWM12 is the LED pad. SERIAL6 is tied to the onboard wireless module.
+
+  - id: speedybee_f405_wing_mini
+    name: SpeedyBee F405 WING Mini
+    vendor: SpeedyBee
+    values: {ports: 'UART1=1, UART2=2, UART3=3, UART4=4, UART5=5', iomcu: false, can_ports: 0, motor_outputs: 11, bdshot_outputs: 1-4, batt_volt_pin: 10, batt_curr_pin: 11, board_volt_mult: 11.05, board_amp_pervlt: 50, hwdef: SpeedyBeeF405WING}
+    sources:
+      - https://raw.githubusercontent.com/ArduPilot/ardupilot/master/libraries/AP_HAL_ChibiOS/hwdef/SpeedyBeeF405WING/hwdef.dat
+      - https://ardupilot.org/copter/docs/common-speedybeef405wing.html
+      - https://www.speedybee.com/f405-wing-mini-download/
+    notes: ArduPilot SpeedyBeeF405WING/hwdef.dat. Shares the F405 WING target. The output count includes S10 and S11 pads. PWM12 is the LED pad.
+
+  - id: speedybee_f405_mini
+    name: SpeedyBee F405 Mini
+    vendor: SpeedyBee
+    values: {ports: 'UART1=1, UART2=2, UART3=3, ESC=5, GPS=6', iomcu: false, can_ports: 0, motor_outputs: 4, bdshot_outputs: 1-4, batt_volt_pin: 10, batt_curr_pin: 11, board_volt_mult: 11, board_amp_pervlt: 40, hwdef: SpeedyBeeF405Mini}
+    sources:
+      - https://raw.githubusercontent.com/ArduPilot/ardupilot/master/libraries/AP_HAL_ChibiOS/hwdef/SpeedyBeeF405Mini/hwdef.dat
+      - https://ardupilot.org/copter/docs/common-speedybeef405-mini.html
+      - https://www.speedybee.com/speedybee-f405-mini-bls-35a-20x20-stack/
+    notes: ArduPilot SpeedyBeeF405Mini/hwdef.dat. M1–M4 are on the ESC connector. PWM5 is on the LED pad. SERIAL4 goes to the internal Bluetooth module.
+
+  - id: aocoda_rc_h743dual
+    name: Aocoda-RC H743Dual
+    vendor: Aocoda-RC
+    values: {ports: 'UART1=1, UART2=2, UART3=3, UART4=4, UART6=6, UART7=7, UART8=8', iomcu: false, can_ports: 0, motor_outputs: 12, batt_volt_pin: 10, batt_curr_pin: 11, board_volt_mult: 11, hwdef: Aocoda-RC-H743Dual, bdshot_outputs: 1-10}
+    need_input: [board_amp_pervlt]
+    sources:
+      - https://raw.githubusercontent.com/ArduPilot/ardupilot/master/libraries/AP_HAL_ChibiOS/hwdef/Aocoda-RC-H743Dual/hwdef.dat
+      - https://raw.githubusercontent.com/ArduPilot/ardupilot/master/libraries/AP_HAL_ChibiOS/hwdef/Aocoda-RC-H743Dual/README.md
+      - https://www.aocoda-rc.com/products/47
+      - https://ardupilot.org/plane/docs/common-aocoda-h743dual.html
+    verify: true
+    notes: ArduPilot Aocoda-RC-H743Dual/hwdef.dat and README.md. The hwdef defaults to 40 A/V, and the README lists 17 A/V and calls for calibration to the installed ESC or BEC. PWM13 is for the LED.
+
+  - id: heewing_fx405
+    name: HEEWING FX-405 VTOL Stabilizer
+    vendor: HEEWING
+    values: {ports: 'UART1=1, UART2=2, GPS=3, VTX=5, RCIN=6', iomcu: false, can_ports: 0, motor_outputs: 9, bdshot_outputs: '1-2,5-6,9', batt_volt_pin: 10, batt_curr_pin: 11, board_volt_mult: 7.71, board_amp_pervlt: 26.7, hwdef: HEEWING-F405}
+    sources:
+      - https://raw.githubusercontent.com/ArduPilot/ardupilot/master/libraries/AP_HAL_ChibiOS/hwdef/HEEWING-F405/hwdef.dat
+      - https://ardupilot.org/copter/docs/common-heewingf405.html
+      - https://www.heewing.com/pages/fx-405-vtol-flight-controller
+    notes: ArduPilot HEEWING-F405/hwdef.dat. UART1 and UART2 are the case labels. RCIN supports serial input with the alternate board configuration.
+
+  - id: holybro_pixhawk6c_mini
+    name: Holybro Pixhawk 6C Mini
+    vendor: Holybro
+    values: {ports: 'TELEM1=1, TELEM2=2, GPS1=3, GPS2=4, DEBUG=6', iomcu: true, can_ports: 2, motor_outputs: 14, bdshot_outputs: 1-8, batt_volt_pin: 8, batt_curr_pin: 4, board_volt_mult: 18.18, board_amp_pervlt: 36.36, hwdef: Pixhawk6C}
+    sources:
+      - https://raw.githubusercontent.com/ArduPilot/ardupilot/master/libraries/AP_HAL_ChibiOS/hwdef/Pixhawk6C/hwdef.dat
+      - https://holybro.com/products/pixhawk-6c-mini
+      - https://ardupilot.org/copter/docs/common-holybro-pixhawk6C.html
+    notes: ArduPilot Pixhawk6C/hwdef.dat. The Mini exposes 8 IO and 6 FMU outputs. Outputs 1–8 require the Pixhawk6C-bdshot build for bidirectional DShot.
+
+  - id: holybro_pixhawk6x_pro
+    name: Holybro Pixhawk 6X Pro
+    vendor: Holybro
+    values: {ports: 'TELEM1=1, TELEM2=2, GPS1=3, GPS2=4, TELEM3=5, USER=6, DEBUG=7', iomcu: true, can_ports: 2, motor_outputs: 16, hwdef: Pixhawk6X, bdshot_outputs: 1-4}
+    sources:
+      - https://raw.githubusercontent.com/ArduPilot/ardupilot/master/libraries/AP_HAL_ChibiOS/hwdef/Pixhawk6X/hwdef.dat
+      - https://docs.holybro.com/autopilot/pixhawk-6x-pro/supported-firmware
+      - https://ardupilot.org/copter/docs/common-holybro-pixhawk6X.html
+    notes: ArduPilot Pixhawk6X/hwdef.dat. Uses a digital external power module. IO outputs 1–4 support bidirectional DShot with the IO DShot firmware loaded.
+
+  - id: cuav_x7_plus
+    name: CUAV X7+
+    vendor: CUAV
+    values: {ports: 'TELEM1=1, TELEM2=2, GPS1=3, GPS2=4, USER=6', iomcu: false, can_ports: 2, motor_outputs: 14, bdshot_outputs: 1-4, hwdef: CUAV-X7, batt_volt_pin: 16, batt_curr_pin: 17}
+    need_input: [board_volt_mult, board_amp_pervlt]
+    sources:
+      - https://raw.githubusercontent.com/ArduPilot/ardupilot/master/libraries/AP_HAL_ChibiOS/hwdef/CUAV-X7/hwdef.dat
+      - https://ardupilot.org/copter/docs/common-cuav-x7-family-overview.html
+      - https://dl.cuav.net/en/controller/x7.html
+    notes: ArduPilot CUAV-X7/hwdef.dat. SERIAL5 requires a custom carrier. The analog pin numbers are documented in the X7 family guide. Multipliers depend on the external PMU. Bidirectional DShot requires the CUAV-X7-bdshot build.

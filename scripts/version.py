@@ -3,14 +3,15 @@
 
 Single source of truth: the VERSION file at the repository root. It is mirrored into
 configurator/pyproject.toml (and its uv.lock) and must have a matching section in CHANGELOG.md.
-Releases are annotated git tags named vMAJOR.MINOR.PATCH.
+Releases are git tags named vMAJOR.MINOR.PATCH, created on main by .github/workflows/release.yml.
 
     scripts/version.py show                 print version and git build string
     scripts/version.py check [--tag vX.Y.Z] verify VERSION, pyproject.toml, uv.lock, CHANGELOG (and tag) agree
     scripts/version.py bump patch|minor|major
         - requires a clean working tree on branch main and notes under "## [Unreleased]" in CHANGELOG.md
         - writes the new version everywhere, moves the Unreleased notes into a dated section,
-          commits "Release vX.Y.Z" and creates the annotated tag vX.Y.Z (nothing is pushed)
+          and commits "Release vX.Y.Z" on a new branch release/vX.Y.Z (nothing is pushed). Open a pull request from it:
+          after the merge the Release workflow creates the tag vX.Y.Z and the GitHub release
     scripts/version.py notes vX.Y.Z         print the CHANGELOG section of a version (used for GitHub releases)
 """
 from __future__ import annotations
@@ -113,6 +114,8 @@ def bump(part: str) -> None:
     if not re.search(r"(?m)^\s*[-*] ", unreleased):
         die('no release notes: add bullet points under "## [Unreleased]" in CHANGELOG.md first')
 
+    rel = f"release/v{new}"
+    run("git", "switch", "-c", rel)
     today = dt.date.today().isoformat()
     text = text.replace("## [Unreleased]\n", f"## [Unreleased]\n\n## [{new}] - {today}\n", 1)
     text = re.sub(r"(?m)^\[Unreleased\]: .*$",
@@ -127,9 +130,9 @@ def bump(part: str) -> None:
     check(None)
     run("git", "add", "VERSION", "CHANGELOG.md", str(PYPROJECT), str(UV_LOCK))
     run("git", "commit", "-m", f"Release v{new}")
-    run("git", "tag", "-a", f"v{new}", "-m", f"GCS v{new}\n\n{notes(new)}")
-    print(f"released v{old} -> v{new} (commit + tag created locally)\n"
-          f"publish with:  git push origin main v{new}")
+    print(f"v{old} -> v{new}: commit created on branch {rel}\n"
+          f"publish with:  git push -u origin {rel} && gh pr create --fill\n"
+          "The tag and the GitHub release are created when the pull request is merged.")
 
 
 def show() -> None:

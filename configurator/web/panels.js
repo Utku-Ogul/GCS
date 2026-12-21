@@ -198,7 +198,7 @@ export function initPanels(C) {
     const prearm = recent.filter((m) => /PreArm|Arm:/i.test(m.text));
     const vib = Math.max(S.status["VIBRATION.vibration_x"] ?? 0, S.status["VIBRATION.vibration_y"] ?? 0, S.status["VIBRATION.vibration_z"] ?? 0);
     const auto = [
-      [tt("Link"), st.connected, st.connected ? `ArduCopter ${st.firmware}` : tt("none")],
+      [tt("Link"), st.connected, st.connected ? `${st.autopilot || ""} ${st.firmware}` : tt("none")],
       [tt("GPS 3D fix"), (t.fix ?? 0) >= 3, tt("{n} sats", { n: t.sats ?? 0 })],
       ["HDOP < 2", t.hdop != null && t.hdop < 2, fmtN(t.hdop, 2)],
       [tt("EKF healthy"), t.ekf_ok === true, t.ekf_ok ? tt("good") : tt("waiting")],

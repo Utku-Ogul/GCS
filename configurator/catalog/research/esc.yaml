@@ -179,3 +179,107 @@ presets:
       - https://rcdrone.top/products/hobbywing-xrotor-pro-80a-hv-v3-esc
     verify: true
     notes: "Dealer data; no official datasheet found. Do a throttle range calibration."
+
+  # ---------------------------------------------------------------- added 2026-12
+  - id: holybro_tekko32_f4_45a_single_am32
+    name: Holybro Tekko32 F4 45A Single (AM32)
+    vendor: Holybro
+    values: {protocol: dshot300, firmware: blheli32, max_current_a: 45, cells_max: 6}
+    need_input: [edt, serial_telem]
+    sources:
+      - https://holybro.com/products/tekko32-f4-45a-esc
+    notes: AM32 target AM32_TEKKO32_F421.
+
+  - id: holybro_tekko32_f4_mini_50a_4in1_am32
+    name: Holybro Tekko32 F4 Mini 50A 4-in-1 (AM32)
+    vendor: Holybro
+    values: {protocol: dshot300, firmware: blheli32, max_current_a: 50, cells_max: 6, serial_telem: true}
+    need_input: [edt]
+    sources:
+      - https://holybro.com/products/tekko32-f4-4in1-mini-50a-escam32
+    notes: Current rating is per channel.
+
+  - id: iflight_blitz_e55_4in1_blheli32
+    name: iFlight BLITZ E55 4-in-1 (BLHeli_32)
+    vendor: iFlight
+    values: {protocol: dshot300, firmware: blheli32, max_current_a: 55, cells_max: 6}
+    need_input: [edt, serial_telem]
+    sources:
+      - https://shop.iflight.com/BLITZ-E55-4-IN-1-2-6S-ESC-Pro1694
+    notes: Current rating is per channel.
+
+  - id: iflight_blitz_mini_e55_4in1_blheli32
+    name: iFlight BLITZ Mini E55 4-in-1 (BLHeli_32)
+    vendor: iFlight
+    values: {protocol: dshot300, firmware: blheli32, max_current_a: 55, cells_max: 6, serial_telem: true}
+    need_input: [edt]
+    sources:
+      - https://shop.iflight.com/BLITZ-Mini-E55-4-IN-1-2-6S-ESC-Pro1663
+    notes: Current rating is per channel.
+
+  - id: iflight_blitz_e55_single_blheli32
+    name: iFlight BLITZ E55 Single (BLHeli_32)
+    vendor: iFlight
+    values: {protocol: dshot300, firmware: blheli32, max_current_a: 55, cells_max: 6, serial_telem: true}
+    need_input: [edt]
+    sources:
+      - https://iflight-rc.eu/en-gb/products/blitz-e55-single-esc
+
+  - id: geprc_gep_bls50a_4in1
+    name: GEPRC GEP-BLS50A 4-in-1
+    vendor: GEPRC
+    values: {protocol: oneshot125, firmware: blheli_s, max_current_a: 50, cells_max: 6}
+    sources:
+      - https://geprc.com/product/gep-bls50a-4in1-esc/
+    notes: Current rating is per channel.
+
+  - id: geprc_taker_h60_bls_4in1
+    name: GEPRC TAKER H60 BLS 4-in-1
+    vendor: GEPRC
+    values: {protocol: dshot300, firmware: blheli_s, max_current_a: 60, cells_max: 6}
+    need_input: [bidir, edt, serial_telem]
+    sources:
+      - https://geprc.com/product/geprc-taker-h60_bls-60a-4in1-esc/
+    notes: Current rating is per channel.
+
+  - id: tmotor_flame_80a_12s_v2
+    name: T-Motor FLAME 80A 12S V2.0
+    vendor: T-Motor
+    values: {protocol: pwm, max_current_a: 40, cells_max: 12}
+    sources:
+      - https://store.tmotor.com/product/flame-80a-12s-v2-esc.html
+    notes: The 80 A rating is for a 10-second peak.
+
+  - id: tmotor_v80a_14s
+    name: T-Motor V80A 14S
+    vendor: T-Motor
+    values: {protocol: dronecan, max_current_a: 40, cells_max: 14}
+    sources:
+      - https://store.tmotor.com/product/v80a-bldc-foc-drone-esc.html
+      - https://uav-en.tmotor.com/blog/industrial-drone-esc-pwm-vs-drone-can-guide.html
+    notes: PWM is also supported. The product name refers to peak current.
+
+  - id: tmotor_v120a_14s
+    name: T-Motor V120A 14S
+    vendor: T-Motor
+    values: {protocol: dronecan, max_current_a: 60, cells_max: 14}
+    sources:
+      - https://store.tmotor.com/product/v120a-bldc-foc-drone-esc.html
+      - https://uav-en.tmotor.com/blog/industrial-drone-esc-pwm-vs-drone-can-guide.html
+    notes: PWM is also supported. The value is the continuous rating.
+
+  - id: hobbywing_flyfun_110a_hv_v5_opto
+    name: Hobbywing FlyFun 110A HV OPTO V5
+    vendor: Hobbywing
+    values: {protocol: pwm, max_current_a: 110, cells_max: 14}
+    sources:
+      - https://www.hobbywingdirect.com/products/flyfun-v5-hv-esc
+      - https://www.hobbywing.com/en/uploads/file/20221015/12f49cbe05185401b0773cfe8f019dce.pdf#page=1
+
+  - id: hobbywing_skywalker_80a_v2
+    name: Hobbywing Skywalker 80A V2
+    vendor: Hobbywing
+    values: {protocol: pwm, max_current_a: 80, cells_max: 6}
+    sources:
+      - https://www.hobbywingdirect.com/collections/storewide/products/skywalker-esc
+      - https://www.hobbywing.com/en/uploads/file/20250930/64b726be7a56c9f415385f77683cdc46.pdf#page=1

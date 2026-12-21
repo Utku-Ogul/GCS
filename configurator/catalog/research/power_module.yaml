@@ -189,3 +189,23 @@ presets:
       - https://ardupilot.org/copter/docs/common-3dr-power-module.html
     verify: true
     notes: "The ArduPilot page gives no multipliers; clones differ, please calibrate."
+
+  # ---------------------------------------------------------------- added 2026-12
+  - id: matek_can_l4_bm
+    name: Mateksys CAN-L4-BM
+    vendor: Mateksys
+    values: {monitor: 8, use_board_sensor: false, max_current_a: 150}
+    need_input: [max_cells]
+    sources:
+      - https://www.mateksys.com/?portfolio=can-l4-bm
+    notes: Continuous rating. A sufficiently recent AP_Periph build is required for readings over 90 A.
+
+  - id: mauch_pl_200_8_120v
+    name: MAUCH PL-200/8 120 V
+    vendor: MAUCH
+    values: {monitor: 4, use_board_sensor: false, max_current_a: 200, max_cells: 28}
+    need_input: [volt_mult, amp_per_volt]
+    sources:
+      - https://mauch-electronic.com/products/004-pl-200-8-sensor-board-delivery-january-2025-copy
+      - https://ardupilot.org/plane/docs/common-mauch-power-modules.html
+    notes: The 28S rating applies with the voltage-range solder bridge open. Use the calibration supplied with the sensor.

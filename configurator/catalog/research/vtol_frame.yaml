@@ -1,0 +1,66 @@
+# QuadPlane airframes. Output numbers only where the manufacturer publishes them; otherwise the ArduPlane defaults apply.
+presets:
+  - id: heewing_t1_ranger_vtol
+    name: HEEWING T1 Ranger VTOL
+    vendor: HEEWING
+    specs: {battery: 4S}
+    values: {lift_layout: tri, transition: tilt_front_vectored, surfaces: standard, lift_outputs: '8,7,9', out_1: 1, out_2: 2, out_4: 4, out_tilt_1: 5, out_tilt_2: 6, tilt_yaw_angle: 16, wingspan_mm: 730}
+    sources:
+      - https://www.heewing.com/products/t1-ranger-kit
+      - https://www.heewing.com/pages/t1-ranger-vtol-pnp-manual
+      - https://www.heewing.com/pages/t1-ranger-vtol-conversion-kit
+      - https://www.heewing.com/pages/fx-405-vtol-flight-controller
+    notes: Outputs, tilt type and tilt angle from the factory parameter file (2025-03-07) linked on the FX-405 page. The two front motors tilt for forward flight.
+
+  - id: heewing_t1_s_ranger_vtol
+    name: HEEWING T1-S Ranger S VTOL
+    vendor: HEEWING
+    specs: {battery: 4S}
+    values: {lift_layout: tri, transition: tilt_front_vectored, surfaces: standard, lift_outputs: '8,7,9', out_1: 1, out_2: 2, out_4: 4, out_tilt_1: 5, out_tilt_2: 6, wingspan_mm: 790}
+    sources:
+      - https://www.heewing.com/products/t1-s-ranger-s-pnp-with-foam-case
+      - https://www.rotorama.com/product/heewing-t1-s-ranger-vtol-pnp-se-stabilizaci
+      - https://tujorc.com/product/heewing-t1-s-ranger-s-vtol-pnp/
+      - https://www.heewing.com/pages/fx-405-vtol-flight-controller
+    verify: true
+    notes: Outputs taken over from the T1 Ranger; compare with the parameter file of your aircraft.
+
+  - id: heewing_t2_cruza_vtol
+    name: HEEWING T2 Cruza VTOL
+    vendor: HEEWING
+    specs: {battery: 6S, lift propeller: 10 in}
+    values: {lift_layout: tri, transition: tilt_front_vectored, surfaces: standard, wingspan_mm: 1200}
+    need_input: [surfaces, lift_outputs, out_tilt_1, out_tilt_2]
+    sources:
+      - https://www.heewing.com/products/t2-cruza-vtol-pnp
+    notes: The two tilting front motors also provide forward thrust. The output numbers are not published on the product page.
+
+  - id: makeflyeasy_fighter_2430_vtol
+    name: MakeFlyEasy Fighter 2430 VTOL
+    vendor: MakeFlyEasy
+    values: {lift_layout: quad_x, transition: separate, wingspan_mm: 2430}
+    need_input: [surfaces]
+    sources:
+      - https://en.makeflyeasy.com/index.php/fighter-vtol/
+      - https://docs.ardupilot.org/plane/docs/common-makeflyeasy-fighter-vtol.html
+      - https://uavgarage.com/shop/makeflyeasy-fighter-2430mm-41-uav-drones-vtol/
+
+  - id: foxtech_loong_2160_vtol_arf
+    name: Foxtech Loong 2160 VTOL ARF
+    vendor: Foxtech
+    specs: {battery: 6S, lift propeller: 15 in}
+    values: {lift_layout: quad_x, transition: separate, wingspan_mm: 2160}
+    need_input: [surfaces]
+    sources:
+      - https://www.foxtechfpv.com/foxtech-loong-2160-vtol-arf.html
+    notes: Foxtech specifies 18–20 m/s cruise and 12–14 m/s stall.
+
+  - id: foxtech_great_shark_330_vtol
+    name: Foxtech Great Shark 330 VTOL
+    vendor: Foxtech
+    specs: {battery: 6S}
+    values: {lift_layout: quad_x, transition: separate, surfaces: vtail, wingspan_mm: 3300, cruise_speed_ms: 22}
+    sources:
+      - https://www.foxtechfpv.com/foxtech-great-shark-330-vtol-rtf.html
+      - https://www.foxtechfpv.com/product/fixedwing/great-shark/190917-greatshark-manual.pdf
+    notes: Listed cruise speed is for the RTF version. The 6S rating is per pack.

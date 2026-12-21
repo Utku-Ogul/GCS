@@ -14,7 +14,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, field
 
-from . import catalog, versions
+from . import catalog, quadplane, versions
 from .i18n import N_, _, catalog_text
 
 PRIO_RULE, PRIO_FIELD, PRIO_OVERRIDE = 1, 2, 3
@@ -57,8 +57,14 @@ class Builder:
     can_ports: dict[int, int] = field(default_factory=dict)     # CAN port -> protocol
     can_drivers: dict[int, int] = field(default_factory=dict)   # protocol -> driver number
     ports: dict[str, int] = field(default_factory=dict)
+    vehicle: str = "copter"
+    gps_ports: list[int] = field(default_factory=list)
 
     def set(self, name: str, value, source: str, reason: str, prio: int = PRIO_RULE) -> None:
+        if self.vehicle == "plane" and prio != PRIO_OVERRIDE:     # the user types the real name
+            name, value = quadplane.plane_param(name, value)
+            if name is None:
+                return
         value = float(value)
         old = self.params.get(name)
         if old:
@@ -181,6 +187,8 @@ def _require_can(b: Builder, fc: Part, port: int, source: str, protocol: int = 1
 # =============================================================================
 
 def motor_count(frame: Part) -> int:
+    if frame.get("outputs"):
+        return len(frame["outputs"])
     if int(frame["frame_class"]) == 15:
         return len(frame.get("motors", []))
     return MOTOR_COUNT.get(int(frame["frame_class"]), 4)
@@ -199,6 +207,8 @@ def motor_functions(frame: Part) -> list[tuple[int, int, str]]:
 
 
 def motor_outputs(frame: Part) -> list[int]:
+    if frame.get("outputs"):          # QuadPlane: explicit outputs
+        return list(frame["outputs"])
     start = int(frame.get("motor_output_start", 1))
     return [start + i for i in range(motor_count(frame))]
 
@@ -266,7 +276,7 @@ def rule_esc_motor(b: Builder, frame: Part, esc: Part, motor: Part, fc: Part) ->
     mask = sum(1 << (o - 1) for o in outs)
     if proto == "dronecan":
         drv = _require_can(b, fc, esc.get("can_port", 1), "ESC") or 1
-        b.set(f"CAN_D{drv}_UC_ESC_BM", (1 << len(outs)) - 1, "ESC", f"DroneCAN ESC 1-{len(outs)}")
+        b.set(f"CAN_D{drv}_UC_ESC_BM", mask if b.vehicle == "plane" else (1 << len(outs)) - 1, "ESC", f"DroneCAN ESC 1-{len(outs)}")
         if esc.get("hobbywing_can"):
             b.set_bits(f"CAN_D{drv}_UC_OPTION", 1 << 7, "ESC", _("Hobbywing DroneCAN ESC support"), 0)
         b.notes.append(_("DroneCAN ESC: the ESC node IDs / ESC indexes must be set in motor order."))
@@ -452,10 +462,13 @@ def rule_initial_tune(b: Builder, prop: Part, motor: Part, esc: Part, opts: dict
     src = _("Propeller {d:g}\"", d=d)
     acc_p, acc_y, gyro, expo = initial_tune_values(d)
     flt = max(10.0, gyro / 2)
+    if b.vehicle == "plane":
+        acc_y = quadplane.initial_yaw_acceleration(d)
 
     b.set("ATC_ACC_P_MAX", acc_p, src, _("Pitch acceleration limit (wiki: 10\"=1100, 20\"=500, 30\"=200)"))
     b.set("ATC_ACC_R_MAX", acc_p, src, _("Roll acceleration limit (wiki table)"))
-    b.set("ATC_ACC_Y_MAX", acc_y, src, _("Yaw acceleration limit (MP formula 360 - 9·diameter)"))
+    b.set("ATC_ACC_Y_MAX", acc_y, src, _("Yaw acceleration limit (QuadPlane tuning guide)") if b.vehicle == "plane" else
+          _("Yaw acceleration limit (MP formula 360 - 9·diameter)"))
     b.set("ACRO_Y_RATE", round(0.5 * acc_y * 100 / 4500 * 45, 1), src, _("Acro yaw rate (ACRO_YAW_P × 45)"))
     b.set("INS_GYRO_FILTER", gyro, src, _("Gyro low-pass filter"))
     b.set("INS_ACCEL_FILTER", 10, src, _("Accelerometer filter"))
@@ -475,6 +488,9 @@ def rule_initial_tune(b: Builder, prop: Part, motor: Part, esc: Part, opts: dict
             b.set("MOT_PWM_MAX", 1940, "Motor", _("T-Motor recommendation"))
     else:
         b.set("MOT_THST_EXPO", expo, src, _("Thrust curve (wiki: 5\"=0.55, 10\"=0.65, 20\"+=0.75)"))
+    if b.vehicle == "plane":
+        b.notes.append(_("After the first test flight set Q_A_THR_MIX_MAN=0.5 and run QAUTOTUNE."))
+        return
     b.notes.append(_("After the first test flight set ATC_THR_MIX_MAN=0.5 and run AutoTune."))
 
 
@@ -501,6 +517,9 @@ def rule_gps(b: Builder, gpss: list[Part], fc: Part, opts: dict) -> None:
             yaw_gps.append(g)
             if t in (17, 18, 22, 23) and (g.get("pos_x") is None or g.get("pos_y") is None):
                 b.errors.append(_("{label}: antenna position X/Y is needed for GPS heading (moving baseline)", label=g.label))
+    # ArduPilot takes the first port with the GPS protocol as receiver 1, and SERIAL3/SERIAL4 have it by default:
+    # an empty one in front of the real port would hide the receiver.
+    b.gps_ports = sorted(n for g in gpss if g["interface"] == "uart" and (n := b.ports.get(str(g["port"]).upper())))
     roles = sorted(int(g["gps_type"]) for g in gpss)
     if any(t in (17, 18) for t in roles) and roles != [17, 18]:
         b.errors.append(_("u-blox moving baseline: one GPS must be BASE (17), the other ROVER (18)"))
@@ -523,6 +542,14 @@ def rule_gps(b: Builder, gpss: list[Part], fc: Part, opts: dict) -> None:
         b.set("GPS_AUTO_SWITCH", opts.get("gps_auto_switch", 1), _("Options"), _("Switching between two GPS units"))
     if not any(g.get("compass") for g in gpss) and not yaw_gps:
         b.warnings.append(_("No external compass: the built-in compass may suffer from motor/current interference."))
+
+
+def free_default_gps_ports(b: Builder) -> None:
+    """After all devices have their port: switches the GPS default off on empty ports in front of the real one."""
+    for n in (3, 4):
+        if b.gps_ports and n < b.gps_ports[-1] and n not in b.used_ports:
+            b.set(f"SERIAL{n}_PROTOCOL", -1, "GPS", _("Nothing is connected here; the GPS default of this port would hide the receiver on SERIAL{n}",
+                                                      n=b.gps_ports[-1]))
 
 
 RC_SERIAL = {"crsf", "elrs", "ghst", "fport", "srxl2"}
@@ -647,9 +674,13 @@ def generate(components: dict, options: dict | None = None, version: str | None 
     comps: dict[str, list[Part]] = {}
     raws: list[tuple[Part, dict]] = []
 
+    plane = bool(catalog.instances(components.get("vtol_frame")))
+    b.vehicle = "plane" if plane else "copter"
     for cat in catalog.load_catalog()["categories"]:
         items = catalog.instances(components.get(cat["id"]))
-        if not items and cat["required"]:
+        if plane and cat["id"] == "frame":        # the QuadPlane airframe replaces the copter frame
+            items = []
+        if not items and cat["required"] and not (plane and cat["id"] == "frame"):
             b.errors.append(_("Required part missing: {cat}", cat=catalog_text(cat["title"])))
         if len(items) > cat["max_instances"]:
             b.errors.append(_("{cat}: at most {cat2}", cat=catalog_text(cat["title"]), cat2=cat['max_instances']))
@@ -696,7 +727,12 @@ def generate(components: dict, options: dict | None = None, version: str | None 
         b.errors.append(_("Flight controller: {e}", e=e))
         return _result(b, version)
 
-    rule_frame(b, frame, esc)
+    if plane:
+        frame = Part("vtol_frame", 1, quadplane.rule_airframe(b, one("vtol_frame"), esc), one("vtol_frame").label)
+        if b.errors:
+            return _result(b, version)
+    else:
+        rule_frame(b, frame, esc)
     rule_esc_motor(b, frame, esc, motor, fc)
     rule_power(b, comps["battery"], comps["power_module"], fc, esc, motor)
     rule_initial_tune(b, prop, motor, esc, opts)
@@ -705,8 +741,9 @@ def generate(components: dict, options: dict | None = None, version: str | None 
     rule_links(b, comps["telemetry"], one("companion"))
     rule_rangefinders(b, comps["rangefinder"], fc)
     rule_flow(b, one("optical_flow"), fc, comps["gps"], opts.get("nav_source") == "flow")
-    rule_safety(b, comps, opts)
-    rule_consistency(b, frame, esc, motor, prop, comps["battery"], dtype)
+    free_default_gps_ports(b)
+    (quadplane.rule_safety if plane else rule_safety)(b, comps, opts)
+    rule_consistency(b, frame, esc, motor, prop, comps["battery"], None if plane else dtype)
     for part, raw in raws:
         pr = catalog.preset(part.cat, raw.get("_preset")) if raw.get("_preset") else None
         if pr and pr.get("verify"):
@@ -715,6 +752,8 @@ def generate(components: dict, options: dict | None = None, version: str | None 
     for part, raw in raws:          # field->parameter and custom parameters after the rules (higher priority)
         apply_field_params(b, part)
         apply_overrides(b, part, raw)
+    if plane:
+        quadplane.rule_defaults(b)
     return _result(b, version)
 
 
@@ -723,12 +762,12 @@ def _result(b: Builder, version: str) -> dict:
     for p in sorted(b.params.values(), key=lambda p: p.name):
         name, value = versions.to_version(p.name, p.value, version)
         value = round(value, 6)
-        issues = versions.validate(name, value, version)
+        issues = versions.validate(name, value, version, b.vehicle)
         out.append({
             "name": name, "value": value, "source": p.source, "reason": p.reason,
             "bits": p.bits, "base": p.base, "override": p.prio == PRIO_OVERRIDE,
             "issues": issues, "known": not any(i["level"] == "error" for i in issues),
-            **versions.describe(name, version),
+            **versions.describe(name, version, b.vehicle),
         })
         b.warnings.extend(i["msg"] for i in issues if i["level"] == "error")
     warnings = list(dict.fromkeys(b.warnings))
@@ -736,13 +775,13 @@ def _result(b: Builder, version: str) -> dict:
     alerts = ([{"level": "critical", "blocking": True, "msg": m, "step": _step_of(m)} for m in dict.fromkeys(b.errors)]
               + [{"level": "critical", "blocking": False, "msg": m, "step": _step_of(m)} for m in critical]
               + [{"level": "caution", "blocking": False, "msg": m, "step": _step_of(m)} for m in warnings])
-    return {"version": version, "params": out, "errors": b.errors, "warnings": warnings, "critical": critical,
+    return {"version": version, "vehicle": b.vehicle, "firmware": versions.FIRMWARE[b.vehicle], "params": out, "errors": b.errors, "warnings": warnings, "critical": critical,
             "alerts": alerts, "notes": list(dict.fromkeys(b.notes)), "files": b.files}
 
 
 # The wizard step a warning belongs to (from the part name at the start of the message)
 _STEP_PREFIX = [
-    (N_("Custom frame"), "frame"), (N_("Motors "), "frame"), (N_("Frame"), "frame"), (N_("Propeller"), "propeller"),
+    (N_("Custom frame"), "frame"), (N_("Motors "), "frame"), (N_("Frame"), "frame"), ("QuadPlane", "frame"), (N_("Propeller"), "propeller"),
     ("ESC", "esc"), (N_("Bidirectional DShot"), "esc"), ("Motor", "motor"), (N_("Battery"), "battery"), (N_("Power"), "power_module"), (N_("Measurement"), "power_module"),
     ("GPS", "gps"), (N_("No external compass"), "gps"), ("u-blox", "gps"), (N_("DroneCAN moving"), "gps"), ("RC", "rc_receiver"),
     (N_("Telemetry"), "telemetry"), (N_("Companion"), "companion"), (N_("Distance"), "rangefinder"), (N_("Optical"), "optical_flow"),

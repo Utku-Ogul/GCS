@@ -84,9 +84,11 @@ def fake_vehicle(armed=False, mode="LOITER", alt=None, params=None, ack=M.MAV_RE
         FLIGHT.t["alt"] = alt
     VEHICLE.url = VEHICLE.url or "fake:"
     FLIGHT._streams_for = (VEHICLE.url, VEHICLE.target_system)
+    attitude_at, FLIGHT._attitude_at = FLIGHT._attitude_at, time.monotonic() + 3600      # telemetry is flowing: no new requests
     try:
         yield mav
     finally:
+        FLIGHT._attitude_at = attitude_at
         (VEHICLE.conn, VEHICLE.last_heartbeat, VEHICLE.armed, VEHICLE.vehicle_type, VEHICLE.params,
          VEHICLE.target_system, FLIGHT.mode, t, FLIGHT.acks, VEHICLE.param_count, VEHICLE.params_loading,
          FLIGHT.home, raw) = saved

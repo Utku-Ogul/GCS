@@ -179,3 +179,21 @@ presets:
     values: {rng_type: 14, addr: 49, min_m: 0.5, max_m: 3, orient: 25}
     sources:
       - https://ardupilot.org/copter/docs/common-teraranger-one-rangefinder.html
+
+  # ---------------------------------------------------------------- added 2026-12
+  - id: lightware_sf20c_serial
+    name: LightWare SF20/C (Serial)
+    vendor: LightWare
+    values: {rng_type: 8, baud: 115, min_m: 0.2, max_m: 100}
+    sources:
+      - https://lightwarelidar.com/shop/sf20-c-100-m/
+      - https://docs.ardupilot.org/sub/docs/common-lightware-lw20-lidar.html
+
+  - id: benewake_tfmini_i_can
+    name: Benewake TFmini-i (CAN)
+    vendor: Benewake
+    values: {rng_type: 34, min_m: 0.1, max_m: 12}
+    sources:
+      - https://ai.benewake.com/en/products/tfmini-i/
+      - https://ai.benewake.com/en/resources/technical-documents/application-of-tfmini-i-and-tf02-i-can-in-ardupilot-pixhawk1/
+    notes: Use the CAN interface variant.

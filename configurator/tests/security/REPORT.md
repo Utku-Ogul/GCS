@@ -31,12 +31,16 @@ Fixed findings are protected by tests: if a fix is reverted, the matching test t
 | IP-03 | medium | A mission with terrain altitude (frame 10) was accepted when the vehicle had no terrain data and no distance sensor | Codex pitfall `terrain_data_availability_and_rtl` | fixed: 422 | same |
 | IP-04 | low | 4.7 renames were missing from the translation table: `SYSID_THISMAV`, `RTL_ALT(_FINAL)` cm→m, `WPNAV_SPEED`→`WP_SPD`, `SRn_*`→`MAV(n+1)_*`. Old names added by the user were written to parameters that do not exist in 4.7 | Codex pitfall | fixed: the table matches the metadata and translates both ways | same |
 | IP-05 | low | The ACK time depended on the system clock | Codex pitfall `timesync_clock_domains` | fixed: monotonic clock | same |
-| SG-01 | high | There was no MAVLink signing: an unsigned packet sent from the local network with the same sysid (e.g. a fake `PARAM_VALUE`) poisoned the cache (RT-06, `udp_injection`, `link_replay`) | red team + catalog | fixed: MAVLink2 signing on/off (`SETUP_SIGNING` to the vehicle), unsigned and wrongly signed packets rejected, replays rejected, key in `~/.config/gcs-configurator` (0600), rollback if the vehicle does not accept the key, mismatch warnings. Proven in SITL: the fake packet gets in without signing and is rejected with it | `security/test_signing.py` (including SITL) |
+| SG-01 | high | There was no MAVLink signing: an unsigned packet sent from the local network with the same sysid (e.g. a fake `PARAM_VALUE`) poisoned the cache (RT-06, `udp_injection`, `link_replay`) | red team + catalog | fixed: MAVLink2 signing on/off (`SETUP_SIGNING` to the vehicle), unsigned and wrongly signed packets rejected, replays rejected, key in `~/.config/gcs-configurator` (0600), rollback if the vehicle does not accept the key, mismatch warnings. Proven in SITL: the fake packet gets in without signing and is rejected with it | `security/test_signing.py`, `test_simulator_sitl.py` |
 | B-01 | low | Errors are silently swallowed in 3 places in `vehicle.py` (`except: pass`) | Bandit | deliberate (so the link loop does not stop), being watched | — |
+| CL-01 | medium | Two clients could command the vehicle at the same time; the last writer won | catalog `client_race` | fixed: control lock, one browser holds control and it expires 10 s after that browser is gone; others are refused or watch read-only | `features/test_operator_cases.py` |
+| CL-02 | medium | A UDP flood slowed the read loop | catalog `link_flood` | fixed: listeners accept only this computer, the first autopilot address is locked, 2000 messages/s budget that drops telemetry first and keeps heartbeats, answers and warnings | `features/test_link_cases.py` |
+| FL-01 | medium | After "Reboot" the vehicle forgot the telemetry requests and the display could freeze on old values | flights in the in-app simulator | fixed: requested again when the vehicle clock restarts or the stream stops for 3 s | `test_flight_streams.py` |
+| FL-02 | medium | A takeoff command within 2 s of arming was acknowledged but the copter stayed on the ground with the motors idling | flights in the in-app simulator | fixed: the command waits for ArduCopter's arming delay | same |
 
-## Known risks (not solved yet)
-- **Race between two clients** (`client_race`): the last writer wins. A control lock (lease) and a revision number are on the to-do list.
-- **UDP flood** (`link_flood`): no crude rate limit.
+## Known limits
+- The protections of the link can be switched off one by one in *Settings > Security*. All are on by default.
+- A flood from an address that is allowed (e.g. after "local only" is switched off) still costs processor time.
 
 ## Attacks that were defended correctly
 These attacks were tried and defended correctly:
@@ -55,5 +59,5 @@ These attacks were tried and defended correctly:
 ## Running
 ```bash
 .venv/bin/python -m pytest -q                      # everything (except SITL)
-GCS_SITL=1 .venv/bin/python -m pytest -q -k sitl   # end to end with a running SITL + server (failsafe + signing)
+GCS_SITL=1 .venv/bin/python -m pytest -q tests/test_simulator_sitl.py   # real flights: parameters, signing, failsafe
 ```

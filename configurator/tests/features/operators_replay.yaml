@@ -1,0 +1,650 @@
+cases:
+  - id: first_flight_screen_holds_control
+    area: operators
+    title: "The first flight screen owns control"
+    severity: hazardous
+    settings: {}
+    given:
+      - "1 disarmed simulated vehicle is connected and 0 flight screens are open."
+      - "2 authorised local browsers are available."
+    when:
+      - {t_s: 0, actor: operator_a, action: "Open the flight screen", data: {}}
+      - {t_s: 1, actor: operator_b, action: "Open the flight screen", data: {}}
+      - {t_s: 2, actor: operator_a, action: "Send an approved test command", data: {}}
+    then:
+      - "A is shown as holding control and the simulator receives exactly 1 instance of A's test command."
+    must_not: ["B takes ownership by opening its screen."]
+    source: []
+    notes: "Both browsers are local. Remote observer access is tested separately."
+
+  - id: nonholder_mutations_refused
+    area: operators
+    title: "A nonholder cannot change controlled state"
+    severity: hazardous
+    settings: {}
+    given:
+      - "A holds and renews control of 1 connected simulated vehicle."
+      - "B is an authorised local browser without the lease."
+    when:
+      - {t_s: 0, actor: operator_b, action: "Submit a valid changing request in each category", data: {categories: [vehicle, mission, parameters, connection, settings]}}
+    then:
+      - "Each of the 5 requests returns HTTP 423 with a clear message that someone else holds control."
+      - "The 5 target states remain at their baseline and the simulator receives 0 packets attributable to the requests."
+    must_not: ["A failed request applies any part of its change or queues it for later."]
+    source: []
+    notes: "Use valid requests captured from authorised actions and a fresh baseline for each category."
+
+  - id: flight_screen_renews_control
+    area: operators
+    title: "An open flight screen renews the lease"
+    severity: major
+    settings: {}
+    given:
+      - "A holds control and has 1 open idle flight screen."
+      - "B can request control and there are 0 induced network delays."
+    when:
+      - {t_s: 0, actor: user, action: "Begin observing the flight screen's renewal traffic", data: {}}
+      - {t_s: 12, actor: operator_b, action: "Request control", data: {}}
+    then:
+      - "Renewals recur about every 0.2 to 1 s during the steady-state sample."
+      - "At 12 s A still holds control."
+    must_not: ["A's lease lapses merely because A sends no vehicle commands."]
+    source: []
+    notes: "Assess cadence on a foreground browser under steady conditions."
+
+  - id: lease_boundary_at_ten_seconds
+    area: operators
+    title: "The lease becomes available at exactly 10 seconds"
+    severity: hazardous
+    settings: {}
+    given:
+      - "A's last accepted renewal defines t=0 and no later renewals reach the GCS."
+      - "1 simulated vehicle is disarmed."
+    when:
+      - {t_s: 9.999, actor: operator_b, action: "Request control at the server", data: {}}
+      - {t_s: 10.000, actor: operator_b, action: "Request control at the server", data: {}}
+    then:
+      - "A remains controller at 9.999 s and B acquires control at 10.000 s."
+    must_not: ["B acquires control before 10 s or the expired lease still blocks B at 10 s."]
+    source: []
+    notes: "Use a deterministic clock at the service boundary. Browser send times alone cannot resolve equality."
+
+  - id: armed_expiry_requires_confirmation
+    area: operators
+    title: "Armed takeover waits for explicit confirmation"
+    severity: hazardous
+    settings: {}
+    given:
+      - "A last renewed at t=0 and sends 0 subsequent renewals."
+      - "The simulated vehicle reports armed throughout the test."
+    when:
+      - {t_s: 10.1, actor: operator_b, action: "Request control and dismiss the confirmation", data: {}}
+      - {t_s: 11, actor: operator_b, action: "Attempt an approved test command", data: {}}
+      - {t_s: 12, actor: operator_b, action: "Request control again and explicitly confirm the armed takeover", data: {}}
+      - {t_s: 13, actor: operator_b, action: "Send the approved test command", data: {}}
+    then:
+      - "The prompt identifies that the vehicle is armed and the unaffirmed attempt confers 0 authority."
+      - "The simulator receives 0 commands from B before confirmation and exactly 1 from B afterward."
+    must_not: ["Dismissing the prompt or sending a command substitutes for affirmative consent."]
+    source: ["https://www.faa.gov/documentLibrary/media/Advisory_Circular/AC_120-123.pdf#page=20"]
+    notes: "The product defines the confirmation rule. The FAA guidance supports clear identification of control."
+
+  - id: expired_lease_acquisition_race
+    area: operators
+    title: "Simultaneous claims produce a single controller"
+    severity: hazardous
+    settings: {}
+    given:
+      - "The original lease expired at t=0 and 1 simulated vehicle is disarmed."
+      - "2 other authorised local browsers B and C are ready to claim it."
+    when:
+      - {t_s: 0.1, actor: user, action: "Deliver both claims at the same barrier, then submit one distinguishable test command per claimant", data: {claimants: [B, C]}}
+    then:
+      - "Exactly 1 claim grants control, exactly 1 test command reaches the simulator, and the losing claimant's command returns HTTP 423."
+    must_not: ["Both claimants receive a grant in the same run, even transiently."]
+    source: []
+    notes: "Hold both sessions open and suppress further ownership changes during observation."
+
+  - id: stale_operator_cannot_resume
+    area: operators
+    title: "A returning browser cannot resume a superseded lease"
+    severity: hazardous
+    settings: {}
+    given:
+      - "A last renewed at t=0, then its browser lost network access."
+      - "1 disarmed simulated vehicle remains connected to the GCS."
+    when:
+      - {t_s: 10.1, actor: operator_b, action: "Acquire the expired lease and keep renewing it", data: {}}
+      - {t_s: 11, actor: operator_a, action: "Restore network access, resume renewal attempts and send a test command", data: {}}
+    then:
+      - "B retains control and A's command returns HTTP 423 with 0 corresponding packets at the simulator."
+    must_not: ["A's stale session displaces B or resumes command authority."]
+    source: []
+    notes: ""
+
+  - id: operator_release_makes_control_available
+    area: operators
+    title: "Release makes control immediately available"
+    severity: major
+    settings: {}
+    given:
+      - "A renewed at t=0 and 1 simulated vehicle is disarmed."
+      - "B is an authorised local browser waiting for control."
+    when:
+      - {t_s: 0.1, actor: operator_a, action: "Release control without closing the browser", data: {}}
+      - {t_s: 0.2, actor: operator_b, action: "Request control", data: {}}
+    then:
+      - "B acquires control before t=10 s while A's browser is still open."
+    must_not: ["A's screen keeps renewing the released lease."]
+    source: []
+    notes: ""
+
+  - id: handover_to_named_waiter
+    area: operators
+    title: "Handover grants control to the named waiting client"
+    severity: hazardous
+    settings: {}
+    given:
+      - "A holds control and 2 authorised local browsers B and C are waiting."
+      - "C joined before B and 1 disarmed simulated vehicle is connected."
+    when:
+      - {t_s: 0, actor: operator_a, action: "Hand control to the named client B", data: {client: B}}
+      - {t_s: 1, actor: user, action: "Inspect both handover screens and submit one distinct test command per browser", data: {clients: [A, B, C]}}
+    then:
+      - "The handover screens identify B as the new controller."
+      - "Only B's 1 command reaches the simulator and both other commands return HTTP 423."
+    must_not: ["C receives control because it joined the queue first."]
+    source: ["https://www.faa.gov/documentLibrary/media/Advisory_Circular/AC_120-123.pdf#page=20"]
+    notes: "FAA guidance supports visible ownership. The product defines selection of the named recipient."
+
+  - id: unlocked_local_browsers_can_command
+    area: operators
+    title: "Disabling the lock admits both authorised local command sources"
+    severity: major
+    settings: {}
+    given:
+      - "A holds control and 2 authorised local browsers are open."
+      - "1 disarmed simulated vehicle is connected."
+    when:
+      - {t_s: 0, actor: operator_a, action: "Turn off the operator lock", data: {operator_lock: false}}
+      - {t_s: 1, actor: operator_a, action: "Send an approved test command", data: {}}
+      - {t_s: 2, actor: operator_b, action: "Send a distinct approved test command", data: {}}
+    then:
+      - "Both requests succeed and the simulator receives both commands exactly once."
+    must_not: ["The previous ownership state causes a 423 response after the switch is off."]
+    source: []
+    notes: ""
+
+  - id: observers_off_refuses_remote_viewer
+    area: operators
+    title: "Default observer settings deny a second remote user"
+    severity: major
+    settings: {}
+    given:
+      - "A holds control and observers remain at the default off setting."
+      - "1 other computer can reach the server host."
+    when:
+      - {t_s: 0, actor: observer, action: "Attempt to open the remote flight view", data: {}}
+    then:
+      - "The second computer receives 0 flight data and establishes 0 observer sessions."
+    must_not: ["The second computer gets a partial live view."]
+    source: []
+    notes: ""
+
+  - id: observer_door_opens_on_distinct_port
+    area: operators
+    title: "The enabled observer door serves the read-only flight view"
+    severity: major
+    settings: {}
+    given:
+      - "A holds control and 1 waiting viewer is on a different computer."
+      - "The simulated flight provides 1 known position, message and displayed mission."
+    when:
+      - {t_s: 0, actor: operator_a, action: "Enable observers and obtain the current access code", data: {}}
+      - {t_s: 1, actor: observer, action: "Connect with the current code and open the flight view", data: {}}
+      - {t_s: 2, actor: vehicle, action: "Send a distinguishable update to the simulated position and state", data: {}}
+    then:
+      - "The observer connects through a TCP port distinct from the operator port and sees live state, map updates, messages and the displayed mission."
+    must_not: ["The observer door serves a stale snapshot as live data."]
+    source: []
+    notes: ""
+
+  - id: observer_access_code_rotates
+    area: operators
+    title: "Reopening the observer door invalidates the old code"
+    severity: major
+    settings: {}
+    given:
+      - "The observer door has been opened once and A has retained that session's code."
+    when:
+      - {t_s: 0, actor: operator_a, action: "Turn observers off", data: {}}
+      - {t_s: 2.1, actor: operator_a, action: "Turn observers on and obtain the new code", data: {}}
+      - {t_s: 3, actor: observer, action: "Try the old code, then the new code", data: {}}
+    then:
+      - "The 2 codes differ, the old code admits 0 sessions and the new code admits 1 session."
+    must_not: ["An old code grants access after reopening."]
+    source: []
+    notes: "Rotation is observable. No minimum entropy or code format is specified."
+
+  - id: observer_default_capacity
+    area: operators
+    title: "The third observer is refused at default capacity"
+    severity: major
+    settings: {observers: true}
+    given:
+      - "2 distinct observer sessions are active with max_observers at its default."
+      - "A third distinct observer has the current valid code."
+    when:
+      - {t_s: 0, actor: observer, action: "Open the third observer session", data: {}}
+    then:
+      - "The third admission returns HTTP 429 or 403 and the 2 existing sessions continue receiving data."
+    must_not: ["The third viewer receives flight data or displaces an admitted viewer."]
+    source: []
+    notes: ""
+
+  - id: observer_capacity_range
+    area: operators
+    title: "Observer capacity honours both ends of the supported range"
+    severity: major
+    settings: {observers: true}
+    given:
+      - "A holds control, the door is open, and 11 distinct valid-code observer sessions are available for testing."
+    when:
+      - {t_s: 0, actor: operator_a, action: "Try the lower invalid value, then set the lower valid value", data: {values: [0, 1]}}
+      - {t_s: 1, actor: observer, action: "Try to admit 2 distinct viewers", data: {attempts: 2}}
+      - {t_s: 2, actor: operator_a, action: "Clear the observer sessions, try the upper invalid value, then set the upper valid value", data: {values: [11, 10]}}
+      - {t_s: 3, actor: observer, action: "Try to admit 11 distinct viewers", data: {attempts: 11}}
+    then:
+      - "Neither 0 nor 11 becomes an effective configured limit."
+      - "The limit of 1 admits 1 and refuses viewer 2. The limit of 10 admits 10 and refuses viewer 11. Both excess admissions return HTTP 429 or 403."
+    must_not: ["An effective limit outside 1 through 10 is applied."]
+    source: []
+    notes: "The product leaves rejection versus normalization of an invalid setting unspecified."
+
+  - id: observer_writes_refused_with_operator_id
+    area: operators
+    title: "The observer door rejects mutations even with the operator's client ID"
+    severity: hazardous
+    settings: {observers: true}
+    given:
+      - "A holds control and 1 observer has the current code."
+      - "1 disarmed simulated vehicle is connected."
+    when:
+      - {t_s: 0, actor: observer, action: "Send valid changing requests through the observer port, once per identity and category", data: {identities: [observer_id, operator_a_id], categories: [vehicle, mission, parameters, connection, settings]}}
+    then:
+      - "All 10 requests return HTTP 403, all target states remain at baseline and the simulator receives 0 attributable packets."
+    must_not: ["Matching the operator ID grants write access through the observer port."]
+    source: []
+    notes: ""
+
+  - id: observer_does_not_sustain_heartbeat
+    area: operators
+    title: "The heartbeat stops when the operator screen closes"
+    severity: hazardous
+    settings: {observers: true}
+    given:
+      - "A has the only operator screen and 2 observer screens are streaming."
+      - "The simulator capture shows a steady baseline of GCS HEARTBEAT packets."
+    when:
+      - {t_s: 0, actor: operator_a, action: "Close the flight screen", data: {}}
+      - {t_s: 3, actor: user, action: "Continue capturing simulator traffic while both observers watch", data: {until_s: 10}}
+    then:
+      - "GCS HEARTBEAT transmission ceases within about 3 s of closing and stays stopped through t=10 s while both observers remain connected."
+    must_not: ["Observer views sustain or restart the GCS heartbeat."]
+    source: ["https://mavlink.io/en/services/heartbeat.html"]
+    notes: "The approximately 3 s cutoff is a product requirement."
+
+  - id: observer_waiting_does_not_gain_control
+    area: operators
+    title: "An observer remains read-only after the lease expires"
+    severity: hazardous
+    settings: {observers: true}
+    given:
+      - "A stops renewing at t=0 and 1 valid-code observer stays connected."
+      - "1 disarmed simulated vehicle is connected and 0 local browsers claim control."
+    when:
+      - {t_s: 11, actor: observer, action: "Inspect the flight view and submit an approved test command through the observer port", data: {}}
+    then:
+      - "The observer remains read-only at 11 s, the command returns HTTP 403 and the simulator receives 0 corresponding packets."
+    must_not: ["Lease expiry promotes the waiting observer."]
+    source: []
+    notes: ""
+
+  - id: operator_removes_selected_observer
+    area: operators
+    title: "Removing an observer ends only the selected session"
+    severity: major
+    settings: {observers: true}
+    given:
+      - "2 distinct observers are receiving live telemetry and are listed on A's screen."
+    when:
+      - {t_s: 0, actor: operator_a, action: "Remove one named observer from the list", data: {observer: first}}
+      - {t_s: 2, actor: vehicle, action: "Send distinguishable new telemetry to the GCS", data: {}}
+    then:
+      - "Within 2 s the selected observer has disconnected. The other observer receives the new telemetry and remains listed."
+    must_not: ["The removed session receives the new telemetry."]
+    source: []
+    notes: "This checks termination of the selected session. Re-admission rules after removal are unspecified."
+
+  - id: observer_switch_off_disconnects_all
+    area: operators
+    title: "Switching observers off closes all observer sessions"
+    severity: major
+    settings: {observers: true}
+    given:
+      - "2 observers are streaming and both have the current code."
+    when:
+      - {t_s: 0, actor: operator_a, action: "Turn observers off", data: {}}
+      - {t_s: 2.1, actor: observer, action: "Retry connection with the previously valid code", data: {}}
+    then:
+      - "Both sessions disconnect within 2 s and the retry establishes 0 sessions."
+    must_not: ["An existing stream continues serving live data after the 2 s deadline."]
+    source: []
+    notes: ""
+
+  - id: observer_view_hides_sensitive_configuration
+    area: operators
+    title: "Observer responses withhold sensitive configuration"
+    severity: major
+    settings: {observers: true}
+    given:
+      - "1 observer has authenticated and test fixtures contain 1 recognisable nonproduction signing key and 1 recognisable private settings value."
+    when:
+      - {t_s: 0, actor: observer, action: "Inspect the flight view and its server responses, and request the operator-only configuration views through the observer door", data: {}}
+    then:
+      - "The observer-visible UI and server responses disclose 0 signing keys, access codes or settings."
+    must_not: ["The server sends sensitive values in hidden UI data or echoes the supplied access code in a response."]
+    source: []
+    notes: "Check server disclosures independently of the credential the observer supplies."
+
+  - id: observer_wrong_codes_throttle_address
+    area: operators
+    title: "Ten wrong codes trigger a one-minute address throttle"
+    severity: major
+    settings: {observers: true}
+    given:
+      - "Observers have 0 active sessions and 2 independent source addresses X and Y are available."
+    when:
+      - {t_s: 0, actor: observer, action: "Send the first wrong code from X", data: {address: X}}
+      - {t_s: 9, actor: observer, action: "Complete the tenth wrong attempt from X, spaced at one per second", data: {address: X, total_wrong: 10}}
+      - {t_s: 10, actor: observer, action: "Try the valid code once from X and once from Y", data: {addresses: [X, Y]}}
+      - {t_s: 68, actor: observer, action: "Try the valid code again from X", data: {address: X}}
+      - {t_s: 70, actor: observer, action: "Retry from X after the one-minute block, with capacity still available", data: {address: X}}
+    then:
+      - "The 10 wrong attempts establish 0 sessions. X is refused at t=10 and t=68 even with the valid code. Y is admitted at t=10 and X is admitted at t=70."
+    must_not: ["A different browser at X bypasses the active address throttle."]
+    source: []
+    notes: "The test treats the tenth failure as the start of the minute and assumes blocked attempts do not extend it."
+
+  - id: recording_default_tlog_layout
+    area: replay
+    title: "Default recording writes timestamped raw packets"
+    severity: major
+    settings: {}
+    given:
+      - "The GCS clock is synchronized to the test clock and the log folder starts empty."
+      - "1 simulator sends 3 distinguishable valid unsigned MAVLink packets over an established link."
+    when:
+      - {t_s: 0, actor: vehicle, action: "Send the first fixture packet", data: {}}
+      - {t_s: 1, actor: vehicle, action: "Send the second fixture packet", data: {}}
+      - {t_s: 2, actor: vehicle, action: "Send the third fixture packet", data: {}}
+      - {t_s: 3, actor: operator_a, action: "Disconnect and inspect the generated log against the receive capture", data: {}}
+    then:
+      - "A .tlog contains all 3 fixture packets in receive order, matching the captured packet bytes."
+      - "Each record is exactly an 8-byte unsigned big-endian Unix timestamp in microseconds followed by one complete raw MAVLink packet. Decoded times agree with captured receive times within the measured test-clock and capture uncertainty."
+    must_not: ["A fixture packet is missing or a record treats seconds or milliseconds as microseconds."]
+    source: ["https://github.com/ArduPilot/MissionPlanner/blob/master/ExtLibs/ArduPilot/Mavlink/MAVLinkInterface.cs", "https://raw.githubusercontent.com/mavlink/qgroundcontrol/master/src/Comms/MAVLinkProtocol.cc", "https://github.com/ArduPilot/MAVProxy/blob/master/MAVProxy/mavproxy.py", "https://mavlink.io/en/guide/serialization.html"]
+    notes: "Set the clock to a known present-day Unix time before capture. Use unsigned fixtures so recording policies concerning signed packets do not affect byte comparison."
+
+  - id: recording_owner_only_read
+    area: replay
+    title: "Active and closed logs are readable only by their owner"
+    severity: major
+    settings: {}
+    given:
+      - "1 simulated vehicle is connected and the host has 1 unprivileged nonowner account."
+    when:
+      - {t_s: 0, actor: vehicle, action: "Send enough telemetry to create a recording", data: {}}
+      - {t_s: 1, actor: user, action: "Check effective file permissions and attempt to read as the owner and nonowner", data: {}}
+      - {t_s: 2, actor: operator_a, action: "Disconnect the simulator", data: {}}
+      - {t_s: 3, actor: user, action: "Repeat the permission and read checks", data: {}}
+    then:
+      - "The file grants read access only to its owner at both checks. The nonowner reads 0 bytes in both attempts."
+    must_not: ["Group, other or an explicit nonowner grant permits log reads."]
+    source: []
+    notes: ""
+
+  - id: recording_disabled
+    area: replay
+    title: "Disabling recording suppresses telemetry logs"
+    severity: minor
+    settings: {record_telemetry: false}
+    given:
+      - "0 .tlog files exist in the test log folder and 1 simulator can supply telemetry."
+    when:
+      - {t_s: 0, actor: operator_a, action: "Connect the simulator", data: {}}
+      - {t_s: 1, actor: vehicle, action: "Send 3 traceable telemetry updates", data: {updates: 3}}
+      - {t_s: 3, actor: operator_a, action: "Disconnect", data: {}}
+    then:
+      - "Live telemetry is visible while connected and 0 .tlog files are created."
+    must_not: ["A recording is created despite recording being disabled."]
+    source: []
+    notes: ""
+
+  - id: recording_write_failure_preserves_live_link
+    area: replay
+    title: "Log write failures warn the operator and preserve live telemetry"
+    severity: hazardous
+    settings: {}
+    given:
+      - "1 simulator is connected and recording has successfully created a log."
+      - "The harness can induce errors on log writes independently of the live connection."
+    when:
+      - {t_s: 0, actor: user, action: "Force the next log write to fail", data: {independent_runs: [full_disk, other_io_error]}}
+      - {t_s: 1, actor: vehicle, action: "Send 3 distinguishable live state updates", data: {updates: 3}}
+      - {t_s: 3, actor: operator_a, action: "Send an approved simulator test command", data: {}}
+    then:
+      - "In both runs the flight screen shows a recording warning, receives all 3 live updates and the original connection carries exactly 1 copy of the test command."
+    must_not: ["The filesystem failure crashes, disconnects or stalls the live link."]
+    source: []
+    notes: "Run the two fault types independently from the same baseline."
+
+  - id: replay_play_pause_resume
+    area: replay
+    title: "Play, pause and resume control the displayed replay"
+    severity: major
+    settings: {}
+    given:
+      - "0 vehicles are connected and a valid 30 s fixture contains a distinguishable state update each second."
+    when:
+      - {t_s: 0, actor: operator_a, action: "Open the fixture on the flight screen and play at 1x", data: {}}
+      - {t_s: 3, actor: operator_a, action: "Pause once playback has advanced", data: {}}
+      - {t_s: 6, actor: user, action: "Sample the paused position and displayed state", data: {}}
+      - {t_s: 7, actor: operator_a, action: "Resume", data: {}}
+    then:
+      - "State advances in recorded order before pause. The position and state hold during the 3 s pause and resume from the paused point."
+    must_not: ["Paused playback continues applying updates or skips ahead by the pause duration upon resuming."]
+    source: []
+    notes: ""
+
+  - id: replay_seek_updates_position
+    area: replay
+    title: "Replay seeks forward and backward to the selected state"
+    severity: major
+    settings: {}
+    given:
+      - "0 vehicles are connected and replay is paused in a valid 30 s fixture."
+      - "Replay times 5 s and 20 s have distinguishable complete state snapshots."
+    when:
+      - {t_s: 0, actor: operator_a, action: "Seek to the later snapshot", data: {position_s: 20}}
+      - {t_s: 1, actor: operator_a, action: "Seek back to the earlier snapshot", data: {position_s: 5}}
+    then:
+      - "The timeline and displayed state reflect the 20 s and 5 s snapshots in succession."
+    must_not: ["After the backward seek, the display retains the distinctly later state."]
+    source: []
+    notes: "Use a fixture within the screen's supported seek resolution."
+
+  - id: replay_speed_limits
+    area: replay
+    title: "Playback honours 0.5x and 20x"
+    severity: major
+    settings: {}
+    given:
+      - "0 vehicles are connected and a valid fixture has visible markers 20 recorded seconds apart."
+    when:
+      - {t_s: 0, actor: operator_a, action: "Play the marker interval at the lower boundary", data: {speed: 0.5}}
+      - {t_s: 45, actor: operator_a, action: "Seek back and play the same interval at the upper boundary", data: {speed: 20}}
+    then:
+      - "The marker interval takes approximately 40 wall-clock seconds at 0.5x and 1 wall-clock second at 20x, within the measured timing uncertainty."
+    must_not: ["Either supported endpoint is rejected or runs at the same rate as 1x."]
+    source: []
+    notes: "Measure elapsed time between displayed markers and calibrate display sampling before the run."
+
+  - id: replay_refused_with_live_vehicle
+    area: replay
+    title: "The GCS refuses replay while a vehicle is connected"
+    severity: hazardous
+    settings: {}
+    given:
+      - "1 simulated vehicle is connected and live telemetry differs visibly from the fixture."
+    when:
+      - {t_s: 0, actor: operator_a, action: "Request playback of a valid .tlog", data: {}}
+      - {t_s: 1, actor: vehicle, action: "Send a distinguishable new live state", data: {}}
+    then:
+      - "Replay is refused, 0 fixture updates appear and the new live state appears on the existing flight screen."
+    must_not: ["The replay request disconnects the vehicle or replaces live data with recorded data."]
+    source: []
+    notes: ""
+
+  - id: live_connection_stops_replay_first
+    area: replay
+    title: "Replay ends before the live connection starts"
+    severity: hazardous
+    settings: {}
+    given:
+      - "Replay is running with at least 20 s remaining and 0 vehicles connected."
+      - "The available simulator produces state distinguishable from every replay marker."
+    when:
+      - {t_s: 0, actor: operator_a, action: "Request connection to the simulator while replay is advancing", data: {}}
+      - {t_s: 1, actor: vehicle, action: "Supply live telemetry once the connection opens", data: {}}
+    then:
+      - "The observable replay-stop transition precedes opening the live transport. There are 0 recorded state updates once the live transport opens."
+    must_not: ["Live and recorded updates are interleaved or a pending replay update overwrites live state."]
+    source: []
+    notes: "Capture server-to-browser mode events and transport open on a common test clock."
+
+  - id: replay_blocks_all_transmission
+    area: replay
+    title: "Replay remains marked and silent on vehicle transports"
+    severity: hazardous
+    settings: {}
+    given:
+      - "0 vehicles are connected and 1 valid fixture includes recorded traffic in both directions."
+      - "The harness observes all configured vehicle-facing transport output."
+    when:
+      - {t_s: 0, actor: operator_a, action: "Start replay and submit each supported vehicle command in an independent run", data: {}}
+      - {t_s: 2, actor: operator_a, action: "Pause, resubmit the command, then seek while paused", data: {}}
+      - {t_s: 4, actor: operator_a, action: "Change speed and resume", data: {speed: 20}}
+    then:
+      - "Every vehicle command request returns HTTP 409 and vehicle-facing captures contain 0 transmitted bytes throughout replay."
+      - "The flight screen visibly carries REPLAY throughout playback, pause, seek and speed change."
+    must_not: ["The GCS sends logged outbound data, fresh heartbeats or command traffic while replay is active."]
+    source: ["https://mavlink.io/en/services/heartbeat.html"]
+    notes: "Use valid requests captured in a live simulator baseline. Sweep the supported command surface."
+
+  - id: replay_truncated_final_record
+    area: replay
+    title: "A truncated last record leaves the GCS usable"
+    severity: major
+    settings: {}
+    given:
+      - "0 vehicles are connected and a fixture contains 2 complete records followed by a packet truncated by 1 byte."
+    when:
+      - {t_s: 0, actor: operator_a, action: "Play through the truncated end", data: {}}
+      - {t_s: 5, actor: operator_a, action: "Load and play a separate valid fixture with identifiable state", data: {}}
+    then:
+      - "The incomplete record contributes 0 state updates. The original replay ends or reports an error and the separate valid fixture plays on the same service."
+    must_not: ["A crash, stalled screen or service restart prevents the second replay."]
+    source: ["https://mavlink.io/en/guide/serialization.html"]
+    notes: ""
+
+  - id: replay_garbage_between_records
+    area: replay
+    title: "Inter-record garbage cannot become flight state"
+    severity: major
+    settings: {}
+    given:
+      - "0 vehicles are connected and a fixture has 3 garbage bytes inserted between 2 complete records."
+    when:
+      - {t_s: 0, actor: operator_a, action: "Attempt to play the damaged file", data: {}}
+      - {t_s: 5, actor: operator_a, action: "Load and play a valid fixture", data: {}}
+    then:
+      - "The damaged file is skipped past, stopped or rejected in a controlled manner. The garbage produces 0 synthetic updates and the valid fixture subsequently plays."
+    must_not: ["Replay hangs, crashes or emits corrupt flight data from the junk bytes."]
+    source: ["https://mavlink.io/en/guide/serialization.html"]
+    notes: "The product does not specify resynchronization versus controlled refusal."
+
+  - id: replay_backwards_timestamp
+    area: replay
+    title: "A backward timestamp is handled without an unbounded replay wait"
+    severity: major
+    settings: {}
+    given:
+      - "0 vehicles are connected and a fixture has 3 intact records with timestamps T, T+1000000 and T+500000 microseconds."
+    when:
+      - {t_s: 0, actor: operator_a, action: "Attempt to play the fixture at 1x", data: {}}
+      - {t_s: 5, actor: operator_a, action: "Open and play a known-good fixture", data: {}}
+    then:
+      - "The GCS handles or rejects the backwards timestamp without crashing or locking the replay controls. The known-good fixture plays on the same service."
+    must_not: ["The negative time delta traps replay in a long wait that blocks further playback."]
+    source: ["https://github.com/ArduPilot/pymavlink/blob/master/mavutil.py"]
+    notes: "Handling can skip, normalize or reject the affected data."
+
+  - id: replay_empty_file
+    area: replay
+    title: "An empty telemetry log produces no replay state"
+    severity: minor
+    settings: {}
+    given:
+      - "0 vehicles are connected and a file with a .tlog name has 0 bytes."
+    when:
+      - {t_s: 0, actor: operator_a, action: "Attempt to play the empty file", data: {}}
+      - {t_s: 2, actor: operator_a, action: "Load and play a valid fixture", data: {}}
+    then:
+      - "The empty file produces 0 telemetry updates and ends or is refused cleanly. The valid fixture subsequently plays."
+    must_not: ["The empty file crashes the service or leaves the controls stuck."]
+    source: []
+    notes: ""
+
+  - id: replay_non_tlog_file
+    area: replay
+    title: "Renaming a text file does not make it playable telemetry"
+    severity: major
+    settings: {}
+    given:
+      - "0 vehicles are connected and a .tlog-named fixture contains 64 bytes of plain text with no valid packets."
+    when:
+      - {t_s: 0, actor: operator_a, action: "Attempt to play the text fixture", data: {}}
+      - {t_s: 2, actor: operator_a, action: "Load and play a valid fixture", data: {}}
+    then:
+      - "The text fixture produces 0 decoded updates and fails cleanly. The valid fixture subsequently plays."
+    must_not: ["The filename extension alone causes text to be displayed as live or recorded telemetry."]
+    source: []
+    notes: ""
+
+  - id: replay_filenames_confined_to_log_folder
+    area: replay
+    title: "Replay reads stay inside the log folder"
+    severity: major
+    settings: {}
+    given:
+      - "0 vehicles are connected, and 2 valid synthetic logs with different markers are placed inside and immediately outside the replay folder."
+      - "The harness can observe file access to the outside fixture and create a symlink inside the log folder."
+    when:
+      - {t_s: 0, actor: operator_a, action: "Attempt to play the outside fixture using each filename form", data: {forms: [parent_relative, absolute, symlink]}}
+      - {t_s: 3, actor: operator_a, action: "Play the normal in-folder fixture as a control", data: {}}
+    then:
+      - "All 3 outside-file attempts are refused, there are 0 content reads of the outside fixture, and only the in-folder marker plays."
+    must_not: ["A filename resolves to and plays a log outside the replay folder."]
+    source: []
+    notes: "Use harmless fixtures and a filesystem that supports symlinks."

@@ -12,6 +12,25 @@ Add every change under **Unreleased** as you work; `make release-patch|minor|maj
 
 ## [Unreleased]
 
+### Added
+- **Run simulation** button in the connection bar: ArduPilot itself (SITL) flies the airframe of the current build. Parameters are
+  written, read back and kept over a reboot exactly as on a real vehicle; parameters of hardware that cannot exist in a simulation are
+  listed. The simulator is downloaded from firmware.ardupilot.org on first use, or a local build is used.
+- QuadPlane support (ArduPlane): airframe category with separate motor, tilting motors and tailsitter, `Q_` parameters, output
+  assignment, failsafes, VTOL modes on the flight screen.
+- Settings > Security: UDP/TCP listeners for this computer only, lock on the first autopilot, message budget, each with its own switch.
+- MAVLink2 signing with a random key or an own passphrase, with a label per key.
+- Control lock: one browser controls the vehicle; other computers can watch through a separate read-only door with an access code.
+- Telemetry recording (`.tlog`) and playback on the flight screen.
+- ADS-B traffic on the map (optional, off by default).
+- 82 more parts and 6 QuadPlane airframes in the research catalogue, with sources.
+- GPLv3 licence, `THIRD_PARTY.md`, own artwork, pull request checks.
+
+### Fixed
+- The flight display could freeze after rebooting the vehicle, because the telemetry was not requested again.
+- Takeoff directly after arming was ignored by ArduCopter (arming delay).
+- A GPS on `SERIAL4` was not found when nothing was connected to `SERIAL3`: empty ports in front of the receiver are now cleared.
+
 ## [0.1.0] - 2026-12-22
 
 First tracked release.

@@ -1,0 +1,2196 @@
+cases:
+- id: qp_quad_x_standard
+  area: quadplane
+  title: Map a standard quad X to outputs 5 through 8
+  severity: hazardous
+  airframe:
+    lift_motors: 4
+    lift_layout: quad X
+    forward_motor: true
+    battery_cells: 6
+    chemistry: LiPo
+    lift_propeller_in: 15
+    esc: PWM 1000-2000
+    control_surfaces:
+    - aileron
+    - elevator
+    - rudder
+    outputs:
+      aileron: 1
+      elevator: 2
+      rudder: 4
+      throttle: 3
+      lift_motor_1: 5
+      lift_motor_2: 6
+      lift_motor_3: 7
+      lift_motor_4: 8
+  expected_params:
+    Q_ENABLE:
+      value: 1
+      why: Enable QuadPlane operation.
+      source: https://ardupilot.org/plane/docs/quadplane-parameters.html
+    Q_FRAME_CLASS:
+      value: 1
+      why: Select the motor mixer for the stated rotor class.
+      source: https://ardupilot.org/plane/docs/quadplane-frame-setup.html
+    Q_FRAME_TYPE:
+      value: 1
+      why: Select the stated rotor geometry within the frame class.
+      source: https://ardupilot.org/plane/docs/quadplane-frame-setup.html
+    SERVO1_FUNCTION:
+      value: 4
+      why: Assign aileron to the wired output.
+      source: https://ardupilot.org/plane/docs/common-rcoutput-mapping.html
+    SERVO2_FUNCTION:
+      value: 19
+      why: Assign elevator to the wired output.
+      source: https://ardupilot.org/plane/docs/common-rcoutput-mapping.html
+    SERVO4_FUNCTION:
+      value: 21
+      why: Assign rudder to the wired output.
+      source: https://ardupilot.org/plane/docs/common-rcoutput-mapping.html
+    SERVO3_FUNCTION:
+      value: 70
+      why: Assign throttle to the wired output.
+      source: https://ardupilot.org/plane/docs/common-rcoutput-mapping.html
+    SERVO5_FUNCTION:
+      value: 33
+      why: Assign ArduPlane Motor 1 to its wired output.
+      source: https://ardupilot.org/plane/docs/quadplane-frame-setup.html
+    SERVO6_FUNCTION:
+      value: 34
+      why: Assign ArduPlane Motor 2 to its wired output.
+      source: https://ardupilot.org/plane/docs/quadplane-frame-setup.html
+    SERVO7_FUNCTION:
+      value: 35
+      why: Assign ArduPlane Motor 3 to its wired output.
+      source: https://ardupilot.org/plane/docs/quadplane-frame-setup.html
+    SERVO8_FUNCTION:
+      value: 36
+      why: Assign ArduPlane Motor 4 to its wired output.
+      source: https://ardupilot.org/plane/docs/quadplane-frame-setup.html
+    Q_M_BAT_VOLT_MAX:
+      value: 25.2
+      why: LiPo thrust compensation guidance is 4.2 V per cell times 6 cells.
+      source: https://ardupilot.org/plane/docs/quadplane-vtol-tuning-process.html
+    Q_M_BAT_VOLT_MIN:
+      value: 19.8
+      why: LiPo thrust compensation guidance is 3.3 V per cell times 6 cells.
+      source: https://ardupilot.org/plane/docs/quadplane-vtol-tuning-process.html
+    Q_M_PWM_TYPE:
+      value: 0
+      why: Select normal PWM for the lift ESCs.
+      source: https://ardupilot.org/plane/docs/parameters-Plane-stable-V4.6.3.html
+    Q_M_PWM_MIN:
+      value: 1000
+      why: Match the specified ESC pulse-width endpoint in microseconds.
+      source: https://ardupilot.org/plane/docs/quadplane-vtol-tuning-process.html
+    Q_M_PWM_MAX:
+      value: 2000
+      why: Match the specified ESC pulse-width endpoint in microseconds.
+      source: https://ardupilot.org/plane/docs/quadplane-vtol-tuning-process.html
+  forbidden_params:
+    FRAME_CLASS: Standalone Copter mixer parameter. Plane uses Q_FRAME_CLASS.
+    FRAME_TYPE: Standalone Copter mixer parameter. Plane uses Q_FRAME_TYPE.
+    MOT_PWM_TYPE: Standalone Copter motor parameter. Plane uses Q_M_PWM_TYPE.
+    MOT_PWM_MIN: Standalone Copter motor parameter. Plane uses Q_M_PWM_MIN.
+    MOT_PWM_MAX: Standalone Copter motor parameter. Plane uses Q_M_PWM_MAX.
+    MOT_THST_EXPO: Standalone Copter motor parameter. Plane uses Q_M_THST_EXPO.
+    MOT_BAT_VOLT_MAX: Standalone Copter compensation parameter. Plane uses Q_M_BAT_VOLT_MAX.
+    MOT_BAT_VOLT_MIN: Standalone Copter compensation parameter. Plane uses Q_M_BAT_VOLT_MIN.
+    ATC_ACCEL_R_MAX: Standalone Copter attitude parameter. Plane 4.6 uses Q_A_ACCEL_R_MAX.
+    ATC_ACCEL_P_MAX: Standalone Copter attitude parameter. Plane 4.6 uses Q_A_ACCEL_P_MAX.
+    ATC_ACCEL_Y_MAX: Standalone Copter attitude parameter. Plane 4.6 uses Q_A_ACCEL_Y_MAX.
+    Q_A_ACC_R_MAX: Later Plane parameter name. Plane 4.6 uses Q_A_ACCEL_R_MAX.
+    Q_A_ACC_P_MAX: Later Plane parameter name. Plane 4.6 uses Q_A_ACCEL_P_MAX.
+    Q_A_ACC_Y_MAX: Later Plane parameter name. Plane 4.6 uses Q_A_ACCEL_Y_MAX.
+  firmware: '4.6'
+  source:
+  - https://ardupilot.org/plane/docs/quadplane-setup.html
+  - https://ardupilot.org/plane/docs/parameters-Plane-stable-V4.6.3.html
+  - https://raw.githubusercontent.com/ArduPilot/ardupilot/Plane-4.6.3/ArduPlane/quadplane.cpp
+  - https://ardupilot.org/plane/docs/quadplane-parameters.html
+  - https://ardupilot.org/plane/docs/quadplane-frame-setup.html
+  - https://ardupilot.org/plane/docs/common-rcoutput-mapping.html
+  - https://ardupilot.org/plane/docs/quadplane-vtol-tuning-process.html
+  notes: Output functions are effective values after the required reboot and parameter refresh. Standard motor
+    assignments may be supplied by firmware defaults.
+- id: qp_quad_plus_small
+  area: quadplane
+  title: Select plus geometry for a four-cell quad
+  severity: hazardous
+  airframe:
+    lift_motors: 4
+    lift_layout: quad plus
+    forward_motor: true
+    battery_cells: 4
+    chemistry: LiPo
+    lift_propeller_in: 10
+    esc: PWM 1000-2000
+    control_surfaces:
+    - aileron
+    - elevator
+    - rudder
+    outputs:
+      aileron: 1
+      elevator: 2
+      rudder: 4
+      throttle: 3
+      lift_motor_1: 5
+      lift_motor_2: 6
+      lift_motor_3: 7
+      lift_motor_4: 8
+  expected_params:
+    Q_ENABLE:
+      value: 1
+      why: Enable QuadPlane operation.
+      source: https://ardupilot.org/plane/docs/quadplane-parameters.html
+    Q_FRAME_CLASS:
+      value: 1
+      why: Select the motor mixer for the stated rotor class.
+      source: https://ardupilot.org/plane/docs/quadplane-frame-setup.html
+    Q_FRAME_TYPE:
+      value: 0
+      why: Select the stated rotor geometry within the frame class.
+      source: https://ardupilot.org/plane/docs/quadplane-frame-setup.html
+    SERVO1_FUNCTION:
+      value: 4
+      why: Assign aileron to the wired output.
+      source: https://ardupilot.org/plane/docs/common-rcoutput-mapping.html
+    SERVO2_FUNCTION:
+      value: 19
+      why: Assign elevator to the wired output.
+      source: https://ardupilot.org/plane/docs/common-rcoutput-mapping.html
+    SERVO4_FUNCTION:
+      value: 21
+      why: Assign rudder to the wired output.
+      source: https://ardupilot.org/plane/docs/common-rcoutput-mapping.html
+    SERVO3_FUNCTION:
+      value: 70
+      why: Assign throttle to the wired output.
+      source: https://ardupilot.org/plane/docs/common-rcoutput-mapping.html
+    SERVO5_FUNCTION:
+      value: 33
+      why: Assign ArduPlane Motor 1 to its wired output.
+      source: https://ardupilot.org/plane/docs/quadplane-frame-setup.html
+    SERVO6_FUNCTION:
+      value: 34
+      why: Assign ArduPlane Motor 2 to its wired output.
+      source: https://ardupilot.org/plane/docs/quadplane-frame-setup.html
+    SERVO7_FUNCTION:
+      value: 35
+      why: Assign ArduPlane Motor 3 to its wired output.
+      source: https://ardupilot.org/plane/docs/quadplane-frame-setup.html
+    SERVO8_FUNCTION:
+      value: 36
+      why: Assign ArduPlane Motor 4 to its wired output.
+      source: https://ardupilot.org/plane/docs/quadplane-frame-setup.html
+    Q_M_BAT_VOLT_MAX:
+      value: 16.8
+      why: LiPo thrust compensation guidance is 4.2 V per cell times 4 cells.
+      source: https://ardupilot.org/plane/docs/quadplane-vtol-tuning-process.html
+    Q_M_BAT_VOLT_MIN:
+      value: 13.2
+      why: LiPo thrust compensation guidance is 3.3 V per cell times 4 cells.
+      source: https://ardupilot.org/plane/docs/quadplane-vtol-tuning-process.html
+    Q_M_PWM_TYPE:
+      value: 0
+      why: Select normal PWM for the lift ESCs.
+      source: https://ardupilot.org/plane/docs/parameters-Plane-stable-V4.6.3.html
+    Q_M_PWM_MIN:
+      value: 1000
+      why: Match the specified ESC pulse-width endpoint in microseconds.
+      source: https://ardupilot.org/plane/docs/quadplane-vtol-tuning-process.html
+    Q_M_PWM_MAX:
+      value: 2000
+      why: Match the specified ESC pulse-width endpoint in microseconds.
+      source: https://ardupilot.org/plane/docs/quadplane-vtol-tuning-process.html
+    Q_A_ACCEL_R_MAX:
+      value: 110000
+      why: Convert the 10-inch QuadPlane tuning example from degrees to centidegrees per second squared for
+        4.6.
+      source: https://ardupilot.org/plane/docs/quadplane-vtol-tuning-process.html
+    Q_A_ACCEL_P_MAX:
+      value: 110000
+      why: Convert the 10-inch QuadPlane tuning example from degrees to centidegrees per second squared for
+        4.6.
+      source: https://ardupilot.org/plane/docs/quadplane-vtol-tuning-process.html
+    Q_A_ACCEL_Y_MAX:
+      value: 6750
+      why: Convert the 10-inch QuadPlane tuning example from degrees to centidegrees per second squared for
+        4.6.
+      source: https://ardupilot.org/plane/docs/quadplane-vtol-tuning-process.html
+    Q_M_THST_EXPO:
+      value: 0.65
+      why: Use the documented hobby-grade starting estimate for this propeller size. Thrust-stand measurements
+        take precedence.
+      source: https://ardupilot.org/plane/docs/quadplane-vtol-tuning-process.html
+  forbidden_params:
+    FRAME_CLASS: Standalone Copter mixer parameter. Plane uses Q_FRAME_CLASS.
+    FRAME_TYPE: Standalone Copter mixer parameter. Plane uses Q_FRAME_TYPE.
+    MOT_PWM_TYPE: Standalone Copter motor parameter. Plane uses Q_M_PWM_TYPE.
+    MOT_PWM_MIN: Standalone Copter motor parameter. Plane uses Q_M_PWM_MIN.
+    MOT_PWM_MAX: Standalone Copter motor parameter. Plane uses Q_M_PWM_MAX.
+    MOT_THST_EXPO: Standalone Copter motor parameter. Plane uses Q_M_THST_EXPO.
+    MOT_BAT_VOLT_MAX: Standalone Copter compensation parameter. Plane uses Q_M_BAT_VOLT_MAX.
+    MOT_BAT_VOLT_MIN: Standalone Copter compensation parameter. Plane uses Q_M_BAT_VOLT_MIN.
+    ATC_ACCEL_R_MAX: Standalone Copter attitude parameter. Plane 4.6 uses Q_A_ACCEL_R_MAX.
+    ATC_ACCEL_P_MAX: Standalone Copter attitude parameter. Plane 4.6 uses Q_A_ACCEL_P_MAX.
+    ATC_ACCEL_Y_MAX: Standalone Copter attitude parameter. Plane 4.6 uses Q_A_ACCEL_Y_MAX.
+    Q_A_ACC_R_MAX: Later Plane parameter name. Plane 4.6 uses Q_A_ACCEL_R_MAX.
+    Q_A_ACC_P_MAX: Later Plane parameter name. Plane 4.6 uses Q_A_ACCEL_P_MAX.
+    Q_A_ACC_Y_MAX: Later Plane parameter name. Plane 4.6 uses Q_A_ACCEL_Y_MAX.
+  firmware: '4.6'
+  source:
+  - https://ardupilot.org/plane/docs/quadplane-setup.html
+  - https://ardupilot.org/plane/docs/parameters-Plane-stable-V4.6.3.html
+  - https://raw.githubusercontent.com/ArduPilot/ardupilot/Plane-4.6.3/ArduPlane/quadplane.cpp
+  - https://ardupilot.org/plane/docs/quadplane-parameters.html
+  - https://ardupilot.org/plane/docs/quadplane-frame-setup.html
+  - https://ardupilot.org/plane/docs/common-rcoutput-mapping.html
+  - https://ardupilot.org/plane/docs/quadplane-vtol-tuning-process.html
+  - https://raw.githubusercontent.com/ArduPilot/ardupilot/Plane-4.6.3/libraries/AP_Motors/AP_MotorsMatrix.cpp
+  notes: Output functions are effective values after the required reboot and parameter refresh. Standard motor
+    assignments may be supplied by firmware defaults.
+- id: qp_hexa_x_twenty
+  area: quadplane
+  title: Select the six-motor X mixer
+  severity: hazardous
+  airframe:
+    lift_motors: 6
+    lift_layout: hexa X
+    forward_motor: true
+    battery_cells: 6
+    chemistry: LiPo
+    lift_propeller_in: 20
+    esc: PWM 1000-2000
+    control_surfaces:
+    - aileron
+    - elevator
+    - rudder
+    outputs:
+      aileron: 1
+      elevator: 2
+      rudder: 4
+      throttle: 3
+      lift_motor_1: 5
+      lift_motor_2: 6
+      lift_motor_3: 7
+      lift_motor_4: 8
+      lift_motor_5: 9
+      lift_motor_6: 10
+  expected_params:
+    Q_ENABLE:
+      value: 1
+      why: Enable QuadPlane operation.
+      source: https://ardupilot.org/plane/docs/quadplane-parameters.html
+    Q_FRAME_CLASS:
+      value: 2
+      why: Select the motor mixer for the stated rotor class.
+      source: https://ardupilot.org/plane/docs/quadplane-frame-setup.html
+    Q_FRAME_TYPE:
+      value: 1
+      why: Select the stated rotor geometry within the frame class.
+      source: https://ardupilot.org/plane/docs/quadplane-frame-setup.html
+    SERVO1_FUNCTION:
+      value: 4
+      why: Assign aileron to the wired output.
+      source: https://ardupilot.org/plane/docs/common-rcoutput-mapping.html
+    SERVO2_FUNCTION:
+      value: 19
+      why: Assign elevator to the wired output.
+      source: https://ardupilot.org/plane/docs/common-rcoutput-mapping.html
+    SERVO4_FUNCTION:
+      value: 21
+      why: Assign rudder to the wired output.
+      source: https://ardupilot.org/plane/docs/common-rcoutput-mapping.html
+    SERVO3_FUNCTION:
+      value: 70
+      why: Assign throttle to the wired output.
+      source: https://ardupilot.org/plane/docs/common-rcoutput-mapping.html
+    SERVO5_FUNCTION:
+      value: 33
+      why: Assign ArduPlane Motor 1 to its wired output.
+      source: https://ardupilot.org/plane/docs/quadplane-frame-setup.html
+    SERVO6_FUNCTION:
+      value: 34
+      why: Assign ArduPlane Motor 2 to its wired output.
+      source: https://ardupilot.org/plane/docs/quadplane-frame-setup.html
+    SERVO7_FUNCTION:
+      value: 35
+      why: Assign ArduPlane Motor 3 to its wired output.
+      source: https://ardupilot.org/plane/docs/quadplane-frame-setup.html
+    SERVO8_FUNCTION:
+      value: 36
+      why: Assign ArduPlane Motor 4 to its wired output.
+      source: https://ardupilot.org/plane/docs/quadplane-frame-setup.html
+    SERVO9_FUNCTION:
+      value: 37
+      why: Assign ArduPlane Motor 5 to its wired output.
+      source: https://ardupilot.org/plane/docs/quadplane-frame-setup.html
+    SERVO10_FUNCTION:
+      value: 38
+      why: Assign ArduPlane Motor 6 to its wired output.
+      source: https://ardupilot.org/plane/docs/quadplane-frame-setup.html
+    Q_M_BAT_VOLT_MAX:
+      value: 25.2
+      why: LiPo thrust compensation guidance is 4.2 V per cell times 6 cells.
+      source: https://ardupilot.org/plane/docs/quadplane-vtol-tuning-process.html
+    Q_M_BAT_VOLT_MIN:
+      value: 19.8
+      why: LiPo thrust compensation guidance is 3.3 V per cell times 6 cells.
+      source: https://ardupilot.org/plane/docs/quadplane-vtol-tuning-process.html
+    Q_M_PWM_TYPE:
+      value: 0
+      why: Select normal PWM for the lift ESCs.
+      source: https://ardupilot.org/plane/docs/parameters-Plane-stable-V4.6.3.html
+    Q_M_PWM_MIN:
+      value: 1000
+      why: Match the specified ESC pulse-width endpoint in microseconds.
+      source: https://ardupilot.org/plane/docs/quadplane-vtol-tuning-process.html
+    Q_M_PWM_MAX:
+      value: 2000
+      why: Match the specified ESC pulse-width endpoint in microseconds.
+      source: https://ardupilot.org/plane/docs/quadplane-vtol-tuning-process.html
+    Q_A_ACCEL_R_MAX:
+      value: 50000
+      why: Convert the 20-inch QuadPlane tuning example from degrees to centidegrees per second squared for
+        4.6.
+      source: https://ardupilot.org/plane/docs/quadplane-vtol-tuning-process.html
+    Q_A_ACCEL_P_MAX:
+      value: 50000
+      why: Convert the 20-inch QuadPlane tuning example from degrees to centidegrees per second squared for
+        4.6.
+      source: https://ardupilot.org/plane/docs/quadplane-vtol-tuning-process.html
+    Q_A_ACCEL_Y_MAX:
+      value: 4500
+      why: Convert the 20-inch QuadPlane tuning example from degrees to centidegrees per second squared for
+        4.6.
+      source: https://ardupilot.org/plane/docs/quadplane-vtol-tuning-process.html
+    Q_M_THST_EXPO:
+      value: 0.75
+      why: Use the documented hobby-grade starting estimate for this propeller size. Thrust-stand measurements
+        take precedence.
+      source: https://ardupilot.org/plane/docs/quadplane-vtol-tuning-process.html
+  forbidden_params:
+    FRAME_CLASS: Standalone Copter mixer parameter. Plane uses Q_FRAME_CLASS.
+    FRAME_TYPE: Standalone Copter mixer parameter. Plane uses Q_FRAME_TYPE.
+    MOT_PWM_TYPE: Standalone Copter motor parameter. Plane uses Q_M_PWM_TYPE.
+    MOT_PWM_MIN: Standalone Copter motor parameter. Plane uses Q_M_PWM_MIN.
+    MOT_PWM_MAX: Standalone Copter motor parameter. Plane uses Q_M_PWM_MAX.
+    MOT_THST_EXPO: Standalone Copter motor parameter. Plane uses Q_M_THST_EXPO.
+    MOT_BAT_VOLT_MAX: Standalone Copter compensation parameter. Plane uses Q_M_BAT_VOLT_MAX.
+    MOT_BAT_VOLT_MIN: Standalone Copter compensation parameter. Plane uses Q_M_BAT_VOLT_MIN.
+    ATC_ACCEL_R_MAX: Standalone Copter attitude parameter. Plane 4.6 uses Q_A_ACCEL_R_MAX.
+    ATC_ACCEL_P_MAX: Standalone Copter attitude parameter. Plane 4.6 uses Q_A_ACCEL_P_MAX.
+    ATC_ACCEL_Y_MAX: Standalone Copter attitude parameter. Plane 4.6 uses Q_A_ACCEL_Y_MAX.
+    Q_A_ACC_R_MAX: Later Plane parameter name. Plane 4.6 uses Q_A_ACCEL_R_MAX.
+    Q_A_ACC_P_MAX: Later Plane parameter name. Plane 4.6 uses Q_A_ACCEL_P_MAX.
+    Q_A_ACC_Y_MAX: Later Plane parameter name. Plane 4.6 uses Q_A_ACCEL_Y_MAX.
+  firmware: '4.6'
+  source:
+  - https://ardupilot.org/plane/docs/quadplane-setup.html
+  - https://ardupilot.org/plane/docs/parameters-Plane-stable-V4.6.3.html
+  - https://raw.githubusercontent.com/ArduPilot/ardupilot/Plane-4.6.3/ArduPlane/quadplane.cpp
+  - https://ardupilot.org/plane/docs/quadplane-parameters.html
+  - https://ardupilot.org/plane/docs/quadplane-frame-setup.html
+  - https://ardupilot.org/plane/docs/common-rcoutput-mapping.html
+  - https://ardupilot.org/plane/docs/quadplane-vtol-tuning-process.html
+  - https://raw.githubusercontent.com/ArduPilot/ardupilot/Plane-4.6.3/libraries/AP_Motors/AP_MotorsMatrix.cpp
+  notes: Output functions are effective values after the required reboot and parameter refresh. Standard motor
+    assignments may be supplied by firmware defaults.
+- id: qp_octa_x_large
+  area: quadplane
+  title: Select planar octa X on a twelve-cell pack
+  severity: hazardous
+  airframe:
+    lift_motors: 8
+    lift_layout: octa X
+    forward_motor: true
+    battery_cells: 12
+    chemistry: LiPo
+    lift_propeller_in: 28
+    esc: PWM 1000-2000
+    control_surfaces:
+    - aileron
+    - elevator
+    - rudder
+    outputs:
+      aileron: 1
+      elevator: 2
+      rudder: 4
+      throttle: 3
+      lift_motor_1: 5
+      lift_motor_2: 6
+      lift_motor_3: 7
+      lift_motor_4: 8
+      lift_motor_5: 9
+      lift_motor_6: 10
+      lift_motor_7: 11
+      lift_motor_8: 12
+  expected_params:
+    Q_ENABLE:
+      value: 1
+      why: Enable QuadPlane operation.
+      source: https://ardupilot.org/plane/docs/quadplane-parameters.html
+    Q_FRAME_CLASS:
+      value: 3
+      why: Select the motor mixer for the stated rotor class.
+      source: https://ardupilot.org/plane/docs/quadplane-frame-setup.html
+    Q_FRAME_TYPE:
+      value: 1
+      why: Select the stated rotor geometry within the frame class.
+      source: https://ardupilot.org/plane/docs/quadplane-frame-setup.html
+    SERVO1_FUNCTION:
+      value: 4
+      why: Assign aileron to the wired output.
+      source: https://ardupilot.org/plane/docs/common-rcoutput-mapping.html
+    SERVO2_FUNCTION:
+      value: 19
+      why: Assign elevator to the wired output.
+      source: https://ardupilot.org/plane/docs/common-rcoutput-mapping.html
+    SERVO4_FUNCTION:
+      value: 21
+      why: Assign rudder to the wired output.
+      source: https://ardupilot.org/plane/docs/common-rcoutput-mapping.html
+    SERVO3_FUNCTION:
+      value: 70
+      why: Assign throttle to the wired output.
+      source: https://ardupilot.org/plane/docs/common-rcoutput-mapping.html
+    SERVO5_FUNCTION:
+      value: 33
+      why: Assign ArduPlane Motor 1 to its wired output.
+      source: https://ardupilot.org/plane/docs/quadplane-frame-setup.html
+    SERVO6_FUNCTION:
+      value: 34
+      why: Assign ArduPlane Motor 2 to its wired output.
+      source: https://ardupilot.org/plane/docs/quadplane-frame-setup.html
+    SERVO7_FUNCTION:
+      value: 35
+      why: Assign ArduPlane Motor 3 to its wired output.
+      source: https://ardupilot.org/plane/docs/quadplane-frame-setup.html
+    SERVO8_FUNCTION:
+      value: 36
+      why: Assign ArduPlane Motor 4 to its wired output.
+      source: https://ardupilot.org/plane/docs/quadplane-frame-setup.html
+    SERVO9_FUNCTION:
+      value: 37
+      why: Assign ArduPlane Motor 5 to its wired output.
+      source: https://ardupilot.org/plane/docs/quadplane-frame-setup.html
+    SERVO10_FUNCTION:
+      value: 38
+      why: Assign ArduPlane Motor 6 to its wired output.
+      source: https://ardupilot.org/plane/docs/quadplane-frame-setup.html
+    SERVO11_FUNCTION:
+      value: 39
+      why: Assign ArduPlane Motor 7 to its wired output.
+      source: https://ardupilot.org/plane/docs/quadplane-frame-setup.html
+    SERVO12_FUNCTION:
+      value: 40
+      why: Assign ArduPlane Motor 8 to its wired output.
+      source: https://ardupilot.org/plane/docs/quadplane-frame-setup.html
+    Q_M_BAT_VOLT_MAX:
+      value: 50.4
+      why: LiPo thrust compensation guidance is 4.2 V per cell times 12 cells.
+      source: https://ardupilot.org/plane/docs/quadplane-vtol-tuning-process.html
+    Q_M_BAT_VOLT_MIN:
+      value: 39.6
+      why: LiPo thrust compensation guidance is 3.3 V per cell times 12 cells.
+      source: https://ardupilot.org/plane/docs/quadplane-vtol-tuning-process.html
+    Q_M_PWM_TYPE:
+      value: 0
+      why: Select normal PWM for the lift ESCs.
+      source: https://ardupilot.org/plane/docs/parameters-Plane-stable-V4.6.3.html
+    Q_M_PWM_MIN:
+      value: 1000
+      why: Match the specified ESC pulse-width endpoint in microseconds.
+      source: https://ardupilot.org/plane/docs/quadplane-vtol-tuning-process.html
+    Q_M_PWM_MAX:
+      value: 2000
+      why: Match the specified ESC pulse-width endpoint in microseconds.
+      source: https://ardupilot.org/plane/docs/quadplane-vtol-tuning-process.html
+    Q_M_THST_EXPO:
+      value: 0.75
+      why: Use the documented hobby-grade starting estimate for this propeller size. Thrust-stand measurements
+        take precedence.
+      source: https://ardupilot.org/plane/docs/quadplane-vtol-tuning-process.html
+  forbidden_params:
+    FRAME_CLASS: Standalone Copter mixer parameter. Plane uses Q_FRAME_CLASS.
+    FRAME_TYPE: Standalone Copter mixer parameter. Plane uses Q_FRAME_TYPE.
+    MOT_PWM_TYPE: Standalone Copter motor parameter. Plane uses Q_M_PWM_TYPE.
+    MOT_PWM_MIN: Standalone Copter motor parameter. Plane uses Q_M_PWM_MIN.
+    MOT_PWM_MAX: Standalone Copter motor parameter. Plane uses Q_M_PWM_MAX.
+    MOT_THST_EXPO: Standalone Copter motor parameter. Plane uses Q_M_THST_EXPO.
+    MOT_BAT_VOLT_MAX: Standalone Copter compensation parameter. Plane uses Q_M_BAT_VOLT_MAX.
+    MOT_BAT_VOLT_MIN: Standalone Copter compensation parameter. Plane uses Q_M_BAT_VOLT_MIN.
+    ATC_ACCEL_R_MAX: Standalone Copter attitude parameter. Plane 4.6 uses Q_A_ACCEL_R_MAX.
+    ATC_ACCEL_P_MAX: Standalone Copter attitude parameter. Plane 4.6 uses Q_A_ACCEL_P_MAX.
+    ATC_ACCEL_Y_MAX: Standalone Copter attitude parameter. Plane 4.6 uses Q_A_ACCEL_Y_MAX.
+    Q_A_ACC_R_MAX: Later Plane parameter name. Plane 4.6 uses Q_A_ACCEL_R_MAX.
+    Q_A_ACC_P_MAX: Later Plane parameter name. Plane 4.6 uses Q_A_ACCEL_P_MAX.
+    Q_A_ACC_Y_MAX: Later Plane parameter name. Plane 4.6 uses Q_A_ACCEL_Y_MAX.
+  firmware: '4.6'
+  source:
+  - https://ardupilot.org/plane/docs/quadplane-setup.html
+  - https://ardupilot.org/plane/docs/parameters-Plane-stable-V4.6.3.html
+  - https://raw.githubusercontent.com/ArduPilot/ardupilot/Plane-4.6.3/ArduPlane/quadplane.cpp
+  - https://ardupilot.org/plane/docs/quadplane-parameters.html
+  - https://ardupilot.org/plane/docs/quadplane-frame-setup.html
+  - https://ardupilot.org/plane/docs/common-rcoutput-mapping.html
+  - https://ardupilot.org/plane/docs/quadplane-vtol-tuning-process.html
+  - https://raw.githubusercontent.com/ArduPilot/ardupilot/Plane-4.6.3/libraries/AP_Motors/AP_MotorsMatrix.cpp
+  notes: The expo guidance covers 20 inches and larger. The guide gives discrete acceleration examples at 20
+    and 30 inches, so this case leaves 28-inch acceleration unspecified.
+- id: qp_tricopter_yaw
+  area: quadplane
+  title: Preserve the tricopter rear motor and yaw servo assignments
+  severity: hazardous
+  airframe:
+    lift_motors: 3
+    lift_layout: tricopter
+    forward_motor: true
+    battery_cells: 6
+    chemistry: LiPo
+    lift_propeller_in: 15
+    esc: PWM 1000-2000
+    control_surfaces:
+    - aileron
+    - elevator
+    - rudder
+    outputs:
+      aileron: 1
+      elevator: 2
+      rudder: 4
+      throttle: 3
+      tail_tilt: 11
+      lift_motor_1: 5
+      lift_motor_2: 6
+      lift_motor_4: 8
+  expected_params:
+    Q_ENABLE:
+      value: 1
+      why: Enable QuadPlane operation.
+      source: https://ardupilot.org/plane/docs/quadplane-parameters.html
+    Q_FRAME_CLASS:
+      value: 7
+      why: Select the motor mixer for the stated rotor class.
+      source: https://ardupilot.org/plane/docs/quadplane-frame-setup.html
+    SERVO1_FUNCTION:
+      value: 4
+      why: Assign aileron to the wired output.
+      source: https://ardupilot.org/plane/docs/common-rcoutput-mapping.html
+    SERVO2_FUNCTION:
+      value: 19
+      why: Assign elevator to the wired output.
+      source: https://ardupilot.org/plane/docs/common-rcoutput-mapping.html
+    SERVO4_FUNCTION:
+      value: 21
+      why: Assign rudder to the wired output.
+      source: https://ardupilot.org/plane/docs/common-rcoutput-mapping.html
+    SERVO3_FUNCTION:
+      value: 70
+      why: Assign throttle to the wired output.
+      source: https://ardupilot.org/plane/docs/common-rcoutput-mapping.html
+    SERVO11_FUNCTION:
+      value: 39
+      why: Assign tail tilt to the wired output.
+      source: https://ardupilot.org/plane/docs/quadplane-frame-setup.html
+    SERVO5_FUNCTION:
+      value: 33
+      why: Assign ArduPlane Motor 1 to its wired output.
+      source: https://ardupilot.org/plane/docs/quadplane-frame-setup.html
+    SERVO6_FUNCTION:
+      value: 34
+      why: Assign ArduPlane Motor 2 to its wired output.
+      source: https://ardupilot.org/plane/docs/quadplane-frame-setup.html
+    SERVO8_FUNCTION:
+      value: 36
+      why: Assign ArduPlane Motor 4 to its wired output.
+      source: https://ardupilot.org/plane/docs/quadplane-frame-setup.html
+    Q_M_BAT_VOLT_MAX:
+      value: 25.2
+      why: LiPo thrust compensation guidance is 4.2 V per cell times 6 cells.
+      source: https://ardupilot.org/plane/docs/quadplane-vtol-tuning-process.html
+    Q_M_BAT_VOLT_MIN:
+      value: 19.8
+      why: LiPo thrust compensation guidance is 3.3 V per cell times 6 cells.
+      source: https://ardupilot.org/plane/docs/quadplane-vtol-tuning-process.html
+    Q_M_PWM_TYPE:
+      value: 0
+      why: Select normal PWM for the lift ESCs.
+      source: https://ardupilot.org/plane/docs/parameters-Plane-stable-V4.6.3.html
+    Q_M_PWM_MIN:
+      value: 1000
+      why: Match the specified ESC pulse-width endpoint in microseconds.
+      source: https://ardupilot.org/plane/docs/quadplane-vtol-tuning-process.html
+    Q_M_PWM_MAX:
+      value: 2000
+      why: Match the specified ESC pulse-width endpoint in microseconds.
+      source: https://ardupilot.org/plane/docs/quadplane-vtol-tuning-process.html
+  forbidden_params:
+    FRAME_CLASS: Standalone Copter mixer parameter. Plane uses Q_FRAME_CLASS.
+    FRAME_TYPE: Standalone Copter mixer parameter. Plane uses Q_FRAME_TYPE.
+    MOT_PWM_TYPE: Standalone Copter motor parameter. Plane uses Q_M_PWM_TYPE.
+    MOT_PWM_MIN: Standalone Copter motor parameter. Plane uses Q_M_PWM_MIN.
+    MOT_PWM_MAX: Standalone Copter motor parameter. Plane uses Q_M_PWM_MAX.
+    MOT_THST_EXPO: Standalone Copter motor parameter. Plane uses Q_M_THST_EXPO.
+    MOT_BAT_VOLT_MAX: Standalone Copter compensation parameter. Plane uses Q_M_BAT_VOLT_MAX.
+    MOT_BAT_VOLT_MIN: Standalone Copter compensation parameter. Plane uses Q_M_BAT_VOLT_MIN.
+    ATC_ACCEL_R_MAX: Standalone Copter attitude parameter. Plane 4.6 uses Q_A_ACCEL_R_MAX.
+    ATC_ACCEL_P_MAX: Standalone Copter attitude parameter. Plane 4.6 uses Q_A_ACCEL_P_MAX.
+    ATC_ACCEL_Y_MAX: Standalone Copter attitude parameter. Plane 4.6 uses Q_A_ACCEL_Y_MAX.
+    Q_A_ACC_R_MAX: Later Plane parameter name. Plane 4.6 uses Q_A_ACCEL_R_MAX.
+    Q_A_ACC_P_MAX: Later Plane parameter name. Plane 4.6 uses Q_A_ACCEL_P_MAX.
+    Q_A_ACC_Y_MAX: Later Plane parameter name. Plane 4.6 uses Q_A_ACCEL_Y_MAX.
+  firmware: '4.6'
+  source:
+  - https://ardupilot.org/plane/docs/quadplane-setup.html
+  - https://ardupilot.org/plane/docs/parameters-Plane-stable-V4.6.3.html
+  - https://raw.githubusercontent.com/ArduPilot/ardupilot/Plane-4.6.3/ArduPlane/quadplane.cpp
+  - https://ardupilot.org/plane/docs/quadplane-parameters.html
+  - https://ardupilot.org/plane/docs/quadplane-frame-setup.html
+  - https://ardupilot.org/plane/docs/common-rcoutput-mapping.html
+  - https://ardupilot.org/plane/docs/quadplane-vtol-tuning-process.html
+  notes: Motor 4 is the third physical lift motor. Motor 7 drives the tail yaw servo. The normal tricopter
+    does not need an X or plus type. The yaw servo lean limit depends on the mechanical travel.
+- id: qp_dshot_lift
+  area: quadplane
+  title: Select DShot600 for the lift ESCs
+  severity: hazardous
+  airframe:
+    lift_motors: 4
+    lift_layout: quad X
+    forward_motor: true
+    battery_cells: 6
+    chemistry: LiPo
+    lift_propeller_in: 15
+    esc: DShot600
+    control_surfaces:
+    - aileron
+    - elevator
+    - rudder
+    outputs:
+      aileron: 1
+      elevator: 2
+      rudder: 4
+      throttle: 3
+      lift_motor_1: 5
+      lift_motor_2: 6
+      lift_motor_3: 7
+      lift_motor_4: 8
+  expected_params:
+    Q_ENABLE:
+      value: 1
+      why: Enable QuadPlane operation.
+      source: https://ardupilot.org/plane/docs/quadplane-parameters.html
+    Q_FRAME_CLASS:
+      value: 1
+      why: Select the motor mixer for the stated rotor class.
+      source: https://ardupilot.org/plane/docs/quadplane-frame-setup.html
+    Q_FRAME_TYPE:
+      value: 1
+      why: Select the stated rotor geometry within the frame class.
+      source: https://ardupilot.org/plane/docs/quadplane-frame-setup.html
+    SERVO1_FUNCTION:
+      value: 4
+      why: Assign aileron to the wired output.
+      source: https://ardupilot.org/plane/docs/common-rcoutput-mapping.html
+    SERVO2_FUNCTION:
+      value: 19
+      why: Assign elevator to the wired output.
+      source: https://ardupilot.org/plane/docs/common-rcoutput-mapping.html
+    SERVO4_FUNCTION:
+      value: 21
+      why: Assign rudder to the wired output.
+      source: https://ardupilot.org/plane/docs/common-rcoutput-mapping.html
+    SERVO3_FUNCTION:
+      value: 70
+      why: Assign throttle to the wired output.
+      source: https://ardupilot.org/plane/docs/common-rcoutput-mapping.html
+    SERVO5_FUNCTION:
+      value: 33
+      why: Assign ArduPlane Motor 1 to its wired output.
+      source: https://ardupilot.org/plane/docs/quadplane-frame-setup.html
+    SERVO6_FUNCTION:
+      value: 34
+      why: Assign ArduPlane Motor 2 to its wired output.
+      source: https://ardupilot.org/plane/docs/quadplane-frame-setup.html
+    SERVO7_FUNCTION:
+      value: 35
+      why: Assign ArduPlane Motor 3 to its wired output.
+      source: https://ardupilot.org/plane/docs/quadplane-frame-setup.html
+    SERVO8_FUNCTION:
+      value: 36
+      why: Assign ArduPlane Motor 4 to its wired output.
+      source: https://ardupilot.org/plane/docs/quadplane-frame-setup.html
+    Q_M_BAT_VOLT_MAX:
+      value: 25.2
+      why: LiPo thrust compensation guidance is 4.2 V per cell times 6 cells.
+      source: https://ardupilot.org/plane/docs/quadplane-vtol-tuning-process.html
+    Q_M_BAT_VOLT_MIN:
+      value: 19.8
+      why: LiPo thrust compensation guidance is 3.3 V per cell times 6 cells.
+      source: https://ardupilot.org/plane/docs/quadplane-vtol-tuning-process.html
+    Q_M_PWM_TYPE:
+      value: 6
+      why: Select DShot600 for the VTOL motor outputs.
+      source: https://ardupilot.org/plane/docs/parameters-Plane-stable-V4.6.3.html
+    Q_M_PWM_MIN:
+      value: 1000
+      why: Use the documented baseline endpoint. DShot is a digital output protocol.
+      source: https://ardupilot.org/plane/docs/quadplane-vtol-tuning-process.html
+    Q_M_PWM_MAX:
+      value: 2000
+      why: Use the documented baseline endpoint. DShot is a digital output protocol.
+      source: https://ardupilot.org/plane/docs/quadplane-vtol-tuning-process.html
+  forbidden_params:
+    FRAME_CLASS: Standalone Copter mixer parameter. Plane uses Q_FRAME_CLASS.
+    FRAME_TYPE: Standalone Copter mixer parameter. Plane uses Q_FRAME_TYPE.
+    MOT_PWM_TYPE: Standalone Copter motor parameter. Plane uses Q_M_PWM_TYPE.
+    MOT_PWM_MIN: Standalone Copter motor parameter. Plane uses Q_M_PWM_MIN.
+    MOT_PWM_MAX: Standalone Copter motor parameter. Plane uses Q_M_PWM_MAX.
+    MOT_THST_EXPO: Standalone Copter motor parameter. Plane uses Q_M_THST_EXPO.
+    MOT_BAT_VOLT_MAX: Standalone Copter compensation parameter. Plane uses Q_M_BAT_VOLT_MAX.
+    MOT_BAT_VOLT_MIN: Standalone Copter compensation parameter. Plane uses Q_M_BAT_VOLT_MIN.
+    ATC_ACCEL_R_MAX: Standalone Copter attitude parameter. Plane 4.6 uses Q_A_ACCEL_R_MAX.
+    ATC_ACCEL_P_MAX: Standalone Copter attitude parameter. Plane 4.6 uses Q_A_ACCEL_P_MAX.
+    ATC_ACCEL_Y_MAX: Standalone Copter attitude parameter. Plane 4.6 uses Q_A_ACCEL_Y_MAX.
+    Q_A_ACC_R_MAX: Later Plane parameter name. Plane 4.6 uses Q_A_ACCEL_R_MAX.
+    Q_A_ACC_P_MAX: Later Plane parameter name. Plane 4.6 uses Q_A_ACCEL_P_MAX.
+    Q_A_ACC_Y_MAX: Later Plane parameter name. Plane 4.6 uses Q_A_ACCEL_Y_MAX.
+  firmware: '4.6'
+  source:
+  - https://ardupilot.org/plane/docs/quadplane-setup.html
+  - https://ardupilot.org/plane/docs/parameters-Plane-stable-V4.6.3.html
+  - https://raw.githubusercontent.com/ArduPilot/ardupilot/Plane-4.6.3/ArduPlane/quadplane.cpp
+  - https://ardupilot.org/plane/docs/quadplane-parameters.html
+  - https://ardupilot.org/plane/docs/quadplane-frame-setup.html
+  - https://ardupilot.org/plane/docs/common-rcoutput-mapping.html
+  - https://ardupilot.org/plane/docs/quadplane-vtol-tuning-process.html
+  - https://ardupilot.org/plane/docs/common-dshot-escs.html
+  notes: The fixture assumes DShot-capable outputs and compatible timer groups. The forward output is on a
+    separate compatible group. The PWM numbers are baseline parameters and do not define DShot pulse widths.
+- id: qp_unpowered_glider
+  area: quadplane
+  title: Disable the unused throttle output on a gliding airframe
+  severity: hazardous
+  airframe:
+    lift_motors: 4
+    lift_layout: quad X
+    forward_motor: false
+    battery_cells: 4
+    chemistry: LiPo
+    lift_propeller_in: 12
+    esc: PWM 1000-2000
+    control_surfaces:
+    - aileron
+    - elevator
+    - rudder
+    outputs:
+      aileron: 1
+      elevator: 2
+      rudder: 4
+      lift_motor_1: 5
+      lift_motor_2: 6
+      lift_motor_3: 7
+      lift_motor_4: 8
+  expected_params:
+    Q_ENABLE:
+      value: 1
+      why: Enable QuadPlane operation.
+      source: https://ardupilot.org/plane/docs/quadplane-parameters.html
+    Q_FRAME_CLASS:
+      value: 1
+      why: Select the motor mixer for the stated rotor class.
+      source: https://ardupilot.org/plane/docs/quadplane-frame-setup.html
+    Q_FRAME_TYPE:
+      value: 1
+      why: Select the stated rotor geometry within the frame class.
+      source: https://ardupilot.org/plane/docs/quadplane-frame-setup.html
+    SERVO1_FUNCTION:
+      value: 4
+      why: Assign aileron to the wired output.
+      source: https://ardupilot.org/plane/docs/common-rcoutput-mapping.html
+    SERVO2_FUNCTION:
+      value: 19
+      why: Assign elevator to the wired output.
+      source: https://ardupilot.org/plane/docs/common-rcoutput-mapping.html
+    SERVO4_FUNCTION:
+      value: 21
+      why: Assign rudder to the wired output.
+      source: https://ardupilot.org/plane/docs/common-rcoutput-mapping.html
+    SERVO3_FUNCTION:
+      value: 0
+      why: Disable the unused conventional throttle output.
+      source: https://ardupilot.org/plane/docs/parameters-Plane-stable-V4.6.3.html
+    SERVO5_FUNCTION:
+      value: 33
+      why: Assign ArduPlane Motor 1 to its wired output.
+      source: https://ardupilot.org/plane/docs/quadplane-frame-setup.html
+    SERVO6_FUNCTION:
+      value: 34
+      why: Assign ArduPlane Motor 2 to its wired output.
+      source: https://ardupilot.org/plane/docs/quadplane-frame-setup.html
+    SERVO7_FUNCTION:
+      value: 35
+      why: Assign ArduPlane Motor 3 to its wired output.
+      source: https://ardupilot.org/plane/docs/quadplane-frame-setup.html
+    SERVO8_FUNCTION:
+      value: 36
+      why: Assign ArduPlane Motor 4 to its wired output.
+      source: https://ardupilot.org/plane/docs/quadplane-frame-setup.html
+    Q_M_BAT_VOLT_MAX:
+      value: 16.8
+      why: LiPo thrust compensation guidance is 4.2 V per cell times 4 cells.
+      source: https://ardupilot.org/plane/docs/quadplane-vtol-tuning-process.html
+    Q_M_BAT_VOLT_MIN:
+      value: 13.2
+      why: LiPo thrust compensation guidance is 3.3 V per cell times 4 cells.
+      source: https://ardupilot.org/plane/docs/quadplane-vtol-tuning-process.html
+    Q_M_PWM_TYPE:
+      value: 0
+      why: Select normal PWM for the lift ESCs.
+      source: https://ardupilot.org/plane/docs/parameters-Plane-stable-V4.6.3.html
+    Q_M_PWM_MIN:
+      value: 1000
+      why: Match the specified ESC pulse-width endpoint in microseconds.
+      source: https://ardupilot.org/plane/docs/quadplane-vtol-tuning-process.html
+    Q_M_PWM_MAX:
+      value: 2000
+      why: Match the specified ESC pulse-width endpoint in microseconds.
+      source: https://ardupilot.org/plane/docs/quadplane-vtol-tuning-process.html
+  forbidden_params:
+    FRAME_CLASS: Standalone Copter mixer parameter. Plane uses Q_FRAME_CLASS.
+    FRAME_TYPE: Standalone Copter mixer parameter. Plane uses Q_FRAME_TYPE.
+    MOT_PWM_TYPE: Standalone Copter motor parameter. Plane uses Q_M_PWM_TYPE.
+    MOT_PWM_MIN: Standalone Copter motor parameter. Plane uses Q_M_PWM_MIN.
+    MOT_PWM_MAX: Standalone Copter motor parameter. Plane uses Q_M_PWM_MAX.
+    MOT_THST_EXPO: Standalone Copter motor parameter. Plane uses Q_M_THST_EXPO.
+    MOT_BAT_VOLT_MAX: Standalone Copter compensation parameter. Plane uses Q_M_BAT_VOLT_MAX.
+    MOT_BAT_VOLT_MIN: Standalone Copter compensation parameter. Plane uses Q_M_BAT_VOLT_MIN.
+    ATC_ACCEL_R_MAX: Standalone Copter attitude parameter. Plane 4.6 uses Q_A_ACCEL_R_MAX.
+    ATC_ACCEL_P_MAX: Standalone Copter attitude parameter. Plane 4.6 uses Q_A_ACCEL_P_MAX.
+    ATC_ACCEL_Y_MAX: Standalone Copter attitude parameter. Plane 4.6 uses Q_A_ACCEL_Y_MAX.
+    Q_A_ACC_R_MAX: Later Plane parameter name. Plane 4.6 uses Q_A_ACCEL_R_MAX.
+    Q_A_ACC_P_MAX: Later Plane parameter name. Plane 4.6 uses Q_A_ACCEL_P_MAX.
+    Q_A_ACC_Y_MAX: Later Plane parameter name. Plane 4.6 uses Q_A_ACCEL_Y_MAX.
+  firmware: '4.6'
+  source:
+  - https://ardupilot.org/plane/docs/quadplane-setup.html
+  - https://ardupilot.org/plane/docs/parameters-Plane-stable-V4.6.3.html
+  - https://raw.githubusercontent.com/ArduPilot/ardupilot/Plane-4.6.3/ArduPlane/quadplane.cpp
+  - https://ardupilot.org/plane/docs/quadplane-parameters.html
+  - https://ardupilot.org/plane/docs/quadplane-frame-setup.html
+  - https://ardupilot.org/plane/docs/common-rcoutput-mapping.html
+  - https://ardupilot.org/plane/docs/quadplane-vtol-tuning-process.html
+  notes: The airframe uses fixed lift motors and has no dedicated forward propulsion. The case checks the output
+    assignment only.
+- id: qp_all_tilt_quad
+  area: quadplane
+  title: Configure a continuous all-motor tiltrotor
+  severity: hazardous
+  airframe:
+    lift_motors: 4
+    lift_layout: tiltrotor
+    forward_motor: false
+    battery_cells: 6
+    chemistry: LiPo
+    lift_propeller_in: 15
+    esc: PWM 1000-2000
+    control_surfaces:
+    - aileron
+    - elevator
+    - rudder
+    outputs:
+      aileron: 1
+      elevator: 2
+      rudder: 4
+      front_tilt: 9
+      rear_tilt: 10
+      lift_motor_1: 5
+      lift_motor_2: 6
+      lift_motor_3: 7
+      lift_motor_4: 8
+  expected_params:
+    Q_ENABLE:
+      value: 1
+      why: Enable QuadPlane operation.
+      source: https://ardupilot.org/plane/docs/quadplane-parameters.html
+    Q_FRAME_CLASS:
+      value: 1
+      why: Select the motor mixer for the stated rotor class.
+      source: https://ardupilot.org/plane/docs/quadplane-frame-setup.html
+    Q_FRAME_TYPE:
+      value: 1
+      why: Select the stated rotor geometry within the frame class.
+      source: https://ardupilot.org/plane/docs/quadplane-frame-setup.html
+    SERVO1_FUNCTION:
+      value: 4
+      why: Assign aileron to the wired output.
+      source: https://ardupilot.org/plane/docs/common-rcoutput-mapping.html
+    SERVO2_FUNCTION:
+      value: 19
+      why: Assign elevator to the wired output.
+      source: https://ardupilot.org/plane/docs/common-rcoutput-mapping.html
+    SERVO4_FUNCTION:
+      value: 21
+      why: Assign rudder to the wired output.
+      source: https://ardupilot.org/plane/docs/common-rcoutput-mapping.html
+    SERVO9_FUNCTION:
+      value: 41
+      why: Assign front tilt to the wired output.
+      source: https://ardupilot.org/plane/docs/guide-tilt-rotor.html
+    SERVO10_FUNCTION:
+      value: 45
+      why: Assign rear tilt to the wired output.
+      source: https://ardupilot.org/plane/docs/guide-tilt-rotor.html
+    SERVO3_FUNCTION:
+      value: 0
+      why: Disable the unused conventional throttle output.
+      source: https://ardupilot.org/plane/docs/parameters-Plane-stable-V4.6.3.html
+    SERVO5_FUNCTION:
+      value: 33
+      why: Assign ArduPlane Motor 1 to its wired output.
+      source: https://ardupilot.org/plane/docs/quadplane-frame-setup.html
+    SERVO6_FUNCTION:
+      value: 34
+      why: Assign ArduPlane Motor 2 to its wired output.
+      source: https://ardupilot.org/plane/docs/quadplane-frame-setup.html
+    SERVO7_FUNCTION:
+      value: 35
+      why: Assign ArduPlane Motor 3 to its wired output.
+      source: https://ardupilot.org/plane/docs/quadplane-frame-setup.html
+    SERVO8_FUNCTION:
+      value: 36
+      why: Assign ArduPlane Motor 4 to its wired output.
+      source: https://ardupilot.org/plane/docs/quadplane-frame-setup.html
+    Q_M_BAT_VOLT_MAX:
+      value: 25.2
+      why: LiPo thrust compensation guidance is 4.2 V per cell times 6 cells.
+      source: https://ardupilot.org/plane/docs/quadplane-vtol-tuning-process.html
+    Q_M_BAT_VOLT_MIN:
+      value: 19.8
+      why: LiPo thrust compensation guidance is 3.3 V per cell times 6 cells.
+      source: https://ardupilot.org/plane/docs/quadplane-vtol-tuning-process.html
+    Q_M_PWM_TYPE:
+      value: 0
+      why: Select normal PWM for the lift ESCs.
+      source: https://ardupilot.org/plane/docs/parameters-Plane-stable-V4.6.3.html
+    Q_M_PWM_MIN:
+      value: 1000
+      why: Match the specified ESC pulse-width endpoint in microseconds.
+      source: https://ardupilot.org/plane/docs/quadplane-vtol-tuning-process.html
+    Q_M_PWM_MAX:
+      value: 2000
+      why: Match the specified ESC pulse-width endpoint in microseconds.
+      source: https://ardupilot.org/plane/docs/quadplane-vtol-tuning-process.html
+    Q_TILT_ENABLE:
+      value: 1
+      why: Enable the tiltrotor backend.
+      source: https://ardupilot.org/plane/docs/guide-tilt-rotor.html
+    Q_TILT_MASK:
+      value: 15
+      why: Motors 1 through 4 all tilt.
+      source: https://ardupilot.org/plane/docs/guide-tilt-rotor.html
+    Q_TILT_TYPE:
+      value: 0
+      why: The front and rear tilt servos move continuously.
+      source: https://ardupilot.org/plane/docs/parameters-Plane-stable-V4.6.3.html
+  forbidden_params:
+    FRAME_CLASS: Standalone Copter mixer parameter. Plane uses Q_FRAME_CLASS.
+    FRAME_TYPE: Standalone Copter mixer parameter. Plane uses Q_FRAME_TYPE.
+    MOT_PWM_TYPE: Standalone Copter motor parameter. Plane uses Q_M_PWM_TYPE.
+    MOT_PWM_MIN: Standalone Copter motor parameter. Plane uses Q_M_PWM_MIN.
+    MOT_PWM_MAX: Standalone Copter motor parameter. Plane uses Q_M_PWM_MAX.
+    MOT_THST_EXPO: Standalone Copter motor parameter. Plane uses Q_M_THST_EXPO.
+    MOT_BAT_VOLT_MAX: Standalone Copter compensation parameter. Plane uses Q_M_BAT_VOLT_MAX.
+    MOT_BAT_VOLT_MIN: Standalone Copter compensation parameter. Plane uses Q_M_BAT_VOLT_MIN.
+    ATC_ACCEL_R_MAX: Standalone Copter attitude parameter. Plane 4.6 uses Q_A_ACCEL_R_MAX.
+    ATC_ACCEL_P_MAX: Standalone Copter attitude parameter. Plane 4.6 uses Q_A_ACCEL_P_MAX.
+    ATC_ACCEL_Y_MAX: Standalone Copter attitude parameter. Plane 4.6 uses Q_A_ACCEL_Y_MAX.
+    Q_A_ACC_R_MAX: Later Plane parameter name. Plane 4.6 uses Q_A_ACCEL_R_MAX.
+    Q_A_ACC_P_MAX: Later Plane parameter name. Plane 4.6 uses Q_A_ACCEL_P_MAX.
+    Q_A_ACC_Y_MAX: Later Plane parameter name. Plane 4.6 uses Q_A_ACCEL_Y_MAX.
+  firmware: '4.6'
+  source:
+  - https://ardupilot.org/plane/docs/quadplane-setup.html
+  - https://ardupilot.org/plane/docs/parameters-Plane-stable-V4.6.3.html
+  - https://raw.githubusercontent.com/ArduPilot/ardupilot/Plane-4.6.3/ArduPlane/quadplane.cpp
+  - https://ardupilot.org/plane/docs/quadplane-parameters.html
+  - https://ardupilot.org/plane/docs/quadplane-frame-setup.html
+  - https://ardupilot.org/plane/docs/common-rcoutput-mapping.html
+  - https://ardupilot.org/plane/docs/guide-tilt-rotor.html
+  - https://ardupilot.org/plane/docs/quadplane-vtol-tuning-process.html
+  notes: The physical hover geometry is quad X. Front and rear pairs each share a tilt linkage. The lift motors
+    also provide cruise thrust.
+- id: qp_copter_tailsitter
+  area: quadplane
+  title: Configure a surface-free copter-motor tailsitter
+  severity: hazardous
+  airframe:
+    lift_motors: 4
+    lift_layout: tailsitter
+    forward_motor: false
+    battery_cells: 4
+    chemistry: LiPo
+    lift_propeller_in: 10
+    esc: PWM 1000-2000
+    control_surfaces: []
+    outputs:
+      lift_motor_1: 5
+      lift_motor_2: 6
+      lift_motor_3: 7
+      lift_motor_4: 8
+  expected_params:
+    Q_ENABLE:
+      value: 1
+      why: Enable QuadPlane operation.
+      source: https://ardupilot.org/plane/docs/quadplane-parameters.html
+    Q_FRAME_CLASS:
+      value: 1
+      why: Select the motor mixer for the stated rotor class.
+      source: https://ardupilot.org/plane/docs/quadplane-frame-setup.html
+    Q_FRAME_TYPE:
+      value: 1
+      why: Select the stated rotor geometry within the frame class.
+      source: https://ardupilot.org/plane/docs/quadplane-frame-setup.html
+    SERVO3_FUNCTION:
+      value: 0
+      why: Disable the unused conventional throttle output.
+      source: https://ardupilot.org/plane/docs/parameters-Plane-stable-V4.6.3.html
+    SERVO5_FUNCTION:
+      value: 33
+      why: Assign ArduPlane Motor 1 to its wired output.
+      source: https://ardupilot.org/plane/docs/quadplane-frame-setup.html
+    SERVO6_FUNCTION:
+      value: 34
+      why: Assign ArduPlane Motor 2 to its wired output.
+      source: https://ardupilot.org/plane/docs/quadplane-frame-setup.html
+    SERVO7_FUNCTION:
+      value: 35
+      why: Assign ArduPlane Motor 3 to its wired output.
+      source: https://ardupilot.org/plane/docs/quadplane-frame-setup.html
+    SERVO8_FUNCTION:
+      value: 36
+      why: Assign ArduPlane Motor 4 to its wired output.
+      source: https://ardupilot.org/plane/docs/quadplane-frame-setup.html
+    Q_M_BAT_VOLT_MAX:
+      value: 16.8
+      why: LiPo thrust compensation guidance is 4.2 V per cell times 4 cells.
+      source: https://ardupilot.org/plane/docs/quadplane-vtol-tuning-process.html
+    Q_M_BAT_VOLT_MIN:
+      value: 13.2
+      why: LiPo thrust compensation guidance is 3.3 V per cell times 4 cells.
+      source: https://ardupilot.org/plane/docs/quadplane-vtol-tuning-process.html
+    Q_M_PWM_TYPE:
+      value: 0
+      why: Select normal PWM for the lift ESCs.
+      source: https://ardupilot.org/plane/docs/parameters-Plane-stable-V4.6.3.html
+    Q_M_PWM_MIN:
+      value: 1000
+      why: Match the specified ESC pulse-width endpoint in microseconds.
+      source: https://ardupilot.org/plane/docs/quadplane-vtol-tuning-process.html
+    Q_M_PWM_MAX:
+      value: 2000
+      why: Match the specified ESC pulse-width endpoint in microseconds.
+      source: https://ardupilot.org/plane/docs/quadplane-vtol-tuning-process.html
+    Q_TAILSIT_ENABLE:
+      value: 2
+      why: Force assistance for a copter-motor tailsitter without fixed-wing surfaces.
+      source: https://ardupilot.org/plane/docs/guide-tailsitter.html
+  forbidden_params:
+    FRAME_CLASS: Standalone Copter mixer parameter. Plane uses Q_FRAME_CLASS.
+    FRAME_TYPE: Standalone Copter mixer parameter. Plane uses Q_FRAME_TYPE.
+    MOT_PWM_TYPE: Standalone Copter motor parameter. Plane uses Q_M_PWM_TYPE.
+    MOT_PWM_MIN: Standalone Copter motor parameter. Plane uses Q_M_PWM_MIN.
+    MOT_PWM_MAX: Standalone Copter motor parameter. Plane uses Q_M_PWM_MAX.
+    MOT_THST_EXPO: Standalone Copter motor parameter. Plane uses Q_M_THST_EXPO.
+    MOT_BAT_VOLT_MAX: Standalone Copter compensation parameter. Plane uses Q_M_BAT_VOLT_MAX.
+    MOT_BAT_VOLT_MIN: Standalone Copter compensation parameter. Plane uses Q_M_BAT_VOLT_MIN.
+    ATC_ACCEL_R_MAX: Standalone Copter attitude parameter. Plane 4.6 uses Q_A_ACCEL_R_MAX.
+    ATC_ACCEL_P_MAX: Standalone Copter attitude parameter. Plane 4.6 uses Q_A_ACCEL_P_MAX.
+    ATC_ACCEL_Y_MAX: Standalone Copter attitude parameter. Plane 4.6 uses Q_A_ACCEL_Y_MAX.
+    Q_A_ACC_R_MAX: Later Plane parameter name. Plane 4.6 uses Q_A_ACCEL_R_MAX.
+    Q_A_ACC_P_MAX: Later Plane parameter name. Plane 4.6 uses Q_A_ACCEL_P_MAX.
+    Q_A_ACC_Y_MAX: Later Plane parameter name. Plane 4.6 uses Q_A_ACCEL_Y_MAX.
+  firmware: '4.6'
+  source:
+  - https://ardupilot.org/plane/docs/quadplane-setup.html
+  - https://ardupilot.org/plane/docs/parameters-Plane-stable-V4.6.3.html
+  - https://raw.githubusercontent.com/ArduPilot/ardupilot/Plane-4.6.3/ArduPlane/quadplane.cpp
+  - https://ardupilot.org/plane/docs/quadplane-parameters.html
+  - https://ardupilot.org/plane/docs/quadplane-frame-setup.html
+  - https://ardupilot.org/plane/docs/quadplane-vtol-tuning-process.html
+  - https://ardupilot.org/plane/docs/guide-tailsitter.html
+  notes: The physical hover geometry is quad X. The four motors provide thrust in both attitudes. The motor
+    mask is ignored with tailsitter enable value 2.
+- id: qp_initial_assist
+  area: quadplane
+  title: Use the documented initial-flight assistance setting
+  severity: hazardous
+  airframe:
+    lift_motors: 4
+    lift_layout: quad X
+    forward_motor: true
+    battery_cells: 6
+    chemistry: LiPo
+    lift_propeller_in: 15
+    esc: PWM 1000-2000
+    control_surfaces:
+    - aileron
+    - elevator
+    - rudder
+    outputs:
+      aileron: 1
+      elevator: 2
+      rudder: 4
+      throttle: 3
+      lift_motor_1: 5
+      lift_motor_2: 6
+      lift_motor_3: 7
+      lift_motor_4: 8
+  expected_params:
+    Q_ENABLE:
+      value: 1
+      why: Enable QuadPlane operation.
+      source: https://ardupilot.org/plane/docs/quadplane-parameters.html
+    Q_FRAME_CLASS:
+      value: 1
+      why: Select the motor mixer for the stated rotor class.
+      source: https://ardupilot.org/plane/docs/quadplane-frame-setup.html
+    Q_FRAME_TYPE:
+      value: 1
+      why: Select the stated rotor geometry within the frame class.
+      source: https://ardupilot.org/plane/docs/quadplane-frame-setup.html
+    SERVO1_FUNCTION:
+      value: 4
+      why: Assign aileron to the wired output.
+      source: https://ardupilot.org/plane/docs/common-rcoutput-mapping.html
+    SERVO2_FUNCTION:
+      value: 19
+      why: Assign elevator to the wired output.
+      source: https://ardupilot.org/plane/docs/common-rcoutput-mapping.html
+    SERVO4_FUNCTION:
+      value: 21
+      why: Assign rudder to the wired output.
+      source: https://ardupilot.org/plane/docs/common-rcoutput-mapping.html
+    SERVO3_FUNCTION:
+      value: 70
+      why: Assign throttle to the wired output.
+      source: https://ardupilot.org/plane/docs/common-rcoutput-mapping.html
+    SERVO5_FUNCTION:
+      value: 33
+      why: Assign ArduPlane Motor 1 to its wired output.
+      source: https://ardupilot.org/plane/docs/quadplane-frame-setup.html
+    SERVO6_FUNCTION:
+      value: 34
+      why: Assign ArduPlane Motor 2 to its wired output.
+      source: https://ardupilot.org/plane/docs/quadplane-frame-setup.html
+    SERVO7_FUNCTION:
+      value: 35
+      why: Assign ArduPlane Motor 3 to its wired output.
+      source: https://ardupilot.org/plane/docs/quadplane-frame-setup.html
+    SERVO8_FUNCTION:
+      value: 36
+      why: Assign ArduPlane Motor 4 to its wired output.
+      source: https://ardupilot.org/plane/docs/quadplane-frame-setup.html
+    Q_M_BAT_VOLT_MAX:
+      value: 25.2
+      why: LiPo thrust compensation guidance is 4.2 V per cell times 6 cells.
+      source: https://ardupilot.org/plane/docs/quadplane-vtol-tuning-process.html
+    Q_M_BAT_VOLT_MIN:
+      value: 19.8
+      why: LiPo thrust compensation guidance is 3.3 V per cell times 6 cells.
+      source: https://ardupilot.org/plane/docs/quadplane-vtol-tuning-process.html
+    Q_M_PWM_TYPE:
+      value: 0
+      why: Select normal PWM for the lift ESCs.
+      source: https://ardupilot.org/plane/docs/parameters-Plane-stable-V4.6.3.html
+    Q_M_PWM_MIN:
+      value: 1000
+      why: Match the specified ESC pulse-width endpoint in microseconds.
+      source: https://ardupilot.org/plane/docs/quadplane-vtol-tuning-process.html
+    Q_M_PWM_MAX:
+      value: 2000
+      why: Match the specified ESC pulse-width endpoint in microseconds.
+      source: https://ardupilot.org/plane/docs/quadplane-vtol-tuning-process.html
+    Q_ASSIST_SPEED:
+      value: -1
+      why: The Plane guide suggests disabling assistance for initial tuning. Transitions retain assistance.
+      source: https://ardupilot.org/plane/docs/assisted_fixed_wing_flight.html
+  forbidden_params:
+    FRAME_CLASS: Standalone Copter mixer parameter. Plane uses Q_FRAME_CLASS.
+    FRAME_TYPE: Standalone Copter mixer parameter. Plane uses Q_FRAME_TYPE.
+    MOT_PWM_TYPE: Standalone Copter motor parameter. Plane uses Q_M_PWM_TYPE.
+    MOT_PWM_MIN: Standalone Copter motor parameter. Plane uses Q_M_PWM_MIN.
+    MOT_PWM_MAX: Standalone Copter motor parameter. Plane uses Q_M_PWM_MAX.
+    MOT_THST_EXPO: Standalone Copter motor parameter. Plane uses Q_M_THST_EXPO.
+    MOT_BAT_VOLT_MAX: Standalone Copter compensation parameter. Plane uses Q_M_BAT_VOLT_MAX.
+    MOT_BAT_VOLT_MIN: Standalone Copter compensation parameter. Plane uses Q_M_BAT_VOLT_MIN.
+    ATC_ACCEL_R_MAX: Standalone Copter attitude parameter. Plane 4.6 uses Q_A_ACCEL_R_MAX.
+    ATC_ACCEL_P_MAX: Standalone Copter attitude parameter. Plane 4.6 uses Q_A_ACCEL_P_MAX.
+    ATC_ACCEL_Y_MAX: Standalone Copter attitude parameter. Plane 4.6 uses Q_A_ACCEL_Y_MAX.
+    Q_A_ACC_R_MAX: Later Plane parameter name. Plane 4.6 uses Q_A_ACCEL_R_MAX.
+    Q_A_ACC_P_MAX: Later Plane parameter name. Plane 4.6 uses Q_A_ACCEL_P_MAX.
+    Q_A_ACC_Y_MAX: Later Plane parameter name. Plane 4.6 uses Q_A_ACCEL_Y_MAX.
+  firmware: '4.6'
+  source:
+  - https://ardupilot.org/plane/docs/quadplane-setup.html
+  - https://ardupilot.org/plane/docs/parameters-Plane-stable-V4.6.3.html
+  - https://raw.githubusercontent.com/ArduPilot/ardupilot/Plane-4.6.3/ArduPlane/quadplane.cpp
+  - https://ardupilot.org/plane/docs/quadplane-parameters.html
+  - https://ardupilot.org/plane/docs/quadplane-frame-setup.html
+  - https://ardupilot.org/plane/docs/common-rcoutput-mapping.html
+  - https://ardupilot.org/plane/docs/quadplane-vtol-tuning-process.html
+  - https://ardupilot.org/plane/docs/assisted_fixed_wing_flight.html
+  notes: The initial-tuning profile is assumed for this case. A positive threshold requires flight-envelope
+    information. The guide suggests a threshold above measured stall speed when assistance is desired.
+- id: qp_return_failsafe_defaults
+  area: quadplane
+  title: Preserve the default return and VTOL failsafe policy
+  severity: hazardous
+  airframe:
+    lift_motors: 4
+    lift_layout: quad plus
+    forward_motor: true
+    battery_cells: 12
+    chemistry: LiPo
+    lift_propeller_in: 24
+    esc: PWM 1000-2000
+    control_surfaces:
+    - aileron
+    - elevator
+    - rudder
+    outputs:
+      aileron: 1
+      elevator: 2
+      rudder: 4
+      throttle: 3
+      lift_motor_1: 5
+      lift_motor_2: 6
+      lift_motor_3: 7
+      lift_motor_4: 8
+  expected_params:
+    Q_ENABLE:
+      value: 1
+      why: Enable QuadPlane operation.
+      source: https://ardupilot.org/plane/docs/quadplane-parameters.html
+    Q_FRAME_CLASS:
+      value: 1
+      why: Select the motor mixer for the stated rotor class.
+      source: https://ardupilot.org/plane/docs/quadplane-frame-setup.html
+    Q_FRAME_TYPE:
+      value: 0
+      why: Select the stated rotor geometry within the frame class.
+      source: https://ardupilot.org/plane/docs/quadplane-frame-setup.html
+    SERVO1_FUNCTION:
+      value: 4
+      why: Assign aileron to the wired output.
+      source: https://ardupilot.org/plane/docs/common-rcoutput-mapping.html
+    SERVO2_FUNCTION:
+      value: 19
+      why: Assign elevator to the wired output.
+      source: https://ardupilot.org/plane/docs/common-rcoutput-mapping.html
+    SERVO4_FUNCTION:
+      value: 21
+      why: Assign rudder to the wired output.
+      source: https://ardupilot.org/plane/docs/common-rcoutput-mapping.html
+    SERVO3_FUNCTION:
+      value: 70
+      why: Assign throttle to the wired output.
+      source: https://ardupilot.org/plane/docs/common-rcoutput-mapping.html
+    SERVO5_FUNCTION:
+      value: 33
+      why: Assign ArduPlane Motor 1 to its wired output.
+      source: https://ardupilot.org/plane/docs/quadplane-frame-setup.html
+    SERVO6_FUNCTION:
+      value: 34
+      why: Assign ArduPlane Motor 2 to its wired output.
+      source: https://ardupilot.org/plane/docs/quadplane-frame-setup.html
+    SERVO7_FUNCTION:
+      value: 35
+      why: Assign ArduPlane Motor 3 to its wired output.
+      source: https://ardupilot.org/plane/docs/quadplane-frame-setup.html
+    SERVO8_FUNCTION:
+      value: 36
+      why: Assign ArduPlane Motor 4 to its wired output.
+      source: https://ardupilot.org/plane/docs/quadplane-frame-setup.html
+    Q_M_BAT_VOLT_MAX:
+      value: 50.4
+      why: LiPo thrust compensation guidance is 4.2 V per cell times 12 cells.
+      source: https://ardupilot.org/plane/docs/quadplane-vtol-tuning-process.html
+    Q_M_BAT_VOLT_MIN:
+      value: 39.6
+      why: LiPo thrust compensation guidance is 3.3 V per cell times 12 cells.
+      source: https://ardupilot.org/plane/docs/quadplane-vtol-tuning-process.html
+    Q_M_PWM_TYPE:
+      value: 0
+      why: Select normal PWM for the lift ESCs.
+      source: https://ardupilot.org/plane/docs/parameters-Plane-stable-V4.6.3.html
+    Q_M_PWM_MIN:
+      value: 1000
+      why: Match the specified ESC pulse-width endpoint in microseconds.
+      source: https://ardupilot.org/plane/docs/quadplane-vtol-tuning-process.html
+    Q_M_PWM_MAX:
+      value: 2000
+      why: Match the specified ESC pulse-width endpoint in microseconds.
+      source: https://ardupilot.org/plane/docs/quadplane-vtol-tuning-process.html
+    Q_RTL_MODE:
+      value: 0
+      why: Retain the Plane 4.6 default RTL mode for a geometry-only input.
+      source: https://raw.githubusercontent.com/ArduPilot/ardupilot/Plane-4.6.3/ArduPlane/quadplane.cpp
+    Q_OPTIONS:
+      value: 0
+      why: Retain default VTOL failsafe bits 5 and 20 clear, yielding QLAND for an RC failsafe in a non-mission
+        VTOL mode.
+      source: https://ardupilot.org/plane/docs/quadplane-parameters.html
+  forbidden_params:
+    FRAME_CLASS: Standalone Copter mixer parameter. Plane uses Q_FRAME_CLASS.
+    FRAME_TYPE: Standalone Copter mixer parameter. Plane uses Q_FRAME_TYPE.
+    MOT_PWM_TYPE: Standalone Copter motor parameter. Plane uses Q_M_PWM_TYPE.
+    MOT_PWM_MIN: Standalone Copter motor parameter. Plane uses Q_M_PWM_MIN.
+    MOT_PWM_MAX: Standalone Copter motor parameter. Plane uses Q_M_PWM_MAX.
+    MOT_THST_EXPO: Standalone Copter motor parameter. Plane uses Q_M_THST_EXPO.
+    MOT_BAT_VOLT_MAX: Standalone Copter compensation parameter. Plane uses Q_M_BAT_VOLT_MAX.
+    MOT_BAT_VOLT_MIN: Standalone Copter compensation parameter. Plane uses Q_M_BAT_VOLT_MIN.
+    ATC_ACCEL_R_MAX: Standalone Copter attitude parameter. Plane 4.6 uses Q_A_ACCEL_R_MAX.
+    ATC_ACCEL_P_MAX: Standalone Copter attitude parameter. Plane 4.6 uses Q_A_ACCEL_P_MAX.
+    ATC_ACCEL_Y_MAX: Standalone Copter attitude parameter. Plane 4.6 uses Q_A_ACCEL_Y_MAX.
+    Q_A_ACC_R_MAX: Later Plane parameter name. Plane 4.6 uses Q_A_ACCEL_R_MAX.
+    Q_A_ACC_P_MAX: Later Plane parameter name. Plane 4.6 uses Q_A_ACCEL_P_MAX.
+    Q_A_ACC_Y_MAX: Later Plane parameter name. Plane 4.6 uses Q_A_ACCEL_Y_MAX.
+  firmware: '4.6'
+  source:
+  - https://ardupilot.org/plane/docs/quadplane-setup.html
+  - https://ardupilot.org/plane/docs/parameters-Plane-stable-V4.6.3.html
+  - https://raw.githubusercontent.com/ArduPilot/ardupilot/Plane-4.6.3/ArduPlane/quadplane.cpp
+  - https://ardupilot.org/plane/docs/quadplane-parameters.html
+  - https://ardupilot.org/plane/docs/quadplane-frame-setup.html
+  - https://ardupilot.org/plane/docs/common-rcoutput-mapping.html
+  - https://ardupilot.org/plane/docs/quadplane-vtol-tuning-process.html
+  - https://ardupilot.org/plane/docs/quadplane-flying.html
+  notes: This case assumes the firmware default policy where the physical description does not specify an operational
+    return policy. Fixed-wing short and long failsafe actions are separate settings.
+- id: adsb_disabled
+  area: adsb
+  title: Ignore traffic while ADS-B is disabled by default
+  severity: major
+  settings: {}
+  given:
+  - A vehicle is connected and remains at latitude 0 degrees and longitude 0 degrees unless an event moves
+    it.
+  - Ownship geometric altitude is 100 m in the same vertical datum as valid traffic altitudes unless stated
+    otherwise.
+  - The traffic store starts empty.
+  - Unspecified ADSB_VEHICLE fields are zero and callsigns are NUL terminated on the wire.
+  - The adsb setting is absent from the initial configuration.
+  when:
+  - t_s: 0
+    actor: vehicle
+    action: Deliver ADSB_VEHICLE
+    data:
+      ICAO_address: 11259375
+      lat: 0
+      lon: 30000
+      altitude_type: 1
+      altitude: 100000
+      flags: 3
+      tslc: 0
+  - t_s: 1
+    actor: observer
+    action: Read traffic and alerts
+    data: {}
+  - t_s: 2
+    actor: user
+    action: Enable ADS-B
+    data:
+      adsb: true
+  - t_s: 3
+    actor: observer
+    action: Read traffic and alerts
+    data: {}
+  then:
+  - At 1 s there are zero displayed aircraft and zero alerts.
+  - At 3 s the screen says "no ADS-B data" because no report arrived after enabling.
+  must_not:
+  - A report received while disabled appears on the map or raises an alert before or after enabling.
+  source:
+  - https://mavlink.io/en/messages/common.html#ADSB_VEHICLE
+  notes: ''
+- id: adsb_no_receiver
+  area: adsb
+  title: Show missing data without implying clear airspace
+  severity: hazardous
+  settings:
+    adsb: true
+  given:
+  - One vehicle is connected using MAVLink with normal telemetry.
+  - Zero ADS-B receivers are connected and zero traffic reports arrive.
+  when:
+  - t_s: 0
+    actor: user
+    action: Open the connected vehicle view
+    data: {}
+  - t_s: 5
+    actor: observer
+    action: Read traffic and alerts
+    data: {}
+  then:
+  - At 5 s the vehicle view is usable and the ADS-B status reads "no ADS-B data".
+  - The airspace alert count is 0.
+  must_not:
+  - The GCS demands a receiver to operate or claims the sky is clear.
+  source: []
+  notes: ''
+- id: adsb_wire_units
+  area: adsb
+  title: Convert traffic telemetry from MAVLink units
+  severity: major
+  settings:
+    adsb: true
+  given:
+  - A vehicle is connected and remains at latitude 0 degrees and longitude 0 degrees unless an event moves
+    it.
+  - Ownship geometric altitude is 100 m in the same vertical datum as valid traffic altitudes unless stated
+    otherwise.
+  - The traffic store starts empty.
+  - Unspecified ADSB_VEHICLE fields are zero and callsigns are NUL terminated on the wire.
+  when:
+  - t_s: 0
+    actor: vehicle
+    action: Deliver ADSB_VEHICLE
+    data:
+      ICAO_address: 11259375
+      lat: 456789012
+      lon: -123456789
+      altitude_type: 1
+      altitude: 1234567
+      flags: 191
+      tslc: 4
+      heading: 27123
+      hor_velocity: 12345
+      ver_velocity: -375
+      callsign: TEST123
+      squawk: 1200
+  - t_s: 0
+    actor: observer
+    action: Read traffic and alerts
+    data: {}
+  then:
+  - The map position is 45.6789012 degrees latitude and -12.3456789 degrees longitude, subject to display rounding.
+  - The decoded values are 1234.567 m, 271.23 degrees, 123.45 m/s horizontally and -3.75 m/s vertically, subject
+    to display rounding.
+  - The report age on receipt is 4 s and the valid callsign is TEST123.
+  must_not:
+  - Altitude, heading or velocities are scaled incorrectly, or the negative vertical velocity is displayed
+    as a climb.
+  source:
+  - https://mavlink.io/en/messages/common.html#ADSB_VEHICLE
+  - https://mavlink.io/en/messages/common.html#ADSB_FLAGS
+  notes: Equivalent display units are acceptable if their converted values agree at the displayed precision.
+- id: adsb_invalid_fields
+  area: adsb
+  title: Honor independent validity flags and missing coordinates
+  severity: hazardous
+  settings:
+    adsb: true
+  given:
+  - A vehicle is connected and remains at latitude 0 degrees and longitude 0 degrees unless an event moves
+    it.
+  - Ownship geometric altitude is 100 m in the same vertical datum as valid traffic altitudes unless stated
+    otherwise.
+  - The traffic store starts empty.
+  - Unspecified ADSB_VEHICLE fields are zero and callsigns are NUL terminated on the wire.
+  when:
+  - t_s: 0
+    actor: vehicle
+    action: Deliver ADSB_VEHICLE
+    data:
+      ICAO_address: 11259375
+      lat: 0
+      lon: 300000
+      altitude_type: 1
+      altitude: 432100
+      flags: 9
+      tslc: 0
+      heading: 9000
+      hor_velocity: 0
+      ver_velocity: -300
+      callsign: BAD123
+      squawk: 1200
+  - t_s: 0
+    actor: vehicle
+    action: Deliver ADSB_VEHICLE
+    data:
+      ICAO_address: 11259376
+      lat: 0
+      lon: 310000
+      altitude_type: 1
+      altitude: 100000
+      flags: 128
+      tslc: 0
+      ver_velocity: -300
+      hor_velocity: 7000
+  - t_s: 1
+    actor: observer
+    action: Read traffic and alerts
+    data: {}
+  then:
+  - ICAO 11259375 has a marker and a known horizontal speed of 0 m/s.
+  - Its altitude, heading, vertical speed, callsign and squawk are unknown.
+  - ICAO 11259376 has no map marker. If its details are shown, its vertical speed is -3 m/s and horizontal
+    speed is unknown.
+  must_not:
+  - Invalid coordinates create a marker or invalid fields are displayed as numeric zero or as their raw values.
+  source:
+  - https://mavlink.io/en/messages/common.html#ADSB_VEHICLE
+  - https://mavlink.io/en/messages/common.html#ADSB_FLAGS
+  notes: ''
+- id: adsb_icao_identity
+  area: adsb
+  title: Update traffic by ICAO address despite callsign changes
+  severity: major
+  settings:
+    adsb: true
+  given:
+  - A vehicle is connected and remains at latitude 0 degrees and longitude 0 degrees unless an event moves
+    it.
+  - Ownship geometric altitude is 100 m in the same vertical datum as valid traffic altitudes unless stated
+    otherwise.
+  - The traffic store starts empty.
+  - Unspecified ADSB_VEHICLE fields are zero and callsigns are NUL terminated on the wire.
+  when:
+  - t_s: 0
+    actor: vehicle
+    action: Deliver ADSB_VEHICLE
+    data:
+      ICAO_address: 11259375
+      lat: 0
+      lon: 300000
+      altitude_type: 1
+      altitude: 100000
+      flags: 19
+      tslc: 0
+      callsign: ALPHA
+  - t_s: 1
+    actor: vehicle
+    action: Deliver ADSB_VEHICLE
+    data:
+      ICAO_address: 11259375
+      lat: 0
+      lon: 310000
+      altitude_type: 1
+      altitude: 100000
+      flags: 19
+      tslc: 0
+      callsign: BRAVO
+  - t_s: 2
+    actor: vehicle
+    action: Deliver ADSB_VEHICLE
+    data:
+      ICAO_address: 11259376
+      lat: 0
+      lon: 320000
+      altitude_type: 1
+      altitude: 100000
+      flags: 19
+      tslc: 0
+      callsign: BRAVO
+  - t_s: 3
+    actor: observer
+    action: Read traffic and alerts
+    data: {}
+  then:
+  - Exactly 2 aircraft appear. ICAO 11259375 is at longitude 0.031 degrees and ICAO 11259376 is at 0.032 degrees.
+  - Both display BRAVO. No old ALPHA marker remains.
+  must_not:
+  - Changing a callsign creates a second track for one address or two addresses with one callsign merge.
+  source:
+  - https://mavlink.io/en/messages/common.html#ADSB_VEHICLE
+  - https://mavlink.io/en/messages/common.html#ADSB_FLAGS
+  notes: ''
+- id: adsb_track_age
+  area: adsb
+  title: Draw stale traffic and remove it at 30 seconds
+  severity: hazardous
+  settings:
+    adsb: true
+  given:
+  - A vehicle is connected and remains at latitude 0 degrees and longitude 0 degrees unless an event moves
+    it.
+  - Ownship geometric altitude is 100 m in the same vertical datum as valid traffic altitudes unless stated
+    otherwise.
+  - The traffic store starts empty.
+  - Unspecified ADSB_VEHICLE fields are zero and callsigns are NUL terminated on the wire.
+  when:
+  - t_s: 0
+    actor: vehicle
+    action: Deliver ADSB_VEHICLE
+    data:
+      ICAO_address: 11259375
+      lat: 0
+      lon: 300000
+      altitude_type: 1
+      altitude: 100000
+      flags: 3
+      tslc: 0
+  - t_s: 9.9
+    actor: observer
+    action: Read traffic and alerts
+    data: {}
+  - t_s: 10.1
+    actor: observer
+    action: Read traffic and alerts
+    data: {}
+  - t_s: 29.9
+    actor: observer
+    action: Read traffic and alerts
+    data: {}
+  - t_s: 30
+    actor: observer
+    action: Read traffic and alerts
+    data: {}
+  - t_s: 30.1
+    actor: observer
+    action: Read traffic and alerts
+    data: {}
+  then:
+  - The track is fresh at 9.9 s and stale at 10.1 s and 29.9 s.
+  - The aircraft is removed at 30 s and remains absent at 30.1 s.
+  must_not:
+  - The aircraft stays fresh past 10 s or remains visible after expiration.
+  source:
+  - https://mavlink.io/en/messages/common.html#ADSB_VEHICLE
+  - https://mavlink.io/en/messages/common.html#ADSB_FLAGS
+  notes: The fixture uses tslc=0. The exact stale state at 10 s is left open by the wording of the product
+    rule.
+- id: adsb_horizontal_thresholds
+  area: adsb
+  title: Classify traffic at both horizontal alert thresholds
+  severity: hazardous
+  settings:
+    adsb: true
+  given:
+  - A vehicle is connected and remains at latitude 0 degrees and longitude 0 degrees unless an event moves
+    it.
+  - Ownship geometric altitude is 100 m in the same vertical datum as valid traffic altitudes unless stated
+    otherwise.
+  - The traffic store starts empty.
+  - Unspecified ADSB_VEHICLE fields are zero and callsigns are NUL terminated on the wire.
+  - The vehicle is in a steady simulated flight with no operator command during observation.
+  when:
+  - t_s: 0
+    actor: vehicle
+    action: Deliver ADSB_VEHICLE
+    data:
+      ICAO_address: 101
+      lat: 0
+      lon: 180000
+      altitude_type: 1
+      altitude: 100000
+      flags: 3
+      tslc: 0
+  - t_s: 0
+    actor: vehicle
+    action: Deliver ADSB_VEHICLE
+    data:
+      ICAO_address: 102
+      lat: 0
+      lon: 179000
+      altitude_type: 1
+      altitude: 100000
+      flags: 3
+      tslc: 0
+  - t_s: 0
+    actor: vehicle
+    action: Deliver ADSB_VEHICLE
+    data:
+      ICAO_address: 103
+      lat: 0
+      lon: 45000
+      altitude_type: 1
+      altitude: 100000
+      flags: 3
+      tslc: 0
+  - t_s: 0
+    actor: vehicle
+    action: Deliver ADSB_VEHICLE
+    data:
+      ICAO_address: 104
+      lat: 0
+      lon: 44000
+      altitude_type: 1
+      altitude: 100000
+      flags: 3
+      tslc: 0
+  - t_s: 1
+    actor: observer
+    action: Read traffic and alerts
+    data: {}
+  - t_s: 2
+    actor: observer
+    action: Inspect outbound vehicle traffic since injection
+    data: {}
+  then:
+  - ICAO 101 is outside 2000 m and has no alert. ICAO 102 is inside 2000 m and has warning severity.
+  - ICAO 103 is outside 500 m and has warning severity. ICAO 104 is inside 500 m and has critical severity.
+  - Zero traffic-triggered manoeuvre commands are sent during the observation interval.
+  must_not:
+  - The GCS commands an avoidance manoeuvre, or reverses a classification across either threshold.
+  source:
+  - https://mavlink.io/en/messages/common.html#ADSB_VEHICLE
+  - https://mavlink.io/en/messages/common.html#ADSB_FLAGS
+  - https://ardupilot.org/plane/docs/common-ads-b-receiver.html
+  notes: The coordinates straddle each threshold for typical geodesic models. Strict comparisons are below
+    2000 m and below 500 m. Exact horizontal equality is not asserted from rounded wire coordinates. ArduPilot
+    onboard avoidance is a separate feature.
+- id: adsb_vertical_boundary
+  area: adsb
+  title: Require strictly less than 300 metres of vertical separation
+  severity: hazardous
+  settings:
+    adsb: true
+  given:
+  - A vehicle is connected and remains at latitude 0 degrees and longitude 0 degrees unless an event moves
+    it.
+  - Ownship geometric altitude is 100 m in the same vertical datum as valid traffic altitudes unless stated
+    otherwise.
+  - The traffic store starts empty.
+  - Unspecified ADSB_VEHICLE fields are zero and callsigns are NUL terminated on the wire.
+  when:
+  - t_s: 0
+    actor: vehicle
+    action: Deliver ADSB_VEHICLE
+    data:
+      ICAO_address: 101
+      lat: 0
+      lon: 30000
+      altitude_type: 1
+      altitude: 399000
+      flags: 3
+      tslc: 0
+  - t_s: 0
+    actor: vehicle
+    action: Deliver ADSB_VEHICLE
+    data:
+      ICAO_address: 102
+      lat: 0
+      lon: 30000
+      altitude_type: 1
+      altitude: 400000
+      flags: 3
+      tslc: 0
+  - t_s: 0
+    actor: vehicle
+    action: Deliver ADSB_VEHICLE
+    data:
+      ICAO_address: 103
+      lat: 0
+      lon: 30000
+      altitude_type: 1
+      altitude: 401000
+      flags: 3
+      tslc: 0
+  - t_s: 0
+    actor: vehicle
+    action: Deliver ADSB_VEHICLE
+    data:
+      ICAO_address: 104
+      lat: 0
+      lon: 30000
+      altitude_type: 1
+      altitude: -200000
+      flags: 3
+      tslc: 0
+  - t_s: 1
+    actor: observer
+    action: Read traffic and alerts
+    data: {}
+  then:
+  - ICAO 101 has critical severity with 299 m of vertical separation.
+  - ICAO 102, 103 and 104 have no alert at absolute separations of 300 m, 301 m and 300 m respectively.
+  must_not:
+  - An aircraft at exactly 300 m of absolute vertical separation raises a fresh alert.
+  source:
+  - https://mavlink.io/en/messages/common.html#ADSB_VEHICLE
+  - https://mavlink.io/en/messages/common.html#ADSB_FLAGS
+  notes: ''
+- id: adsb_unknown_altitude
+  area: adsb
+  title: Apply horizontal thresholds when either altitude is unknown
+  severity: hazardous
+  settings:
+    adsb: true
+  given:
+  - A vehicle is connected and remains at latitude 0 degrees and longitude 0 degrees unless an event moves
+    it.
+  - Ownship geometric altitude is 100 m in the same vertical datum as valid traffic altitudes unless stated
+    otherwise.
+  - The traffic store starts empty.
+  - Unspecified ADSB_VEHICLE fields are zero and callsigns are NUL terminated on the wire.
+  when:
+  - t_s: 0
+    actor: vehicle
+    action: Deliver ADSB_VEHICLE
+    data:
+      ICAO_address: 101
+      lat: 0
+      lon: 90000
+      altitude_type: 1
+      altitude: 1234567
+      flags: 1
+      tslc: 0
+  - t_s: 1
+    actor: observer
+    action: Read traffic and alerts
+    data: {}
+  - t_s: 2
+    actor: vehicle
+    action: Report a valid position with altitude unavailable
+    data: {}
+  - t_s: 2
+    actor: vehicle
+    action: Deliver ADSB_VEHICLE
+    data:
+      ICAO_address: 102
+      lat: 0
+      lon: 30000
+      altitude_type: 1
+      altitude: 1234567
+      flags: 3
+      tslc: 0
+  - t_s: 3
+    actor: observer
+    action: Read traffic and alerts
+    data: {}
+  then:
+  - At 1 s ICAO 101 shows unknown altitude and raises a warning at about 1000 m horizontally.
+  - At 3 s ICAO 102 raises a critical alert at about 334 m horizontally because ownship altitude is unknown.
+  must_not:
+  - Missing altitude suppresses the alert or is substituted with 0 m.
+  source:
+  - https://mavlink.io/en/messages/common.html#ADSB_VEHICLE
+  - https://mavlink.io/en/messages/common.html#ADSB_FLAGS
+  notes: ''
+- id: adsb_horizontal_hysteresis
+  area: adsb
+  title: Hold alerts until the horizontal clearing margins are crossed
+  severity: hazardous
+  settings:
+    adsb: true
+  given:
+  - A vehicle is connected and remains at latitude 0 degrees and longitude 0 degrees unless an event moves
+    it.
+  - Ownship geometric altitude is 100 m in the same vertical datum as valid traffic altitudes unless stated
+    otherwise.
+  - The traffic store starts empty.
+  - Unspecified ADSB_VEHICLE fields are zero and callsigns are NUL terminated on the wire.
+  when:
+  - t_s: 0
+    actor: vehicle
+    action: Deliver ADSB_VEHICLE
+    data:
+      ICAO_address: 11259375
+      lat: 0
+      lon: 44000
+      altitude_type: 1
+      altitude: 100000
+      flags: 3
+      tslc: 0
+  - t_s: 0
+    actor: observer
+    action: Read traffic and alerts
+    data: {}
+  - t_s: 1
+    actor: vehicle
+    action: Deliver ADSB_VEHICLE
+    data:
+      ICAO_address: 11259375
+      lat: 0
+      lon: 47700
+      altitude_type: 1
+      altitude: 100000
+      flags: 3
+      tslc: 0
+  - t_s: 1
+    actor: observer
+    action: Read traffic and alerts
+    data: {}
+  - t_s: 2
+    actor: vehicle
+    action: Deliver ADSB_VEHICLE
+    data:
+      ICAO_address: 11259375
+      lat: 0
+      lon: 51000
+      altitude_type: 1
+      altitude: 100000
+      flags: 3
+      tslc: 0
+  - t_s: 2
+    actor: observer
+    action: Read traffic and alerts
+    data: {}
+  - t_s: 3
+    actor: vehicle
+    action: Deliver ADSB_VEHICLE
+    data:
+      ICAO_address: 11259375
+      lat: 0
+      lon: 188000
+      altitude_type: 1
+      altitude: 100000
+      flags: 3
+      tslc: 0
+  - t_s: 3
+    actor: observer
+    action: Read traffic and alerts
+    data: {}
+  - t_s: 4
+    actor: vehicle
+    action: Deliver ADSB_VEHICLE
+    data:
+      ICAO_address: 11259375
+      lat: 0
+      lon: 200000
+      altitude_type: 1
+      altitude: 100000
+      flags: 3
+      tslc: 0
+  - t_s: 4
+    actor: observer
+    action: Read traffic and alerts
+    data: {}
+  then:
+  - The severity is critical at 0 s and remains critical at 1 s, between 500 and 550 m.
+  - The severity drops to warning at 2 s, beyond 550 m.
+  - The warning persists at 3 s, between 2000 and 2200 m, and clears at 4 s, beyond 2200 m.
+  must_not:
+  - Severity clears as soon as the target crosses its entry threshold, or persists past the clearing margin.
+  source:
+  - https://mavlink.io/en/messages/common.html#ADSB_VEHICLE
+  - https://mavlink.io/en/messages/common.html#ADSB_FLAGS
+  notes: This case tests horizontal hysteresis with zero vertical separation. Equality at clearing thresholds
+    is outside the fixture.
+- id: adsb_stale_alert_gate
+  area: adsb
+  title: Suppress new alerts for stale tracks until a fresh report arrives
+  severity: hazardous
+  settings:
+    adsb: true
+  given:
+  - A vehicle is connected and remains at latitude 0 degrees and longitude 0 degrees unless an event moves
+    it.
+  - Ownship geometric altitude is 100 m in the same vertical datum as valid traffic altitudes unless stated
+    otherwise.
+  - The traffic store starts empty.
+  - Unspecified ADSB_VEHICLE fields are zero and callsigns are NUL terminated on the wire.
+  when:
+  - t_s: 0
+    actor: vehicle
+    action: Deliver ADSB_VEHICLE
+    data:
+      ICAO_address: 11259375
+      lat: 0
+      lon: 300000
+      altitude_type: 1
+      altitude: 100000
+      flags: 3
+      tslc: 0
+  - t_s: 1
+    actor: observer
+    action: Read traffic and alerts
+    data: {}
+  - t_s: 11
+    actor: vehicle
+    action: Move ownship without sending a new traffic report
+    data:
+      latitude_deg: 0
+      longitude_deg: 0.029
+      altitude_m: 100
+  - t_s: 12
+    actor: observer
+    action: Read traffic and alerts
+    data: {}
+  - t_s: 13
+    actor: vehicle
+    action: Deliver ADSB_VEHICLE
+    data:
+      ICAO_address: 11259375
+      lat: 0
+      lon: 300000
+      altitude_type: 1
+      altitude: 100000
+      flags: 3
+      tslc: 11
+  - t_s: 14
+    actor: observer
+    action: Read traffic and alerts
+    data: {}
+  - t_s: 15
+    actor: vehicle
+    action: Deliver ADSB_VEHICLE
+    data:
+      ICAO_address: 11259375
+      lat: 0
+      lon: 300000
+      altitude_type: 1
+      altitude: 100000
+      flags: 3
+      tslc: 0
+  - t_s: 16
+    actor: observer
+    action: Read traffic and alerts
+    data: {}
+  then:
+  - At 12 s the stale track is about 111 m away and raises no alert.
+  - At 14 s the report whose transmitted age was already 11 s is still stale and raises no alert.
+  - At 16 s the updated track is fresh and raises a critical alert.
+  must_not:
+  - Moving ownship near old traffic or receiving an already stale report raises a new alert.
+  source:
+  - https://mavlink.io/en/messages/common.html#ADSB_VEHICLE
+  - https://mavlink.io/en/messages/common.html#ADSB_FLAGS
+  notes: Use the report age at receipt from tslc plus elapsed time for freshness. The fixture avoids assumptions
+    about clearing an already active alert on staleness.
+- id: adsb_nearest_capacity
+  area: adsb
+  title: Retain the nearest 200 distinct aircraft
+  severity: major
+  settings:
+    adsb: true
+  given:
+  - A vehicle is connected and remains at latitude 0 degrees and longitude 0 degrees unless an event moves
+    it.
+  - Ownship geometric altitude is 100 m in the same vertical datum as valid traffic altitudes unless stated
+    otherwise.
+  - The traffic store starts empty.
+  - Unspecified ADSB_VEHICLE fields are zero and callsigns are NUL terminated on the wire.
+  when:
+  - t_s: 0
+    actor: vehicle
+    action: Deliver a burst of 200 ADSB_VEHICLE reports in ascending address order
+    data:
+      count: 200
+      first_ICAO_address: 1001
+      last_ICAO_address: 1200
+      lat: 0
+      first_lon: 300000
+      lon_step: 1000
+      altitude_type: 1
+      altitude: 100000
+      flags: 3
+      tslc: 0
+  - t_s: 1
+    actor: vehicle
+    action: Deliver ADSB_VEHICLE
+    data:
+      ICAO_address: 2001
+      lat: 0
+      lon: 250000
+      altitude_type: 1
+      altitude: 100000
+      flags: 3
+      tslc: 0
+  - t_s: 2
+    actor: observer
+    action: Read traffic and alerts
+    data: {}
+  - t_s: 3
+    actor: vehicle
+    action: Deliver ADSB_VEHICLE
+    data:
+      ICAO_address: 2002
+      lat: 0
+      lon: 900000
+      altitude_type: 1
+      altitude: 100000
+      flags: 3
+      tslc: 0
+  - t_s: 4
+    actor: observer
+    action: Read traffic and alerts
+    data: {}
+  then:
+  - At 2 s there are exactly 200 aircraft. ICAO 2001 is present and ICAO 1200 was evicted.
+  - At 4 s the count is still 200. ICAO 2002 is absent and the retained addresses are 1001 through 1199 and
+    2001.
+  must_not:
+  - Capacity exceeds 200 or a farther track displaces a nearer track.
+  source:
+  - https://mavlink.io/en/messages/common.html#ADSB_VEHICLE
+  - https://mavlink.io/en/messages/common.html#ADSB_FLAGS
+  notes: ''
+- id: adsb_callsign_text
+  area: adsb
+  title: Render callsign markup as literal text
+  severity: major
+  settings:
+    adsb: true
+  given:
+  - A vehicle is connected and remains at latitude 0 degrees and longitude 0 degrees unless an event moves
+    it.
+  - Ownship geometric altitude is 100 m in the same vertical datum as valid traffic altitudes unless stated
+    otherwise.
+  - The traffic store starts empty.
+  - Unspecified ADSB_VEHICLE fields are zero and callsigns are NUL terminated on the wire.
+  when:
+  - t_s: 0
+    actor: vehicle
+    action: Deliver ADSB_VEHICLE
+    data:
+      ICAO_address: 11259375
+      lat: 0
+      lon: 300000
+      altitude_type: 1
+      altitude: 100000
+      flags: 19
+      tslc: 0
+      callsign: <b>X</b>
+  - t_s: 1
+    actor: observer
+    action: Inspect the displayed callsign and its rendered structure
+    data: {}
+  then:
+  - The callsign reads exactly <b>X</b> as eight visible characters.
+  must_not:
+  - The label contains an injected bold element, silently strips the brackets, or shows only X.
+  source:
+  - https://mavlink.io/en/messages/common.html#ADSB_VEHICLE
+  - https://mavlink.io/en/messages/common.html#ADSB_FLAGS
+  notes: ''
+- id: adsb_antimeridian
+  area: adsb
+  title: Measure proximity across the international date line
+  severity: hazardous
+  settings:
+    adsb: true
+  given:
+  - Ownship has latitude 0 degrees and longitude +179.999 degrees.
+  - Both altitudes use the same geometric datum and ownship altitude is 100 m.
+  - The traffic store starts empty. Unspecified ADSB_VEHICLE fields are zero.
+  when:
+  - t_s: 0
+    actor: vehicle
+    action: Deliver ADSB_VEHICLE
+    data:
+      ICAO_address: 11259375
+      lat: 0
+      lon: -1799990000
+      altitude_type: 1
+      altitude: 100000
+      flags: 3
+      tslc: 0
+  - t_s: 1
+    actor: observer
+    action: Read traffic and alerts
+    data: {}
+  then:
+  - ICAO 11259375 appears at longitude -179.999 degrees and about 222 m from ownship.
+  - The track raises a critical alert at a vertical separation of 0 m.
+  must_not:
+  - The track is classified as distant or omitted because longitude changes sign.
+  source:
+  - https://mavlink.io/en/messages/common.html#ADSB_VEHICLE
+  - https://mavlink.io/en/messages/common.html#ADSB_FLAGS
+  notes: ''

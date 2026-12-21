@@ -159,3 +159,74 @@ presets:
     sources:
       - https://www.flyingtech.co.uk/product/holybro-x650-spare-part-propeller-1555-1pair/
       - https://holybro.com/products/x650-development-kit
+
+  # ---------------------------------------------------------------- added 2026-12
+  - id: gemfan_hurricane_2512_3
+    name: Gemfan Hurricane 2512 3-Blade
+    vendor: Gemfan
+    values: {diameter_in: 2.5, pitch_in: 1.2, blades: 3}
+    sources:
+      - https://www.gemfanhobby.com/2512-hurricane-pc-3-blade.html
+
+  - id: gemfan_hurricane_3016_3
+    name: Gemfan Hurricane 3016 3-Blade
+    vendor: Gemfan
+    values: {diameter_in: 3, pitch_in: 1.6, blades: 3}
+    sources:
+      - https://www.gemfanhobby.com/3016-hurricane-pc-3-blade.html
+
+  - id: gemfan_hurricane_51466_v2_3
+    name: Gemfan Hurricane 51466 V2 3-Blade
+    vendor: Gemfan
+    values: {diameter_in: 5.1, pitch_in: 4.66, blades: 3}
+    sources:
+      - https://www.gemfanhobby.com/hurricane-51466-v2-pc-3-blade.html
+
+  - id: hqprop_7x4x3
+    name: HQProp 7x4x3
+    vendor: HQProp
+    values: {diameter_in: 7, pitch_in: 4, blades: 3}
+    sources:
+      - https://www.hqprop.com/hq-durable-prop-7x4x3-light-grey-2cw2ccw-poly-carbonate-popo-p0133.html
+
+  - id: masterairscrew_mr_8x4_5
+    name: Master Airscrew MR 8x4.5
+    vendor: Master Airscrew
+    values: {diameter_in: 8, pitch_in: 4.5, blades: 2}
+    sources:
+      - https://www.masterairscrew.com/products/mr-series-8x4-5-prop-set-x2-white
+
+  - id: masterairscrew_3mr_9x4_5
+    name: Master Airscrew 3MR 9x4.5
+    vendor: Master Airscrew
+    values: {diameter_in: 9, pitch_in: 4.5, blades: 3}
+    sources:
+      - https://www.masterairscrew.com/products/3mr-series-3-blade-9x4-5-propeller-ccw-black
+
+  - id: masterairscrew_mr_12x4_5
+    name: Master Airscrew MR 12x4.5
+    vendor: Master Airscrew
+    values: {diameter_in: 12, pitch_in: 4.5, blades: 2}
+    sources:
+      - https://www.masterairscrew.com/products/mr-series-12x4-5-prop-set-x2-black
+
+  - id: apc_12x4_5mrst
+    name: APC 12x4.5MR(ST)
+    vendor: APC
+    values: {diameter_in: 12, pitch_in: 4.5, blades: 2}
+    sources:
+      - https://www.apcprop.com/product/12x4-5mrst/
+
+  - id: apc_16x5_5mr_t
+    name: APC 16x5.5MR-T
+    vendor: APC
+    values: {diameter_in: 16, pitch_in: 5.5, blades: 2}
+    sources:
+      - https://www.apcprop.com/product/16x5-5mr-t/
+
+  - id: tmotor_ns24x7_2_10mm
+    name: T-Motor NS24x7.2 10 mm Bore
+    vendor: T-Motor
+    values: {diameter_in: 24, pitch_in: 7.2, blades: 2}
+    sources:
+      - https://store.tmotor.com/product/ns24x7_2-10mm-hole-prop-uav-carbon-fiber.html

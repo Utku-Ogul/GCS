@@ -31,7 +31,8 @@ make qgc          # build the desktop GCS (first: ./scripts/setup_all.sh)
 ## Versions and dependencies
 
 The version of the project itself is in `VERSION` (`make version`); changes are listed in [CHANGELOG.md](CHANGELOG.md).
-`make release-patch` / `release-minor` / `release-major` raise the version, commit and tag it.
+`make release-patch` / `release-minor` / `release-major` raise the version on a `release/vX.Y.Z` branch;
+when its pull request is merged, GitHub creates the tag and the release.
 
 | What | Pinned in | How to upgrade |
 |---|---|---|
@@ -41,7 +42,14 @@ The version of the project itself is in `VERSION` (`make version`); changes are 
 | Python dependencies (exact version + hash) | `configurator/uv.lock` | `make lock` → `make test` → commit |
 | For pip users | `configurator/requirements*.txt` | generated from `uv.lock`, not edited by hand |
 
-GitHub Actions runs on every push (`.github/workflows/ci.yml`): lock file consistency, all tests on
+### How a change reaches `main`
+
+1. Work on a branch: `git switch -c feature/my-change`
+2. Push it and open a pull request: `git push -u origin HEAD` and `gh pr create --fill`
+3. GitHub runs all checks. The pull request can only be merged when **All checks** is green.
+4. Merge on the pull request page, or `gh pr merge --auto --squash` to let GitHub merge as soon as the checks pass.
+
+GitHub Actions runs for every pull request and every merge (`.github/workflows/ci.yml`): lock file consistency, all tests on
 Python 3.11 / 3.13 / 3.14, a dependency vulnerability scan (pip-audit) and a code security scan (bandit).
 
 ## Directory layout
@@ -50,7 +58,7 @@ Python 3.11 / 3.13 / 3.14, a dependency vulnerability scan (pip-audit) and a cod
 gcs/
 ├── Makefile                  # single entry point (make help)
 ├── VERSION  CHANGELOG.md     # project version and change history
-├── .github/workflows/        # ci.yml: automatic tests, release.yml: release on a version tag
+├── .github/workflows/        # ci.yml: automatic tests, release.yml: release when VERSION changes
 ├── config/
 │   ├── versions.env          # QGC / Qt / ArduPilot versions (single source of truth)
 │   └── local.env.example     # template for personal overrides
@@ -106,6 +114,8 @@ To do it step by step, in this order: `fetch_qgc.sh` → `install_deps.sh` →
 
 ## Testing with SITL (no hardware)
 
+Web GCS: press **Run simulation** in the connection bar; nothing else is needed. For the desktop GCS or your own ArduPilot build:
+
 ```bash
 ./scripts/setup_ardupilot.sh copter        # first time: download + build
 ./scripts/sitl.sh copter                   # start the simulation
@@ -124,7 +134,7 @@ and writes them to the vehicle. Details: [configurator/README.md](configurator/R
 
 ```bash
 ./scripts/sitl.sh copter           # or a real vehicle: ./scripts/router.sh /dev/ttyACM0
-./scripts/configurator.sh          # http://127.0.0.1:8080  ->  address: udpin:0.0.0.0:14551
+./scripts/configurator.sh          # http://127.0.0.1:8080  ->  address: udpin:127.0.0.1:14551
 ```
 
 ## Development — what goes where?
@@ -149,3 +159,13 @@ After changing a CMake file: `./scripts/build.sh --clean`.
 1. `config/versions.env` → `QGC_TAG` (and `QT_VERSION` if needed; it must match
    `qt.version` in QGC's `.github/build-config.json`)
 2. `./scripts/fetch_qgc.sh && ./scripts/install_qt.sh && ./scripts/build.sh --clean`
+
+## License
+
+GNU General Public License v3.0 — see [LICENSE](LICENSE). The desktop application is a modified version of
+[QGroundControl](https://github.com/mavlink/qgroundcontrol), used under its GPLv3 option. This is an independent project, not
+affiliated with QGroundControl, Dronecode, ArduPilot or Mission Planner. Components, data sources, their licences
+and trademarks are listed in [THIRD_PARTY.md](THIRD_PARTY.md).
+
+The software comes without any warranty (LICENSE, sections 15 and 16). It controls aircraft: test every setup without
+propellers and in the simulator first, and follow the aviation rules of your country.

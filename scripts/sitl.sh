@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Starts ArduPilot SITL. MAVLink goes to two UDP outputs:
 #   14550 -> GCS (QGC listens automatically)
-#   14551 -> Parts Configurator (scripts/configurator.sh, address: udpin:0.0.0.0:14551)
+#   14551 -> Parts Configurator (scripts/configurator.sh, address: udpin:127.0.0.1:14551)
 #
 # Usage: scripts/sitl.sh [copter|plane|rover|sub] [extra sim_vehicle.py arguments...]
 #   e.g.   scripts/sitl.sh copter --map --console

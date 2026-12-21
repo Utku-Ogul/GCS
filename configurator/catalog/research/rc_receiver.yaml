@@ -142,3 +142,20 @@ presets:
       - https://ardupilot.org/copter/docs/common-rc-systems.html
       - https://discuss.ardupilot.org/t/30km-1080p-60fps-150ms-siyi-hm30-full-hd-digital-video-link-telemetry-radio-system/75189
     notes: "SBUS output to RCIN. A forum post reports that the HM30 passes only channels 1-8 (not verified)."
+
+  # ---------------------------------------------------------------- added 2026-12
+  - id: radiomaster_rp2_v2
+    name: RadioMaster RP2 V2
+    vendor: RadioMaster
+    values: {protocol: elrs, connection: uart}
+    need_input: [elrs_420k]
+    sources:
+      - https://radiomasterrc.com/collections/new-collection/products/rp2-expresslrs-2-4ghz-nano-receiver
+
+  - id: radiomaster_rp4td
+    name: RadioMaster RP4TD
+    vendor: RadioMaster
+    values: {protocol: elrs, connection: uart}
+    need_input: [elrs_420k]
+    sources:
+      - https://radiomasterrc.com/products/rp4td-expresslrs-2-4ghz-diversity-receiver

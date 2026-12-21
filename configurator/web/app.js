@@ -1,9 +1,12 @@
 // GCS Parts Configurator — user interface (v2)
+import { initSimulator } from "./simulator.js";
 import { langSwitch, translateDom, tt } from "./i18n.js";
 import { showVersion } from "./version.js";
 import { $, esc, fmt, api, download, loadJSON } from "./util.js";
+import { initOperator } from "./operator.js";
 import { PartsForm, presetValues } from "./parts.js";
 translateDom();
+initOperator();
 langSwitch($("#lang"));
 
 const STORAGE_KEY = "gcs-configurator-build-v2";
@@ -11,7 +14,7 @@ const STORAGE_KEY = "gcs-configurator-build-v2";
 // Wizard steps: each one covers one or more categories
 const STEPS = [
   { id: "type", title: tt("Drone type"), sub: tt("Choose the class; typical parts are suggested"), cats: [] },
-  { id: "frame", title: tt("Frame"), sub: tt("Frame class, motor layout, size"), cats: ["frame"] },
+  { id: "frame", title: tt("Frame"), sub: tt("Frame class, motor layout, size"), cats: ["frame", "vtol_frame"] },
   { id: "fc", title: tt("Flight controller"), sub: tt("Board and port mapping"), cats: ["flight_controller"] },
   { id: "thrust", title: tt("Propulsion"), sub: tt("ESC, motor and propeller"), cats: ["esc", "motor", "propeller"] },
   { id: "power", title: tt("Power"), sub: tt("Battery and power module"), cats: ["battery", "power_module"] },
@@ -172,6 +175,7 @@ function fieldText(f, v) {
 function renderPartSummary() {
   const rows = [];
   for (const cat of state.catalog.categories) {
+    if (cat.id === "frame" && state.form.vtol) continue;
     const items = state.form.components[cat.id] || [];
     const stepIdx = STEPS.findIndex((s) => s.cats.includes(cat.id));
     if (!items.length) {
@@ -236,7 +240,7 @@ function renderResult() {
   const changedN = r.params.filter((p) => p.status === "changed" || p.status === "missing").length;
   const rebootN = r.params.filter((p) => p.reboot).length;
   $("#summary").innerHTML = `
-    <div class="stat"><div class="n">${r.params.length}</div><div class="l">${tt("parameters · ArduCopter {version}", { version: esc(r.version || "") })}</div></div>
+    <div class="stat"><div class="n">${r.params.length}</div><div class="l">${tt("parameters · {firmware} {version}", { firmware: r.firmware || "", version: esc(r.version || "") })}</div></div>
     ${r.vehicle ? `<div class="stat chg"><div class="n">${changedN}</div><div class="l">${tt("will change on the vehicle")}</div></div>` : ""}
     <div class="stat rb"><div class="n">${rebootN}</div><div class="l">${tt("need a reboot")}</div></div>
     <div class="stat err"><div class="n">${alertsOf("critical").length}</div><div class="l">${tt("critical")}</div></div>
@@ -263,6 +267,7 @@ function renderResult() {
     const flags =
       (p.reboot ? `<span class="flag rb" title="${tt("The change takes effect after a reboot")}">${tt("reboot")}</span>` : "") +
       (!p.known ? `<span class="flag miss">${tt("not in this version")}</span>` : "") +
+      (p.simulated ? `<span class="flag soft" title="${esc(p.simulated)}">${p.status === "kept" ? tt("not in the simulation") : tt("adapted for the simulation")}</span>` : "") +
       (p.status === "missing" ? `<span class="flag miss" title="${tt("Not in the vehicle's list yet; appears once the related parameter is enabled and the vehicle rebooted")}">${tt("not on vehicle")}</span>` : "") +
       (p.override ? `<span class="flag ovr" title="${tt("Custom parameter typed by the user")}">${tt("custom")}</span>` : "") +
       (soft ? `<span class="flag soft" title="${esc(soft)}">${tt("outside documented range")}</span>` : "");
@@ -293,16 +298,18 @@ function renderVehicle() {
   const pill = $("#veh-pill");
   if (v.params_loading) { pill.className = "pill busy"; pill.textContent = tt("Parameters {params_received}/{param_count}", { params_received: v.params_received, param_count: v.param_count || "?" }); }
   else if (v.connected && v.armed) { pill.className = "pill armed"; pill.textContent = tt("ARMED · {firmware}", { firmware: v.firmware || "" }); }
-  else if (v.connected) { pill.className = "pill on"; pill.textContent = tt("Connected · ArduCopter {firmware} · {param_count} params", { firmware: v.firmware || "?", param_count: v.param_count }); }
+  else if (v.connected) { pill.className = "pill on"; pill.textContent = tt("Connected · {autopilot} {firmware} · {param_count} params", { autopilot: v.autopilot || "", firmware: v.firmware || "?", param_count: v.param_count }); }
   else if (v.link_open) { pill.className = "pill busy"; pill.textContent = tt("Waiting for heartbeat"); }
   else { pill.className = "pill off"; pill.textContent = tt("Not connected"); }
   $("#btn-connect").textContent = v.link_open ? tt("Disconnect") : tt("Connect");
   const fwSel = $("#fw-select");
   fwSel.disabled = !!v.connected;
   if (v.connected && v.metadata_version) fwSel.value = "";
+  simulator?.show(v.simulated);
   updateButtons();
 }
 
+let simulator = null;
 let lastConnected = null;
 async function pollVehicle() {
   try { state.vehicle = await api("/api/vehicle"); } catch { state.vehicle = null; }
@@ -347,7 +354,8 @@ function dialog(title, html, buttons) {
 
 async function writeToVehicle() {
   const r = state.result;
-  const todo = r.params.filter((p) => p.status !== "same");
+  const todo = r.params.filter((p) => p.status !== "same" && p.status !== "kept");
+  const kept = r.params.filter((p) => p.status === "kept").length;
   const reboot = todo.filter((p) => p.reboot).length;
   const crit = (r.alerts || []).filter((a) => a.level === "critical" && !a.blocking);
   if (crit.length) {
@@ -356,7 +364,8 @@ async function writeToVehicle() {
     if (!go) return;
   }
   const ok = await dialog(tt("Write to the vehicle?"), `
-    <p><b>${todo.length}</b> ${tt("parameters will be written ({todo} already have the same value).", { todo: r.params.length - todo.length })}
+    <p><b>${todo.length}</b> ${tt("parameters will be written ({todo} already have the same value).", { todo: r.params.length - todo.length - kept })}
+    ${kept ? `<br>${tt("{kept} parameters describe hardware the simulator does not have and are left out.", { kept })}` : ""}
     ${reboot ? `<br><b>${reboot}</b> ${tt("of them need a reboot.")}` : ""}</p>
     <p style="color:var(--muted)">${tt("All parameters on the vehicle are backed up before writing. The operation stops if the vehicle is ARMED.")}</p>`,
     [[tt("Cancel"), false], [tt("Write"), true, "primary"]]);
@@ -392,6 +401,7 @@ async function writeToVehicle() {
     ? `<div class="msg error">${esc(job.error)}</div>`
     : `<p>${Object.entries(counts).map(([k, n]) => `${label[k] || k}: <b>${n}</b>`).join(" · ")}</p>
        ${missing ? `<div class="msg warn">${tt("{missing} parameters are not visible on the vehicle. They usually appear once another parameter is enabled and the vehicle is rebooted (e.g. DShot → SERVO_BLH_*). Reboot and", { missing })} <b>${tt("write again")}</b>${tt(". If they are still missing, this board or firmware does not support the feature (e.g. no BLHeli in SITL).")}</div>` : ""}
+       ${job.kept?.length ? `<details class="msg note"><summary>${tt("{n} parameters differ from a real vehicle", { n: job.kept.length })}</summary>${job.kept.map((k) => `<div>${esc(k.name)}: ${k.value === null ? tt("not written") : fmt(k.value)} — ${esc(k.reason)}</div>`).join("")}</details>` : ""}
        ${job.reboot_needed ? `<div class="msg note">${tt("Reboot the vehicle for the changes to take effect.")}</div>` : ""}
        <div class="result-list">${job.results.filter((x) => x.status !== "same").map((x) =>
          `<div class="st-${x.status}">${esc(x.name)}: ${fmt(x.old)} → ${fmt(x.new)} (${label[x.status] || x.status})${x.error ? " — " + esc(x.error) : ""}</div>`).join("")}</div>
@@ -510,6 +520,8 @@ async function main() {
   });
   $("#build-name").addEventListener("input", (e) => { state.build.name = e.target.value; changed(); });
   $("#btn-connect").onclick = toggleConnect;
+  simulator = initSimulator({ getBuild: () => ({ components: state.form.components, options: state.form.options }), started: pollVehicle,
+    error: (m) => dialog(tt("Error"), `<p>${esc(m)}</p>`, [[tt("OK")]]) });
   $("#btn-write").onclick = writeToVehicle;
   $("#btn-reboot").onclick = () => rebootVehicle();
   $("#btn-export").onclick = exportParam;

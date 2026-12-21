@@ -1,5 +1,9 @@
 <RCC>
+    <!-- Our own artwork. GcsUrlInterceptor maps the QGroundControl logo resources to these files. -->
     <qresource prefix="/custom/img">
-        <file alias="gcs_logo.svg">res/icons/custom_qgroundcontrol.svg</file>
+        <file alias="gcs_logo.svg">res/icons/gcs_logo.svg</file>
+        <file alias="gcs_logo_white.svg">res/icons/gcs_logo_white.svg</file>
+        <file alias="gcs_arrow.svg">res/icons/gcs_arrow.svg</file>
+        <file alias="gcs_logo_256.png">res/icons/gcs_logo_256.png</file>
     </qresource>
 </RCC>

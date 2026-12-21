@@ -11,6 +11,7 @@ name = "gcs-configurator"
 version = "0.1.0"
 description = "ArduPilot ground control station: parts configurator, flight screen, mission planning"
 readme = "README.md"
+license = "GPL-3.0-only"
 requires-python = ">=3.11,<3.15"
 dependencies = [
     "fastapi>=0.115,<1",

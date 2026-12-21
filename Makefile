@@ -63,7 +63,7 @@ version:  ## Show the version and git build string
 version-check:  ## Check VERSION / pyproject.toml / uv.lock / CHANGELOG.md agree
 	@python3 scripts/version.py check
 
-release-patch: test  ## Bug-fix release: x.y.Z+1 (tests, commit, tag; push yourself)
+release-patch: test  ## Bug-fix release: x.y.Z+1 (tests, commit on a release branch; then open a pull request)
 	python3 scripts/version.py bump patch
 
 release-minor: test  ## Feature release: x.Y+1.0

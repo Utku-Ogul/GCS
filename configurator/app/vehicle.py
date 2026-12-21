@@ -1,7 +1,7 @@
 """Vehicle link over MAVLink: reading parameters, verified writing, rebooting.
 
 Example connection addresses (pymavlink format):
-    udpin:0.0.0.0:14551        SITL / mavlink-router output (while QGC uses 14550)
+    udpin:127.0.0.1:14551      SITL / mavlink-router output (while QGC uses 14550)
     tcp:127.0.0.1:5762         SITL second serial port
     /dev/ttyACM0               USB (baud is given separately)
 """
@@ -20,8 +20,10 @@ from pathlib import Path
 os.environ.setdefault("MAVLINK20", "1")
 from pymavlink import mavutil  # noqa: E402
 
-from . import paramfile, versions  # noqa: E402
-from .i18n import _, start_thread
+from . import link, paramfile, versions  # noqa: E402
+from .i18n import _, start_thread  # noqa: E402
+from .link import SOURCE_COMPONENT, SOURCE_SYSTEM  # noqa: E402, F401
+from .telemetry import RECORDER, Recorder  # noqa: E402
 
 _CTRL = {i: " " for i in range(32)} | {127: " "}
 
@@ -39,20 +41,39 @@ SIGNING_FILE = Path(os.environ.get("GCS_SIGNING_FILE",
 UNSIGNED_OK = {mavutil.mavlink.MAVLINK_MSG_ID_RADIO_STATUS}   # a SiK telemetry radio cannot sign its own packets
 
 
-def load_signing_keys() -> dict[str, str]:
+def _read_signing_file() -> dict:
     try:
-        return json.loads(SIGNING_FILE.read_text())
+        data = json.loads(SIGNING_FILE.read_text())
+        return data if isinstance(data, dict) else {}
     except (OSError, ValueError):
         return {}
 
 
-def save_signing_keys(keys: dict[str, str]) -> None:
+def _write_signing_file(data: dict) -> None:
     SIGNING_FILE.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     tmp = SIGNING_FILE.with_suffix(".tmp")
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w") as f:
-        json.dump(keys, f)
+        json.dump(data, f)
     os.replace(tmp, SIGNING_FILE)
+
+
+def load_signing_keys() -> dict[str, str]:
+    return {k: v for k, v in _read_signing_file().items() if isinstance(v, str)}
+
+
+def load_labels() -> dict[str, str]:
+    labels = _read_signing_file().get("_labels")
+    return labels if isinstance(labels, dict) else {}
+
+
+def save_signing_keys(keys: dict[str, str]) -> None:
+    _write_signing_file({**keys, "_labels": load_labels()})
+
+
+def set_label(system: int, label: str) -> None:
+    """A name for the key ("Survey drone"), so several vehicles or users can be told apart."""
+    _write_signing_file({**load_signing_keys(), "_labels": {**load_labels(), str(system): label}})
 
 
 def signing_timestamp() -> int:
@@ -66,8 +87,6 @@ def packet_signed(msg) -> bool:
     return bool(getattr(msg, "_signed", False)) or bool(buf and len(buf) > 2 and buf[0] == 0xFD and buf[2] & 0x01)
 
 
-SOURCE_SYSTEM = 254          # QGC uses 255; avoid a clash
-SOURCE_COMPONENT = 190       # MAV_COMP_ID_MISSIONPLANNER
 BACKUP_DIR = Path(__file__).resolve().parent.parent / "backups"
 
 # "Switch" parameters that make their sub-parameters visible when written first
@@ -98,6 +117,7 @@ class WriteJob:
     backup: str | None = None
     reboot_needed: bool = False
     error: str | None = None
+    kept: list[dict] = field(default_factory=list)      # not written on purpose (simulator), with the reason
 
     def as_dict(self) -> dict:
         return self.__dict__.copy()
@@ -114,6 +134,7 @@ class Vehicle:
         self.reset_state()
         self.jobs: dict[str, WriteJob] = {}
         self.hooks: list = []
+        self.recorder = Recorder()
         self.always_heartbeat = False         # for scripts/tests without an operator (off by default)
 
     # ------------------------------------------------------------------ status
@@ -122,6 +143,7 @@ class Vehicle:
         self.target_component = 0
         self.last_heartbeat = 0.0
         self.armed = False
+        self.armed_since = 0.0
         self.vehicle_type = None
         self.fw_version: str | None = None
         self.params: dict[str, float] = {}
@@ -136,6 +158,7 @@ class Vehicle:
         self.signing_active = False                  # we sign outgoing packets and reject unsigned ones
         self.vehicle_signed = False                  # was the vehicle's last heartbeat signed
         self.signing_key_stored = False
+        self.signing_label = ""
 
     @property
     def connected(self) -> bool:
@@ -157,6 +180,7 @@ class Vehicle:
             "armed": self.armed,
             "system_id": self.target_system,
             "firmware": self.fw_version,
+            "autopilot": versions.FIRMWARE[self.kind],
             "metadata_version": versions.closest_version(self.fw_version) if self.fw_version else None,
             "param_count": self.param_count,
             "params_received": len(self.params),
@@ -170,11 +194,17 @@ class Vehicle:
         sig = getattr(getattr(self.conn, "mav", None), "signing", None)
         return {
             "key_stored": self.signing_key_stored,
+            "label": self.signing_label,
             "active": self.signing_active,
             "vehicle_signed": self.vehicle_signed,
             "rejected": getattr(sig, "reject_count", 0) if self.signing_active else 0,
             "bad_signatures": getattr(sig, "badsig_count", 0) if self.signing_active else 0,
         }
+
+    def link_stats(self) -> dict | None:
+        """Counters of the UDP protection (None on serial/TCP links)."""
+        stats = getattr(self.conn, "stats", None)
+        return stats() if stats else None
 
     def _allow_unsigned(self, mav, msg_id: int) -> bool:
         return msg_id in UNSIGNED_OK
@@ -183,14 +213,28 @@ class Vehicle:
         """If a key is stored for this vehicle: sign outgoing packets and reject unsigned incoming ones."""
         key = load_signing_keys().get(str(self.target_system))
         self.signing_key_stored = bool(key)
+        self.signing_label = load_labels().get(str(self.target_system), "")
         if key and self.conn:
             self.conn.setup_signing(bytes.fromhex(key), sign_outgoing=True,
                                     allow_unsigned_callback=self._allow_unsigned,
                                     initial_timestamp=signing_timestamp())
             self.signing_active = True
+            if not self.vehicle_signed and hasattr(self.conn, "release_lock"):
+                self.conn.release_lock()         # the sender we locked onto did not sign: let the real vehicle take the lock
 
-    def enable_signing(self, timeout: float = 6.0) -> None:
-        """Creates a new key, sends it to the vehicle with SETUP_SIGNING, enables it locally and verifies that signed packets arrive.
+    def _adopt_key(self, key: bytes, timeout: float = 2.0) -> bool:
+        """The vehicle already signs (set up on another computer): is this its key? Nothing is sent."""
+        self.conn.setup_signing(key, sign_outgoing=True, allow_unsigned_callback=self._allow_unsigned,
+                                initial_timestamp=signing_timestamp())
+        if self._wait(lambda: self.conn.mav.signing.goodsig_count > 0, timeout):
+            save_signing_keys({**load_signing_keys(), str(self.target_system): key.hex()})
+            self.signing_key_stored = self.signing_active = True
+            return True
+        self.conn.disable_signing()
+        return False
+
+    def enable_signing(self, key: bytes | None = None, timeout: float = 6.0) -> None:
+        """Takes a key (default: a new random one), sends it to the vehicle with SETUP_SIGNING, enables it locally and verifies that signed packets arrive.
         ArduPilot accepts the key only over a secure channel (USB / an already signed link)."""
         if not self.connected:
             raise VehicleError(_("Vehicle not connected"))
@@ -198,7 +242,9 @@ class Vehicle:
             raise VehicleError(_("The vehicle is ARMED: signing can only be set up on the ground"))
         if not hasattr(self.conn, "setup_signing"):
             raise VehicleError(_("This connection type does not support MAVLink2 signing"))
-        key = secrets.token_bytes(32)
+        key = key or secrets.token_bytes(32)
+        if self.vehicle_signed and not self.signing_active and self._adopt_key(key):
+            return
         ts = signing_timestamp()
         self.conn.mav.setup_signing_send(self.target_system, self.target_component, key, ts)
         keys = load_signing_keys()
@@ -253,17 +299,36 @@ class Vehicle:
         self.disconnect()
         self.reset_state()
         self.url = url
-        self.conn = mavutil.mavlink_connection(
-            url, baud=baud, source_system=SOURCE_SYSTEM, source_component=SOURCE_COMPONENT,
-            autoreconnect=True)
+        try:
+            self.conn = link.open_link(url, baud)
+        except link.LinkRefused as e:
+            raise VehicleError(str(e)) from None
+        # packets are sent from the heartbeat thread and from requests: one at a time (sequence number, signing time)
+        send, lock = self.conn.mav.send, threading.Lock()
+
+        def locked_send(*a, **kw):
+            with lock:
+                return send(*a, **kw)
+        self.conn.mav.send = locked_send
+        self.recorder.start()
         self._stop.clear()
+        self._beat = threading.Thread(target=self._heartbeat_loop, args=(self.conn,), name="mavlink-heartbeat", daemon=True)
+        self._beat.start()
         self._reader = threading.Thread(target=self._read_loop, name="mavlink-reader", daemon=True)
         self._reader.start()
         if not self._wait(lambda: self.target_system != 0, timeout):
             self.disconnect()
+            if self.local_only_hint(url):
+                raise VehicleError(_("{url}: no autopilot heartbeat within {timeout:.0f} s. Only packets from this computer are accepted; for a "
+                                     "vehicle on the network turn off \"Only this computer\" in Settings > Security", url=url, timeout=timeout))
             raise VehicleError(_("{url}: no autopilot heartbeat within {timeout:.0f} s", url=url, timeout=timeout))
         self._apply_signing()
         self._request_version()
+
+    @staticmethod
+    def local_only_hint(url: str) -> bool:
+        from .settings import SETTINGS
+        return url.startswith(("udpin:", "udp:")) and SETTINGS.get("local_only")
 
     def disconnect(self) -> None:
         self._stop.set()
@@ -276,6 +341,7 @@ class Vehicle:
                 pass
         self.conn = None
         self._reader = None
+        self.recorder.stop()
 
     def _wait(self, predicate, timeout: float) -> bool:
         end = time.monotonic() + timeout
@@ -287,27 +353,33 @@ class Vehicle:
                 self._cv.wait(left)
         return True
 
-    def _read_loop(self) -> None:
+    def _heartbeat_loop(self, conn) -> None:
+        """GCS heartbeat once per second, in its own thread so that incoming traffic cannot delay it. It is sent only while an
+        operator screen is watching: if the browser closes or the network drops it stops, and the GCS failsafe on the vehicle
+        (FS_GCS_ENABLE) can act."""
         from .safety import PRESENCE
-        last_hb_sent = 0.0
-        while not self._stop.is_set():
-            now = time.monotonic()
-            # The GCS heartbeat is sent only while an operator screen is watching. If the browser closes or the network drops
-            # the heartbeat stops and the GCS failsafe on the vehicle (FS_GCS_ENABLE) can act.
-            if now - last_hb_sent > 1.0 and (PRESENCE.active() or self.always_heartbeat):
+        while True:
+            if PRESENCE.active() or self.always_heartbeat:
                 try:
-                    self.conn.mav.heartbeat_send(mavutil.mavlink.MAV_TYPE_GCS,
-                                                 mavutil.mavlink.MAV_AUTOPILOT_INVALID, 0, 0, 0)
-                except Exception:
+                    conn.mav.heartbeat_send(mavutil.mavlink.MAV_TYPE_GCS, mavutil.mavlink.MAV_AUTOPILOT_INVALID, 0, 0, 0)
+                except Exception:      # noqa: BLE001,S110 — a broken link is reported by the reader
                     pass
-                last_hb_sent = now
+                pause = 1.0
+            else:
+                pause = 0.1
+            if self._stop.wait(pause) or self.conn is not conn:
+                return
+
+    def _read_loop(self) -> None:
+        while not self._stop.is_set():
             try:
                 msg = self.conn.recv_match(blocking=True, timeout=0.3)
             except Exception:
                 time.sleep(0.2)
                 continue
-            if msg is None:
+            if msg is None or msg.get_type() == "BAD_DATA":
                 continue
+            self.recorder.put(bytes(msg.get_msgbuf()))
             self._handle(msg)
 
     def _handle(self, msg) -> None:
@@ -324,7 +396,10 @@ class Vehicle:
                     self.target_component = msg.get_srcComponent()
                     self.last_heartbeat = time.monotonic()
                     self.vehicle_signed = packet_signed(msg)
+                    was = self.armed
                     self.armed = bool(msg.base_mode & mavutil.mavlink.MAV_MODE_FLAG_SAFETY_ARMED)
+                    if self.armed and not was:
+                        self.armed_since = time.monotonic()
                     self.vehicle_type = msg.type
             elif src != self.target_system:
                 return
@@ -344,7 +419,7 @@ class Vehicle:
                 text = clean_text(msg.text)
                 self.statustext.append(text)
                 del self.statustext[:-100]
-                if not self.fw_version and text.startswith("ArduCopter V"):
+                if not self.fw_version and text.startswith(("ArduCopter V", "ArduPlane V")):
                     self.fw_version = text.split()[1].lstrip("V")
             if src == self.target_system:
                 for hook in self.hooks:
@@ -431,16 +506,21 @@ class Vehicle:
     def backup(self) -> Path:
         BACKUP_DIR.mkdir(parents=True, exist_ok=True)
         path = BACKUP_DIR / f"{time.strftime('%Y%m%d-%H%M%S')}_sys{self.target_system}.param"
-        header = f"Backup: system {self.target_system}, ArduCopter {self.fw_version or '?'}"
+        header = f"Backup: system {self.target_system}, {versions.FIRMWARE[self.kind]} {self.fw_version or '?'}"
         path.write_text(paramfile.dumps(self.params, header), encoding="utf-8")
         path.chmod(0o600)                    # the backup parameter file is readable only by the owner
         return path
 
     # ------------------------------------------------------------ bulk write
-    def start_write(self, wanted: list[dict]) -> WriteJob:
+    @property
+    def kind(self) -> str:
+        """"plane" for ArduPlane (fixed wing and VTOL types), else "copter"."""
+        return "plane" if self.vehicle_type in (1, 19, 20, 21, 22, 23, 24, 25) else "copter"
+
+    def start_write(self, wanted: list[dict], kept: list[dict] | None = None) -> WriteJob:
         """wanted: [{"name", "value", "bits"?}]  -> starts a write job in the background."""
         self._require()
-        job = WriteJob(id=uuid.uuid4().hex[:8], total=len(wanted))
+        job = WriteJob(id=uuid.uuid4().hex[:8], total=len(wanted), kept=kept or [])
         self.jobs[job.id] = job
         start_thread(self._run_write, job, wanted)
         return job
@@ -477,7 +557,7 @@ class Vehicle:
                     else:
                         try:
                             got = self.set_param(name, value)
-                            reboot = versions.describe(name, meta_ver)["reboot"]
+                            reboot = versions.describe(name, meta_ver, self.kind)["reboot"]
                             job.reboot_needed |= reboot
                             results[name] = {"name": name, "status": "written", "old": old, "new": got,
                                              "reboot": reboot}
@@ -506,3 +586,4 @@ class Vehicle:
 
 
 VEHICLE = Vehicle()
+VEHICLE.recorder = RECORDER

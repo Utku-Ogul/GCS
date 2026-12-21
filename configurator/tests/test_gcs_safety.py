@@ -329,24 +329,19 @@ def test_heartbeat_stops_when_no_operator(monkeypatch, client):
     assert not PRESENCE.active()
 
 
-def test_reader_loop_sends_heartbeat_only_with_operator(monkeypatch):
-    """vehicle._read_loop: heartbeat_send is not called without an operator."""
+def test_heartbeat_loop_sends_only_with_operator(monkeypatch):
+    """vehicle._heartbeat_loop: heartbeat_send is not called without an operator."""
     from fakes import FakeConn, FakeMav
-
-    class Conn(FakeConn):
-        def recv_match(self, **kw):
-            time.sleep(0.05)
-            return None
 
     mav = FakeMav()
     saved = VEHICLE.conn
-    VEHICLE.conn = Conn(mav)
+    VEHICLE.conn = FakeConn(mav)
     VEHICLE._stop.clear()
     monkeypatch.setattr(safety, "PRESENCE_TIMEOUT_S", 0.2)
     import threading
     try:
         PRESENCE._last = None
-        t = threading.Thread(target=VEHICLE._read_loop, daemon=True); t.start()
+        t = threading.Thread(target=VEHICLE._heartbeat_loop, args=(VEHICLE.conn,), daemon=True); t.start()
         time.sleep(0.3)
         assert not [s for s in mav.sent if s[0] == "heartbeat_send"]
         PRESENCE.seen()

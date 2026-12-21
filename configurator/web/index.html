@@ -33,8 +33,9 @@
 
     <div class="lang-switch" id="lang" data-no-i18n></div>
     <div class="vehicle-box">
-      <input id="conn-url" value="udpin:0.0.0.0:14551" spellcheck="false" title="pymavlink address: udpin:0.0.0.0:14551, tcp:127.0.0.1:5760, /dev/ttyACM0">
+      <input id="conn-url" value="udpin:127.0.0.1:14551" spellcheck="false" title="pymavlink address: udpin:127.0.0.1:14551, tcp:127.0.0.1:5760, /dev/ttyACM0">
       <button id="btn-connect">Connect</button>
+      <button id="btn-sim" class="ghost" title="Fly the current build in the ArduPilot simulator, without a vehicle">Run simulation</button>
       <span id="veh-pill" class="pill off">Not connected</span>
     </div>
   </header>
