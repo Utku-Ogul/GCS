@@ -13,6 +13,11 @@ Add every change under **Unreleased** as you work; `make release-patch|minor|maj
 ## [Unreleased]
 
 ### Added
+- Windows support: the web GCS runs on Windows 10/11, and the whole test suite runs on Linux and Windows in CI.
+- Packages that need no Python or installation: `GCS-<version>-windows-x64.zip` and `GCS-<version>-linux-x86_64.tar.gz`, with
+  `--port`, `--no-browser`, `--self-test` and `--version`. Each release contains both, `SHA256SUMS.txt` and the source.
+- PowerShell scripts for setup, tests, start, router, package and the desktop build; `make package` and `make measure`.
+- Desktop builds for Linux and Windows as a workflow started by hand (not verified yet).
 - **Run simulation** button in the connection bar: ArduPilot itself (SITL) flies the airframe of the current build. Parameters are
   written, read back and kept over a reboot exactly as on a real vehicle; parameters of hardware that cannot exist in a simulation are
   listed. The simulator is downloaded from firmware.ardupilot.org on first use, or a local build is used.
@@ -26,7 +31,12 @@ Add every change under **Unreleased** as you work; `make release-patch|minor|maj
 - 82 more parts and 6 QuadPlane airframes in the research catalogue, with sources.
 - GPLv3 licence, `THIRD_PARTY.md`, own artwork, pull request checks.
 
+### Changed
+- The packaged program keeps builds, logs, recordings and backups in a folder of the user; started from source nothing moves.
+- Files with keys, settings, builds, backups, logs and recordings are created private from the first moment and replaced as a whole.
+
 ### Fixed
+- With MAVLink2 signing on, a forged packet with a future timestamp could block the messages of the real vehicle (a flaw in pymavlink).
 - The flight display could freeze after rebooting the vehicle, because the telemetry was not requested again.
 - Takeoff directly after arming was ignored by ArduCopter (arming delay).
 - A GPS on `SERIAL4` was not found when nothing was connected to `SERIAL3`: empty ports in front of the receiver are now cleared.

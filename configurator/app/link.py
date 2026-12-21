@@ -6,15 +6,16 @@ the message rate. An address can be forged on a local network: only MAVLink2 sig
 """
 from __future__ import annotations
 
-import errno
 import ipaddress
 import os
 import re
+import socket
 import time
 
 os.environ.setdefault("MAVLINK20", "1")
 from pymavlink import mavutil  # noqa: E402
 
+from . import platform_files  # noqa: E402
 from .i18n import _  # noqa: E402
 from .settings import SETTINGS  # noqa: E402
 
@@ -80,7 +81,25 @@ class GuardedUdp(mavutil.mavudp):
         self.locked: tuple | None = None
         self._last_rx = 0.0
         self.foreign_dropped = 0
-        super().__init__(f"{host}:{port}", input=server, source_system=SOURCE_SYSTEM, source_component=SOURCE_COMPONENT, timeout=10)
+        # Same fields as mavutil.mavudp.__init__, but with our own socket options: on Windows pymavlink would let other programs
+        # share the listening port, and would occupy the port number of the other side when sending.
+        self.port = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self.udp_server, self.broadcast, self.last_address, self.timeout = server, False, None, 10
+        self.clients, self.clients_last_alive, self.resolved_destination_addr = set(), {}, None
+        try:
+            if server:
+                platform_files.listen_option(self.port)
+                self.port.bind((host, port))
+            else:
+                self.destination_addr = (host, port)
+                if platform_files.WINDOWS:          # there a socket can only receive after bind
+                    self.port.bind(("127.0.0.1" if _loopback(host) else "0.0.0.0", 0))      # nosec B104 - outgoing link, free port
+            self.port.setblocking(False)
+        except OSError:
+            self.port.close()
+            raise
+        mavutil.mavfile.__init__(self, self.port.fileno(), f"{host}:{port}", source_system=SOURCE_SYSTEM,
+                                 source_component=SOURCE_COMPONENT, input=server)
 
     @property
     def port_number(self) -> int:
@@ -136,7 +155,9 @@ class GuardedUdp(mavutil.mavudp):
             try:
                 data, addr = self.port.recvfrom(mavutil.UDP_MAX_PACKET_LEN)
             except OSError as e:
-                if e.errno in (errno.EAGAIN, errno.EWOULDBLOCK, errno.ECONNREFUSED):
+                if e.errno in platform_files.UDP_RESET:
+                    continue
+                if e.errno in platform_files.UDP_EMPTY:
                     return ""
                 raise
             now = self.clock()

@@ -17,7 +17,9 @@ this repository at the released tag plus the QGroundControl release named in `co
 
 ## Web application
 
-Python packages (installed by `uv`/`pip`, not included in this repository; exact versions in `configurator/uv.lock`):
+Python packages (installed by `uv`/`pip`, not included in this repository; exact versions in `configurator/uv.lock`). The end-user
+packages of a release contain most of them, with their licence texts in the folder `licenses`; `README.txt` in the package lists
+exactly which, with links to their source:
 
 | Licence | Packages |
 |---|---|
@@ -27,6 +29,14 @@ Python packages (installed by `uv`/`pip`, not included in this repository; exact
 | BSD | starlette, uvicorn, websockets, click, idna, lxml, python-dotenv, pyserial |
 | Apache 2.0 | opentelemetry-api |
 | PSF 2.0 | typing-extensions |
+
+Additionally inside the end-user packages (Linux `.tar.gz`, Windows `.zip`):
+
+| Component | Licence | How it is used |
+|---|---|---|
+| [Python](https://www.python.org/) 3.13, built by [python-build-standalone](https://github.com/astral-sh/python-build-standalone) | PSF 2.0; contains OpenSSL (Apache 2.0), libffi, Expat (MIT), zlib, bzip2, libmpdec (BSD), SQLite, liblzma | Runs the program |
+| [PyInstaller](https://pyinstaller.org/) start program | GPL 2.0 or later, with an exception that allows any licence for the packed program | Starts Python; built with `configurator/tools/build_package.py` |
+| Microsoft Visual C++ runtime (Windows only) | Microsoft "Distributable Code" | Needed by Python on Windows; a system library in the sense of the GPL |
 
 Browser libraries, loaded from a CDN with a pinned version and checksum:
 

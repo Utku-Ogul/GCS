@@ -1,12 +1,12 @@
 """link_security.yaml, area "settings": the on/off switches of the Security screen."""
 import json
-import stat
 
 import pytest
 
 from app import link
 from app.settings import DEFAULTS, SETTINGS, Settings
 from fakes import fake_vehicle
+from platform_checks import assert_private
 from feature_utils import A, B, hdr
 
 GUARDS = ("local_only", "source_lock", "flood_guard")
@@ -55,18 +55,18 @@ def test_settings_restart_persistence(client):
     assert put(client, {"flood_guard": False}, confirm=True).status_code == 200
     again = Settings(SETTINGS.path)
     assert (again.get("local_only"), again.get("flood_guard"), again.get("source_lock")) == (False, False, True)
-    assert stat.S_IMODE(SETTINGS.path.stat().st_mode) == 0o600
+    assert_private(SETTINGS.path)
 
 
 @pytest.mark.parametrize("content", [None, "", "{broken", "[1,2]", '{"source_lock": "no", "local_only": 0, "max_observers": 99}',
                                      "\x00\xff"])
 def test_settings_invalid_file_defaults(content):
     SETTINGS.path.parent.mkdir(parents=True, exist_ok=True)
-    SETTINGS.path.write_text(json.dumps({k: False for k in GUARDS}))
+    SETTINGS.path.write_text(json.dumps({k: False for k in GUARDS}), encoding="utf-8")
     if content is None:
         SETTINGS.path.unlink()
     else:
-        SETTINGS.path.write_text(content)
+        SETTINGS.path.write_text(content, encoding="utf-8")
     s = Settings(SETTINGS.path)
     assert s.all() == DEFAULTS
     SETTINGS.reload()
@@ -95,7 +95,7 @@ def test_settings_observer_forbidden(client):
 
 
 def test_unwritable_settings_file_reports_an_error(client, tmp_path, monkeypatch):
-    (tmp_path / "file").write_text("")
+    (tmp_path / "file").write_text("", encoding="utf-8")
     monkeypatch.setattr(SETTINGS, "path", tmp_path / "file" / "settings.json")
     r = put(client, {"source_lock": False}, True)
     assert r.status_code == 500 and SETTINGS.get("source_lock") is True

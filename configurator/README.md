@@ -24,6 +24,21 @@ the port the GPS is on...). The module calculates the ArduCopter parameters from
 It also works without a connection: the `.param` download gives a file in Mission Planner / MAVProxy format.
 Builds (`builds/*.json`) are saved by name and can be reused for drones of the same type.
 
+## Linux and Windows
+
+`app/platform_files.py` is the only place that knows the differences; other modules must not call `chmod`, `os.open` or `SO_REUSEADDR` (a test
+checks that).
+
+| | Linux | Windows |
+|---|---|---|
+| Settings, keys | `~/.config/gcs-configurator` | `%LOCALAPPDATA%\gcs-configurator` (not the roaming profile, which is copied to servers) |
+| Builds, backups, logs from source / packaged | this folder / `~/.local/share/gcs-configurator` | this folder / `%LOCALAPPDATA%\gcs-configurator` |
+| Private files | mode 0600, folders 0700 | access list: only the user, SYSTEM, Administrators; set when the file is created |
+| Drive without access rights (FAT, exFAT) | as before | nothing is written, an error is shown |
+| Names of saved builds | capitals matter | `Drone` and `drone` are the same file; `NUL`, `COM1`... get an underscore |
+
+`GCS_DATA_DIR`, `GCS_LOG_DIR`, `GCS_SETTINGS_FILE` and `GCS_SIGNING_FILE` override the places on both.
+
 ## Language
 
 The user interface and the server messages are available in English and Turkish. Switch with the **EN / TR** buttons
@@ -46,7 +61,7 @@ import time: the language is only known during a request. Mark such constants wi
 | No vehicle | **Run simulation** button, see below |
 | SITL (`scripts/sitl.sh`) | `udpin:127.0.0.1:14551` |
 | Real vehicle + QGC at the same time | `scripts/router.sh /dev/ttyACM0` → `udpin:127.0.0.1:14551` |
-| Real vehicle, QGC closed | `/dev/ttyACM0` |
+| Real vehicle, QGC closed | `/dev/ttyACM0`, on Windows `COM3` |
 | SITL directly | `tcp:127.0.0.1:5760` |
 
 Only one program can open a serial port at a time, so for use together with QGC
@@ -102,6 +117,8 @@ configurator/
 │   ├── safety.py             # safety rules for commands, missions and web access
 │   ├── catalog.py            # schema loading, type conversion, port mapping
 │   ├── paramfile.py          # reading/writing .param
+│   ├── platform_files.py     # Linux / Windows differences: folders, private files, ports
+│   ├── launcher.py           # start program of the packages (--port, --self-test)
 │   ├── i18n.py  locales/     # server messages in the user's language
 │   └── main.py               # FastAPI endpoints
 ├── data/metadata/            # official ArduPilot parameter definitions (tools/build_metadata.py)

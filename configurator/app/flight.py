@@ -182,8 +182,8 @@ class Flight:
         result = self.acks[cmd][0]
         if result == M.MAV_RESULT_IN_PROGRESS:
             # IN_PROGRESS does not mean done: wait briefly for the final ACK of the same command (pitfall: command_ack_state_machine)
-            t_ip = self.acks[cmd][1]
-            v._wait(lambda: self.acks[cmd][1] > t_ip and self.acks[cmd][0] != M.MAV_RESULT_IN_PROGRESS, timeout)
+            # (compare the result, not the time: on Windows two answers within 16 ms can carry the same time stamp)
+            v._wait(lambda: self.acks[cmd][0] != M.MAV_RESULT_IN_PROGRESS, timeout)
             result = self.acks[cmd][0]
             if result == M.MAV_RESULT_IN_PROGRESS:
                 return "in_progress"

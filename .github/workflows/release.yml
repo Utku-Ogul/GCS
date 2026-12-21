@@ -1,50 +1,102 @@
 name: Release
 
-# Runs when a merged pull request changed the VERSION file (`make release-patch|minor|major` prepares that pull request):
-# checks the version, runs the tests, creates the tag vX.Y.Z on the merge commit and publishes a GitHub Release
-# whose notes are the version's section of CHANGELOG.md. A version that already has a tag is skipped.
+# Runs when a merged pull request changed the VERSION file (`make release-patch|minor|major` prepares that pull request).
+# One version, one tag, one release for all systems: the tests must pass on Linux and Windows and both packages must be built and
+# tested before anything is published, so the downloads can never have different versions. The release notes are the version's
+# section of CHANGELOG.md below a short "which file do I need" table. A version that already has a tag is skipped.
 on:
   push:
     branches: [main]
     paths: [VERSION]
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: release
   cancel-in-progress: false
 
 jobs:
-  release:
+  check:
+    name: Is this version new?
     runs-on: ubuntu-latest
+    outputs:
+      new: ${{ steps.version.outputs.new }}
+      tag: ${{ steps.version.outputs.tag }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           fetch-depth: 0
-      - name: Is this version new?
-        id: version
+          persist-credentials: false
+      - id: version
         run: |
           tag="v$(cat VERSION)"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           if git rev-parse -q --verify "refs/tags/$tag" > /dev/null; then echo "new=false"; else echo "new=true"; fi >> "$GITHUB_OUTPUT"
+      - name: VERSION, pyproject.toml, uv.lock and CHANGELOG.md agree
+        run: python3 scripts/version.py check
+
+  test:
+    name: Tests (${{ matrix.os }})
+    needs: check
+    if: needs.check.outputs.new == 'true'
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    defaults:
+      run:
+        working-directory: configurator
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
-        if: steps.version.outputs.new == 'true'
         with:
           version: "0.12.7"
-      - name: VERSION, pyproject.toml, uv.lock and CHANGELOG.md agree
-        if: steps.version.outputs.new == 'true'
-        run: python3 scripts/version.py check
-      - name: Tests
-        if: steps.version.outputs.new == 'true'
-        working-directory: configurator
-        run: uv sync --frozen && uv run --frozen pytest -q
-      - name: Tag and publish the GitHub Release
-        if: steps.version.outputs.new == 'true'
+      - run: uv sync --frozen --python 3.13      # the version inside the packages
+      - run: uv run --frozen pytest -q
+
+  package:
+    name: Packages
+    needs: check
+    if: needs.check.outputs.new == 'true'
+    uses: ./.github/workflows/package.yml
+
+  publish:
+    name: Tag and publish
+    needs: [check, test, package]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write          # the only job that may write: creates the tag and the release
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          pattern: package-*
+          path: files
+          merge-multiple: true
+      - name: Source archive, checksums, release notes
+        env:
+          TAG: ${{ needs.check.outputs.tag }}
+        run: |
+          version="${TAG#v}"
+          linux="GCS-$version-linux-x86_64.tar.gz"
+          windows="GCS-$version-windows-x64.zip"
+          test -s "files/$linux" && test -s "files/$windows"
+          git archive --format=tar.gz --prefix="gcs-$TAG/" -o "files/gcs-$TAG.tar.gz" "$GITHUB_SHA"
+          (cd files && sha256sum "$linux" "$windows" "gcs-$TAG.tar.gz" | tee SHA256SUMS.txt)
+          python3 scripts/version.py downloads "$TAG" > notes.md
+          python3 scripts/version.py notes "$TAG" >> notes.md
+          cat notes.md
+      - name: Tag and GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ steps.version.outputs.tag }}
+          TAG: ${{ needs.check.outputs.tag }}
         run: |
-          git archive --format=tar.gz --prefix="gcs-$TAG/" -o "gcs-$TAG.tar.gz" "$GITHUB_SHA"
-          python3 scripts/version.py notes "$TAG" > notes.md
-          gh release create "$TAG" "gcs-$TAG.tar.gz" --target "$GITHUB_SHA" --title "GCS $TAG" --notes-file notes.md
+          version="${TAG#v}"
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "GCS $TAG" --notes-file notes.md \
+            "files/GCS-$version-windows-x64.zip" "files/GCS-$version-linux-x86_64.tar.gz" files/SHA256SUMS.txt "files/gcs-$TAG.tar.gz"

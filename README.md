@@ -1,6 +1,6 @@
 # GCS — ArduPilot Ground Control Station
 
-A ground control station for Linux that supports ArduPilot only, built on the
+A ground control station for Linux and Windows that supports ArduPilot only, built on the
 **custom build** mechanism of QGroundControl (QGC).
 
 We do not touch the QGC source: a pinned version of QGC is downloaded into `external/`,
@@ -14,7 +14,36 @@ It has two parts:
   mission/geofence/rally planning, parameters, RC calibration, DataFlash logs, part → parameter wizard.
   The user interface is available in English and Turkish.
 
-## Quick start
+## Download and run
+
+Every [release](https://github.com/Utku-Ogul/GCS/releases) after 0.1.0 has one version for all systems and one package for each. The
+packages contain the web GCS; nothing is installed and no Python is needed.
+
+| | Windows 10/11 (64 bit) | Linux (x86-64) |
+|---|---|---|
+| Download | `GCS-<version>-windows-x64.zip` | `GCS-<version>-linux-x86_64.tar.gz` |
+| Start | unpack, double-click `GCS.exe` | unpack, `./gcs` |
+| Page | opens in your browser: http://127.0.0.1:8080 | the same |
+| Stop | close the window or Ctrl+C | Ctrl+C |
+| Your files (builds, logs, recordings, backups) | `%LOCALAPPDATA%\gcs-configurator` | `~/.local/share/gcs-configurator` |
+| Settings and signing keys | `%LOCALAPPDATA%\gcs-configurator` | `~/.config/gcs-configurator` |
+| USB / radio link | `COM3`, ... (listed in the connection box) | `/dev/ttyACM0`, ...; your user must be in the group `dialout` |
+| Checksum | `Get-FileHash <file>` | `sha256sum --check --ignore-missing SHA256SUMS.txt` |
+
+Options on both: `--port 8081`, `--no-browser`, `--self-test`, `--help`. `GCS_DATA_DIR` chooses another folder for your files. The Windows
+program is not signed, so SmartScreen may warn at the first start; compare the checksum first.
+
+| Packaged program | Linux | Windows |
+|---|---|---|
+| Download / unpacked | 23 MB / 60 MB | pending (first CI run) |
+| Memory: idle / with a vehicle | 71 MB / 71 MB | pending |
+| CPU of one core: idle / with a vehicle | 0.1 % / 1.8 % | pending |
+| Start-up | 0.35 s | pending |
+
+Measured with `make measure` (`configurator/tools/measure.py`) on a Linux laptop, with a simulated vehicle sending about 60 messages per
+second. CI measures both systems for every pull request and shows them side by side in the run summary.
+
+## Quick start from source (Linux)
 
 Everything runs through the `Makefile` in the root (`make help` lists all targets):
 
@@ -26,13 +55,33 @@ make run          # web GCS -> http://127.0.0.1:8080
 make qgc          # build the desktop GCS (first: ./scripts/setup_all.sh)
 ```
 
+### On Windows
+
+PowerShell scripts take the place of `make` and bash. Windows PowerShell 5.1, which is part of Windows, is enough:
+
+| Task | Linux | Windows (PowerShell, in the project folder) |
+|---|---|---|
+| Allow scripts in this window | - | `Set-ExecutionPolicy -Scope Process Bypass` |
+| Install uv and the Python environment | `make setup` | `.\scripts\setup.ps1` (uv comes from winget) |
+| Tests | `make test` | `.\scripts\test.ps1` |
+| Start the web GCS | `make run` | `.\scripts\configurator.ps1` (`-Port 8081`, `-Browser`) |
+| Share a serial link with QGC | `scripts/router.sh /dev/ttyACM0` | `.\scripts\router.ps1 -Device COM3` |
+| Build the end-user package | `make package` | `.\scripts\package.ps1` |
+| Desktop GCS: everything | `scripts/setup_all.sh` | `.\scripts\setup_all.ps1` |
+| Desktop GCS: step by step | `fetch_qgc.sh` `install_deps.sh` `install_qt.sh` `build.sh` `run.sh` | `install_deps.ps1` `fetch_qgc.ps1` `install_qt.ps1` `build.ps1` `run.ps1` |
+| Simulator (SITL) | `make sitl` | in WSL2, see [Testing with SITL](#testing-with-sitl-no-hardware) |
+
+Both sets of scripts read the versions of QGC, Qt and ArduPilot from `config/versions.env`. The web GCS runs the same test suite on Linux and
+Windows in CI. The desktop build on Windows follows QGroundControl's own Windows workflow but **has not been run yet**.
+
 `uv` is recommended (`curl -LsSf https://astral.sh/uv/install.sh | sh`); without it `make setup` installs `requirements-dev.txt` with pip.
 
 ## Versions and dependencies
 
 The version of the project itself is in `VERSION` (`make version`); changes are listed in [CHANGELOG.md](CHANGELOG.md).
 `make release-patch` / `release-minor` / `release-major` raise the version on a `release/vX.Y.Z` branch;
-when its pull request is merged, GitHub creates the tag and the release.
+when its pull request is merged, GitHub tests and builds the packages on Linux and Windows and then creates the tag and one
+release with both packages, `SHA256SUMS.txt` and the source. If one system fails, nothing is published.
 
 | What | Pinned in | How to upgrade |
 |---|---|---|
@@ -50,7 +99,7 @@ when its pull request is merged, GitHub creates the tag and the release.
 4. Merge on the pull request page, or `gh pr merge --auto --squash` to let GitHub merge as soon as the checks pass.
 
 GitHub Actions runs for every pull request and every merge (`.github/workflows/ci.yml`): lock file consistency, all tests on
-Python 3.11 / 3.13 / 3.14, a dependency vulnerability scan (pip-audit) and a code security scan (bandit).
+Linux and Windows with Python 3.11 / 3.13 / 3.14, both end-user packages (built, self-tested, measured), the PowerShell scripts, a dependency vulnerability scan (pip-audit) and a code security scan (bandit).
 
 ## Directory layout
 
@@ -58,7 +107,8 @@ Python 3.11 / 3.13 / 3.14, a dependency vulnerability scan (pip-audit) and a cod
 gcs/
 ├── Makefile                  # single entry point (make help)
 ├── VERSION  CHANGELOG.md     # project version and change history
-├── .github/workflows/        # ci.yml: automatic tests, release.yml: release when VERSION changes
+├── .github/workflows/        # ci.yml: automatic tests, package.yml: end-user packages, release.yml: release when VERSION changes,
+│                             # desktop.yml: desktop builds, started by hand, unverified
 ├── config/
 │   ├── versions.env          # QGC / Qt / ArduPilot versions (single source of truth)
 │   └── local.env.example     # template for personal overrides
@@ -68,7 +118,7 @@ gcs/
 │   ├── custom.qrc            # images, QML resources
 │   ├── res/                  # icons, QML
 │   └── src/GcsPlugin.{h,cc}  # QGCCorePlugin subclass — the main extension point
-├── scripts/
+├── scripts/                  # each .sh for Linux has a .ps1 for Windows where it makes sense
 │   ├── setup_all.sh          # full setup from scratch
 │   ├── fetch_qgc.sh          # download QGC + link the overlay
 │   ├── install_deps.sh       # apt packages, GStreamer, dialout group (sudo)
@@ -85,7 +135,7 @@ gcs/
 │   ├── app/                  # FastAPI backend (MAVLink, safety rules, mission/fence/log protocols)
 │   ├── web/                  # browser UI (fly.html: flight screen, index.html: wizard)
 │   ├── catalog/  data/       # part catalog, ArduPilot parameter metadata
-│   ├── tools/                # metadata generation, translation check
+│   ├── tools/                # package build and measuring, metadata generation, translation check
 │   ├── docs/                 # research notes
 │   └── tests/                # >>> ALL TESTS (golden, security, faults, fuzz, SITL integration)
 ├── external/                 # (not in git) qgroundcontrol/, ardupilot/
@@ -121,6 +171,10 @@ Web GCS: press **Run simulation** in the connection bar; nothing else is needed.
 ./scripts/sitl.sh copter                   # start the simulation
 ./scripts/run.sh                           # the GCS finds the vehicle on UDP 14550 automatically
 ```
+
+On **Windows** the ArduPilot simulator is built and run inside [WSL2](https://learn.microsoft.com/windows/wsl/install) (`wsl --install`, then the
+two `scripts/*.sh` lines above in the Ubuntu window). Connect from the web GCS on Windows to `tcp:127.0.0.1:5762`: WSL2 forwards TCP ports to
+Windows by itself. The UDP ports 14550/14551 arrive only with `networkingMode=mirrored` in `%USERPROFILE%\.wslconfig` (Windows 11).
 
 Home position: `SITL_HOME=lat,lon,alt,heading ./scripts/sitl.sh plane`
 

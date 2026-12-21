@@ -10,6 +10,7 @@ from app.logs import LOGS
 from app.main import app
 from app.vehicle import VEHICLE, VehicleError
 from fakes import fake_vehicle
+from platform_checks import assert_private
 
 H = {"X-GCS-Request": "1"}
 
@@ -84,7 +85,7 @@ def test_list_and_download_with_lost_chunks(logdir):
     job = run(mav, go)
     assert job.state == "done", job.error
     assert (logdir / job.file).read_bytes() == data[1]                  # identical byte for byte
-    assert (logdir / job.file).stat().st_mode & 0o077 == 0              # readable only by the owner
+    assert_private(logdir / job.file)              # readable only by the owner
     rerequests = [a for n, a in mav.sent if n == "log_request_data_send" and a[3] != 0]
     assert rerequests, "lost chunks must be requested again"
 
@@ -120,7 +121,7 @@ def test_erase_needs_confirm_and_verifies(logdir):
 def test_log_file_endpoint_blocks_traversal(logdir):
     logdir.mkdir()
     (logdir / "20260101-000000_log3.bin").write_bytes(b"abc")
-    (logdir.parent / "secret.txt").write_text("secret")
+    (logdir.parent / "secret.txt").write_text("secret", encoding="utf-8")
     c = TestClient(app, base_url="http://127.0.0.1:8080")
     assert c.get("/api/logs/files/20260101-000000_log3.bin").content == b"abc"
     assert [f["name"] for f in c.get("/api/logs/files").json()] == ["20260101-000000_log3.bin"]

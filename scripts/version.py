@@ -13,6 +13,7 @@ Releases are git tags named vMAJOR.MINOR.PATCH, created on main by .github/workf
           and commits "Release vX.Y.Z" on a new branch release/vX.Y.Z (nothing is pushed). Open a pull request from it:
           after the merge the Release workflow creates the tag vX.Y.Z and the GitHub release
     scripts/version.py notes vX.Y.Z         print the CHANGELOG section of a version (used for GitHub releases)
+    scripts/version.py downloads vX.Y.Z     print the "which file do I need" part of the release notes
 """
 from __future__ import annotations
 
@@ -39,7 +40,7 @@ def die(msg: str) -> None:
 
 
 def run(*cmd: str, cwd: Path = ROOT, check: bool = True) -> str:
-    r = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, check=False)  # nosec B603
+    r = subprocess.run(cmd, cwd=cwd, capture_output=True, encoding="utf-8", check=False)  # nosec B603
     if check and r.returncode != 0:
         die(f"{' '.join(cmd)} failed:\n{r.stderr.strip()}")
     return r.stdout.strip()
@@ -77,6 +78,26 @@ def notes(version: str) -> str:
         die(f"CHANGELOG.md has no section for {version}")
     # drop link reference definitions at the end of the file
     return re.sub(r"(?m)^\[[^\]]+\]: .*$", "", body).strip()
+
+
+def downloads(version: str) -> str:
+    """Head of the release notes: which file is for whom."""
+    v = version.lstrip("v")
+    return f"""## Downloads
+
+| Your system | Download this | Then |
+|---|---|---|
+| **Windows** 10/11 (64 bit) | `GCS-{v}-windows-x64.zip` | unpack, double-click `GCS.exe` |
+| **Linux** (x86-64) | `GCS-{v}-linux-x86_64.tar.gz` | unpack, run `./gcs` |
+
+Both contain the web ground control station {v}, need no installation and no Python, and open it in your browser.
+`SHA256SUMS.txt` has the checksums, `gcs-v{v}.tar.gz` is the source code.
+
+Check a download: Linux `sha256sum --check --ignore-missing SHA256SUMS.txt`, Windows (PowerShell) `Get-FileHash GCS-{v}-windows-x64.zip`.
+The Windows program is not signed, so SmartScreen may warn at the first start.
+
+## Changes
+"""
 
 
 def check(tag: str | None) -> None:
@@ -121,10 +142,10 @@ def bump(part: str) -> None:
     text = re.sub(r"(?m)^\[Unreleased\]: .*$",
                   f"[Unreleased]: {REPO_URL}/compare/v{new}...HEAD\n[{new}]: {REPO_URL}/compare/v{old}...v{new}", text)
     text = re.sub(r"\n{3,}", "\n\n", text)
-    CHANGELOG.write_text(text, encoding="utf-8")
-    VERSION_FILE.write_text(new + "\n", encoding="utf-8")
+    CHANGELOG.write_text(text, encoding="utf-8", newline="\n")
+    VERSION_FILE.write_text(new + "\n", encoding="utf-8", newline="\n")
     py = PYPROJECT.read_text(encoding="utf-8")
-    PYPROJECT.write_text(re.sub(r'(?m)^version\s*=\s*"[^"]+"', f'version = "{new}"', py, count=1), encoding="utf-8")
+    PYPROJECT.write_text(re.sub(r'(?m)^version\s*=\s*"[^"]+"', f'version = "{new}"', py, count=1), encoding="utf-8", newline="\n")
     if shutil.which("uv"):
         run("uv", "lock", "--offline", cwd=PYPROJECT.parent)
     check(None)
@@ -144,6 +165,8 @@ def show() -> None:
 
 
 def main() -> None:
+    for stream in (sys.stdout, sys.stderr):
+        stream.reconfigure(encoding="utf-8", newline="\n")      # the release notes are redirected to a file
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("show")
@@ -153,6 +176,8 @@ def main() -> None:
     b.add_argument("part", choices=["patch", "minor", "major"])
     n = sub.add_parser("notes")
     n.add_argument("version")
+    d = sub.add_parser("downloads")
+    d.add_argument("version")
     a = ap.parse_args()
     if a.cmd == "show":
         show()
@@ -160,6 +185,8 @@ def main() -> None:
         check(a.tag)
     elif a.cmd == "bump":
         bump(a.part)
+    elif a.cmd == "downloads":
+        print(downloads(a.version))
     else:
         print(notes(a.version))
 

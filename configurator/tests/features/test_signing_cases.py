@@ -1,7 +1,6 @@
 """link_security.yaml, area "signing": keys chosen by the user, over a real UDP link with a simulated autopilot."""
 import hashlib
 import logging
-import stat
 import threading
 import time
 
@@ -10,6 +9,7 @@ import pytest
 from app import signing, vehicle as vmod
 from app.vehicle import VEHICLE, Vehicle, VehicleError, load_signing_keys, save_signing_keys
 from fakes import fake_vehicle
+from platform_checks import assert_private
 from feature_utils import A, Peer, hdr, wait
 
 KEY_A, KEY_B = bytes(range(32)), bytes(range(1, 33))
@@ -132,8 +132,8 @@ def test_keys_are_per_system(rig):
 def test_key_storage_owner_only():
     save_signing_keys({"1": KEY_A.hex()})
     signing.set_label(1, "Survey")
-    assert stat.S_IMODE(vmod.SIGNING_FILE.stat().st_mode) == 0o600
-    assert stat.S_IMODE(vmod.SIGNING_FILE.parent.stat().st_mode) == 0o700
+    assert_private(vmod.SIGNING_FILE)
+    assert_private(vmod.SIGNING_FILE.parent)
     assert load_signing_keys() == {"1": KEY_A.hex()}
 
 

@@ -28,7 +28,8 @@ def _git(*args: str) -> str | None:
     if not git or not (REPO_DIR / ".git").exists():
         return None
     try:
-        r = subprocess.run([git, *args], cwd=REPO_DIR, capture_output=True, text=True, timeout=3, check=False)  # nosec B603
+        r = subprocess.run([git, *args], cwd=REPO_DIR, capture_output=True, encoding="utf-8", errors="replace",
+                           timeout=3, check=False)  # nosec B603
     except (OSError, subprocess.SubprocessError):
         return None
     return r.stdout.strip() or None if r.returncode == 0 else None

@@ -17,11 +17,12 @@ from pathlib import Path
 os.environ.setdefault("MAVLINK20", "1")
 from pymavlink import mavutil  # noqa: E402
 
+from . import platform_files  # noqa: E402
 from .i18n import _  # noqa: E402
 from .settings import SETTINGS  # noqa: E402
 
 M = mavutil.mavlink
-TLOG_DIR = Path(os.environ.get("GCS_LOG_DIR", Path(__file__).resolve().parent.parent / "logs")) / "telemetry"
+TLOG_DIR = platform_files.LOG_DIR / "telemetry"
 NAME_RE = re.compile(r"^\w[\w. +-]{0,80}\.tlog$", re.ASCII)
 MIN_FREE_BYTES = 200 * 1024 ** 2
 MAX_FILE_BYTES = 1024 ** 3
@@ -45,12 +46,12 @@ class Recorder:
         if not SETTINGS.get("record_telemetry"):
             return
         try:
-            TLOG_DIR.mkdir(parents=True, exist_ok=True, mode=0o700)
+            platform_files.private_dir(TLOG_DIR)
             stamp = time.strftime("%Y%m%d-%H%M%S")
             for n in range(1, 1000):
                 path = TLOG_DIR / f"{stamp}_{n}.tlog"
                 try:
-                    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+                    fd = platform_files.create_private(path)
                     break
                 except FileExistsError:
                     continue
@@ -133,7 +134,7 @@ def files() -> list[dict]:
 
 
 def file_path(name: str) -> Path:
-    if not NAME_RE.match(name):
+    if not NAME_RE.match(name) or platform_files.reserved_name(name):
         raise TlogError(_("Invalid file name"))
     p = TLOG_DIR / name
     if p.is_symlink() or not p.is_file():

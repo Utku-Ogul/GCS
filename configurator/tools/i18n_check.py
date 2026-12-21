@@ -134,7 +134,7 @@ def py_strings() -> tuple[set[str], list[str]]:
 def repo_lines():
     """(relative path, line number, line) of every text file in the repository except the locale files."""
     import subprocess
-    files = subprocess.run(["git", "ls-files", "-co", "--exclude-standard"], cwd=REPO, capture_output=True, text=True,
+    files = subprocess.run(["git", "ls-files", "-co", "--exclude-standard"], cwd=REPO, capture_output=True, encoding="utf-8",
                            check=False).stdout.splitlines()
     skip = {*TURKISH_OK, Path(__file__).resolve()}
     for rel in files:
@@ -176,6 +176,7 @@ def ascii_turkish(catalogs) -> list[str]:
 
 
 def main() -> int:
+    sys.stdout.reconfigure(encoding="utf-8")      # a Windows console or pipe may use an old code page
     web_tr, py_tr = js_catalog(), py_catalog()
     web_used = web_strings()
     py_used, fstrings = py_strings()

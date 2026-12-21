@@ -9,6 +9,8 @@ import os
 import threading
 from pathlib import Path
 
+from . import platform_files
+
 DEFAULTS: dict[str, bool | int] = {
     "local_only": True,          # UDP/TCP listeners accept only this computer
     "source_lock": True,         # the first autopilot address is the only accepted sender
@@ -68,13 +70,8 @@ class Settings:
             raise ValueError(", ".join(map(str, bad)))
         with self._lock:
             new = {**self._values, **changes}
-            self.path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-            tmp = self.path.with_suffix(".tmp")
-            fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-            with os.fdopen(fd, "w", encoding="utf-8") as f:
-                json.dump(new, f, indent=1)
-            os.replace(tmp, self.path)
+            platform_files.write_private(self.path, json.dumps(new, indent=1))
             self._values = new
 
 
-SETTINGS = Settings(Path(os.environ.get("GCS_SETTINGS_FILE", Path.home() / ".config" / "gcs-configurator" / "settings.json")))
+SETTINGS = Settings(Path(os.environ.get("GCS_SETTINGS_FILE") or platform_files.CONFIG_DIR / "settings.json"))

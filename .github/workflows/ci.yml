@@ -13,11 +13,13 @@ permissions:
 
 jobs:
   configurator:
-    name: Web GCS tests (Python ${{ matrix.python }})
-    runs-on: ubuntu-latest
+    name: Web GCS tests (${{ matrix.os }}, Python ${{ matrix.python }})
+    runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
+        # The whole suite on both systems. All versions on Windows too: its clock is coarser before 3.13, folder rights changed in 3.12
+        os: [ubuntu-latest, windows-latest]
         python: ["3.11", "3.13", "3.14"]
     defaults:
       run:
@@ -32,17 +34,59 @@ jobs:
           enable-cache: true
           cache-dependency-glob: configurator/uv.lock
       - name: Version consistency (VERSION, pyproject, uv.lock, CHANGELOG)
+        if: runner.os == 'Linux'
         run: python3 ../scripts/version.py check
       - name: uv.lock matches pyproject.toml
         run: uv lock --check
       - name: requirements*.txt match uv.lock
+        if: runner.os == 'Linux'
         run: |
           make -C .. requirements
           git diff --exit-code -- requirements.txt requirements-dev.txt
       - name: Install (locked versions)
         run: uv sync --frozen --python ${{ matrix.python }}
       - name: Tests
-        run: uv run --frozen pytest -q
+        run: uv run --frozen pytest -q -rs
+
+  windows-scripts:
+    name: PowerShell scripts
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+        with:
+          version: "0.12.7"
+      - name: Syntax and shared settings (Windows PowerShell 5.1)
+        shell: powershell
+        run: |
+          $failed = $false
+          foreach ($f in Get-ChildItem scripts\*.ps1) {
+            $tokens = $null; $errors = $null
+            [void][System.Management.Automation.Language.Parser]::ParseFile($f.FullName, [ref]$tokens, [ref]$errors)
+            foreach ($e in $errors) { $failed = $true; Write-Host "$($f.Name):$($e.Extent.StartLineNumber): $($e.Message)" }
+          }
+          if ($failed) { exit 1 }
+          . .\scripts\common.ps1
+          if ($Config['QT_ARCH_WINDOWS'] -ne 'win64_msvc2022_64' -or $QtRoot -notlike "$env:USERPROFILE*msvc2022_64") { Write-Host $QtRoot; exit 1 }
+      - name: Setup, then start the web GCS and stop it again
+        shell: powershell
+        run: |
+          .\scripts\setup.ps1
+          $shell = Start-Process powershell -PassThru -NoNewWindow -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', 'scripts\configurator.ps1', '-Port', '8123'
+          $ok = $false
+          foreach ($i in 1..60) {
+            Start-Sleep -Seconds 1
+            try { $ok = (Invoke-WebRequest -UseBasicParsing 'http://127.0.0.1:8123/api/version').StatusCode -eq 200; if ($ok) { break } } catch { }
+          }
+          & taskkill /PID $shell.Id /T /F
+          if (-not $ok) { Write-Host 'the web GCS did not answer'; exit 1 }
+          exit 0
+
+  package:
+    name: Packages
+    uses: ./.github/workflows/package.yml
 
   audit:
     name: Security scan
@@ -65,7 +109,7 @@ jobs:
     name: All checks
     # One stable name for the ruleset of main, whatever jobs and Python versions run above
     if: always()
-    needs: [configurator, audit]
+    needs: [configurator, windows-scripts, package, audit]
     runs-on: ubuntu-latest
     steps:
       - name: Every job must have succeeded

@@ -24,7 +24,7 @@ EVENTS = {"rc_loss", "rc_restore", "gcs_link_loss", "gcs_link_restore", "battery
 def _load():
     out = []
     for f, kind in FILES.items():
-        for s in yaml.safe_load((SAFETY / f).read_text())["scenarios"]:
+        for s in yaml.safe_load((SAFETY / f).read_text(encoding="utf-8"))["scenarios"]:
             out.append((f, kind, s))
     return out
 
