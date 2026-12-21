@@ -36,7 +36,7 @@ export function initReplay({ S, toast, onOpen }) {
   $("#rp-stop").onclick = async () => { await control("stop"); onOpen(); };
   $("#rp-speed").onchange = (e) => control("speed", Number(e.target.value));
   $("#rp-pos").addEventListener("input", () => { dragging = true; });
-  $("#rp-pos").addEventListener("change", async (e) => { onOpen(); await control("seek", Number(e.target.value)); dragging = false; });
+  $("#rp-pos").addEventListener("change", async (e) => { onOpen(); try { await control("seek", Number(e.target.value)); } finally { dragging = false; } });
 
   return {
     list,

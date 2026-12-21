@@ -381,7 +381,9 @@ dialog.settings { width: min(720px, 94vw); }
 .replay-bar { position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 9000; display: flex; gap: 10px; align-items: center;
   max-width: 94vw; padding: 8px 14px; background: var(--panel); border: 2px solid #c792ff; border-radius: 8px; font-size: 12px; box-shadow: 0 4px 20px #000a; }
 .replay-bar[hidden], .traffic-chip[hidden] { display: none; }
-.replay-bar input[type=range] { width: 260px; }
+.replay-bar input[type=range] { width: 260px; flex: 1 1 auto; min-width: 80px; }
+.replay-bar button, .replay-bar #rp-time { white-space: nowrap; }
+#rp-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rp-mark { background: #c792ff; color: #111; padding: 2px 8px; border-radius: 4px; }
 body.replay .p-actions .wbody, body.replay [data-panel=actions], body.replay [data-panel=servo], body.replay [data-panel=gimbal], body.replay [data-panel=calib] { pointer-events: none; opacity: .45; }
 .traffic-chip { position: fixed; right: 60px; bottom: 14px; z-index: 8000; padding: 5px 12px; border-radius: 6px; font-size: 12px; font-weight: 600; background: #000a; color: #fff; pointer-events: none; }
