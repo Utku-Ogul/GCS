@@ -9,6 +9,7 @@ import time
 
 from pymavlink import mavutil
 
+from .settings import SETTINGS
 from .vehicle import clean_text, SOURCE_SYSTEM, VEHICLE, Vehicle, VehicleError
 from .i18n import N_, _
 
@@ -66,6 +67,7 @@ class Flight:
         self.custom_mode = None
         self._mis: dict = {}
         self._streams_for = None
+        self.last_mission: dict | None = None      # what observers see; downloading again would transmit
 
     # ------------------------------------------------------------------ telemetry
     def handle(self, msg) -> None:
@@ -75,7 +77,7 @@ class Flight:
             d.pop("mavpackettype", None)
             self.raw[t] = {k: v for k, v in d.items() if isinstance(v, (int, float))}
         d = self.t
-        now = time.time()
+        now = getattr(msg, "_timestamp", None) or time.time()      # the recorded time during a replay
         if t == "HEARTBEAT":
             if msg.autopilot != M.MAV_AUTOPILOT_ARDUPILOTMEGA:
                 return
@@ -135,12 +137,14 @@ class Flight:
                            (M.MAVLINK_MSG_ID_BATTERY_STATUS, 1), (M.MAVLINK_MSG_ID_SYSTEM_TIME, 1),
                            (M.MAVLINK_MSG_ID_SCALED_PRESSURE, 1), (M.MAVLINK_MSG_ID_RAW_IMU, 2),
                            (M.MAVLINK_MSG_ID_LOCAL_POSITION_NED, 4), (M.MAVLINK_MSG_ID_POWER_STATUS, 1),
-                           (M.MAVLINK_MSG_ID_SYS_STATUS, 2)):
+                           (M.MAVLINK_MSG_ID_SYS_STATUS, 2),
+                           *(((M.MAVLINK_MSG_ID_ADSB_VEHICLE, 5),) if SETTINGS.get("adsb") else ())):
             v.conn.mav.command_long_send(v.target_system, v.target_component, M.MAV_CMD_SET_MESSAGE_INTERVAL, 0,
                                          msg_id, int(1e6 / hz), 0, 0, 0, 0, 0)
 
-    def state(self) -> dict:
-        self.ensure_streams()
+    def state(self, request_streams: bool = True) -> dict:
+        if request_streams:
+            self.ensure_streams()
         v = self.v
         modes = mavutil.mode_mapping_bynumber(v.vehicle_type or 2) or {}
         d = dict(self.t)

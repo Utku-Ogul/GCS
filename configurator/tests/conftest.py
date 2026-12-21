@@ -11,3 +11,23 @@ def _isolated_signing_keys(tmp_path, monkeypatch):
     """No test may touch the real ~/.config/gcs-configurator/signing_keys.json."""
     from app import vehicle
     monkeypatch.setattr(vehicle, "SIGNING_FILE", tmp_path / "signing" / "signing_keys.json")
+
+
+@pytest.fixture(autouse=True)
+def _isolated_server_state(tmp_path, monkeypatch):
+    """Settings of the user are never read or written, and no test inherits the control lease of another one."""
+    from app.observers import DOOR
+    from app.operators import OPERATORS
+    from app.settings import SETTINGS
+    monkeypatch.setattr(SETTINGS, "path", tmp_path / "cfg" / "settings.json")
+    SETTINGS.reload()
+    OPERATORS.reset()
+    yield
+    OPERATORS.reset()
+    DOOR.close()
+
+
+@pytest.fixture(autouse=True)
+def _isolated_recordings(tmp_path, monkeypatch):
+    from app import telemetry
+    monkeypatch.setattr(telemetry, "TLOG_DIR", tmp_path / "tlogs")

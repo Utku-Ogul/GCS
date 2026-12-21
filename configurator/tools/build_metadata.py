@@ -1,20 +1,21 @@
 #!/usr/bin/env python3
-"""Downloads the official ArduPilot parameter definitions (apm.pdef.xml) and turns them into compact JSON.
+"""Downloads the official ArduCopter and ArduPlane parameter definitions (apm.pdef.xml) and turns them into compact JSON.
 
     python tools/build_metadata.py                 # default versions
     python tools/build_metadata.py 4.7=stable-4.7.1
 
-Output: data/metadata/copter-<major.minor>.json
+Output: data/metadata/copter-<major.minor>.json and plane-<major.minor>.json
   { "FRAME_CLASS": {"h": title, "d": description, "u": unit, "r": [min,max],
                     "v": {code: name}, "b": {bit: name}, "rb": reboot_required}, ... }
 """
+import itertools
 import json
 import sys
 import urllib.request
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-BASE = "https://autotest.ardupilot.org/Parameters/versioned/Copter/{tag}/apm.pdef.xml"
+BASE = "https://autotest.ardupilot.org/Parameters/versioned/{vehicle}/{tag}/apm.pdef.xml"
 DEFAULT = {"4.5": "stable-4.5.7", "4.6": "stable-4.6.3", "4.7": "stable-4.7.1"}
 OUT = Path(__file__).resolve().parent.parent / "data" / "metadata"
 
@@ -59,12 +60,12 @@ def main(argv):
         k, _, v = a.partition("=")
         versions[k] = v
     OUT.mkdir(parents=True, exist_ok=True)
-    for ver, tag in versions.items():
-        url = BASE.format(tag=tag)
-        print(f"{ver}: {url}")
+    for vehicle, (ver, tag) in itertools.product(("Copter", "Plane"), versions.items()):
+        url = BASE.format(vehicle=vehicle, tag=tag)
+        print(f"{vehicle} {ver}: {url}")
         with urllib.request.urlopen(url, timeout=60) as r:
             data = convert(r.read())
-        dst = OUT / f"copter-{ver}.json"
+        dst = OUT / f"{vehicle.lower()}-{ver}.json"
         dst.write_text(json.dumps({"source": tag, "params": data}, ensure_ascii=False, separators=(",", ":")))
         print(f"  -> {dst.name}: {len(data)} parameters")
 

@@ -6,7 +6,9 @@ from __future__ import annotations
 
 import json
 import re
+from contextlib import asynccontextmanager
 from pathlib import Path
+from typing import Literal
 
 import math
 
@@ -15,23 +17,52 @@ from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, field_validator
 
-from . import catalog, paramfile, rules, safety, versions
+from . import catalog, paramfile, rules, safety, telemetry, versions
+from .adsb import TRAFFIC
+from .observers import DOOR
+from .operators import OPERATORS, clean_name, client_id
+from .settings import PROTECTIONS, SETTINGS, valid as settings_valid
+from .signing import make_key
+from .telemetry import REPLAY, TlogError
 from .safety import PRESENCE, SafetyError
 from .vehicle import SOURCE_SYSTEM
 from .flight import FLIGHT, MISSION_COMMANDS
 from .logs import LOGS, summarize as summarize_log
 from .version import VERSION, version_info
 from .i18n import LANG, _, lang_from_header
-from .vehicle import VEHICLE, VehicleError
+from .vehicle import VEHICLE, VehicleError, load_signing_keys, set_label
 
 ROOT = Path(__file__).resolve().parent.parent
 BUILDS_DIR = ROOT / "builds"
 WEB_DIR = ROOT / "web"
 
-app = FastAPI(title="GCS Parts Configurator", version=VERSION)
+VEHICLE.hooks.append(TRAFFIC.handle)
+
+
+@asynccontextmanager
+async def lifespan(_app):
+    if SETTINGS.get("observers"):          # switched on before the restart: open again, with a new code
+        try:
+            DOOR.open()
+        except SafetyError as e:
+            print(f"observer door: {e}")
+    yield
+    DOOR.close()
+    REPLAY.stop()
+
+
+app = FastAPI(title="GCS Parts Configurator", version=VERSION, lifespan=lifespan)
 
 # Endpoints that count as a status query: while the browser polls them "an operator is present"
 PRESENCE_PATHS = ("/api/flight", "/api/vehicle")
+
+# Reachable without being the operator: the page itself, who is in control, and static reference data
+OPEN_PATHS = ("/api/version", "/api/catalog")
+OPEN_PREFIXES = ("/api/operator", "/api/param-names/")
+# During a replay everything that could send something to a vehicle is refused; these change nothing on a vehicle
+REPLAY_OK = ("/api/replay/", "/api/operator", "/api/settings", "/api/observers", "/api/vehicle/connect", "/api/vehicle/disconnect",
+             "/api/builds", "/api/generate", "/api/export")
+REPLAY_NO_GET = ("/api/flight/mission", "/api/flight/fence", "/api/flight/rally", "/api/vehicle/logs")      # downloads transmit too
 
 
 @app.middleware("http")
@@ -53,11 +84,18 @@ async def guard(request: Request, call_next):
                                 status_code=413)
         if "content-length" not in request.headers and request.headers.get("transfer-encoding"):
             return JSONResponse({"detail": _("A chunked request body is not accepted")}, status_code=411)
+    path, cid = request.url.path, client_id(request.headers.get("x-gcs-client"))
+    own_request = request.headers.get(safety.CSRF_HEADER) == "1"
+    looking = request.method == "GET" and path in PRESENCE_PATHS and request.query_params.get("observer") != "1" and own_request
+    if path.startswith("/api/") and path not in OPEN_PATHS and not path.startswith(OPEN_PREFIXES):
+        if not OPERATORS.permit(cid, _armed(), acquire=looking or request.method != "GET"):
+            return JSONResponse({"detail": _("Someone else is in control of this ground station")}, status_code=423)
+        if REPLAY.active and (path.startswith(REPLAY_NO_GET) if request.method == "GET" else not path.startswith(REPLAY_OK)):
+            return JSONResponse({"detail": _("A recording is being played: nothing is sent to a vehicle")}, status_code=409)
     # ?observer=1: monitoring tools/tests read the status but do not count as an "operator screen" (do not keep the heartbeat alive)
     # Only the application's own requests (X-GCS-Request) count as the operator: an <img>/no-cors GET on another site
     # cannot keep the heartbeat alive (RT-03).
-    if (request.method == "GET" and request.url.path in PRESENCE_PATHS and request.query_params.get("observer") != "1"
-            and request.headers.get(safety.CSRF_HEADER) == "1"):
+    if looking:
         PRESENCE.seen()
     resp = await call_next(request)
     resp.headers["Content-Security-Policy"] = safety.CSP
@@ -89,6 +127,11 @@ def _alt_limit() -> float | None:
     return None
 
 
+def _armed() -> bool:
+    """Armed for real: a recording of an armed vehicle must not block the settings."""
+    return VEHICLE.armed and not REPLAY.active
+
+
 def _params_complete() -> bool:
     return VEHICLE.param_count > 0 and not VEHICLE.params_loading and len(VEHICLE.params) >= VEHICLE.param_count
 
@@ -110,7 +153,7 @@ BAUDS = (1200, 2400, 4800, 9600, 19200, 38400, 57600, 111100, 115200, 230400, 25
 
 
 class ConnectReq(StrictModel):
-    url: str = Field("udpin:0.0.0.0:14551", min_length=1, max_length=200)
+    url: str = Field("udpin:127.0.0.1:14551", min_length=1, max_length=200)
     baud: StrictInt = 115200
 
     @field_validator("baud")
@@ -238,7 +281,9 @@ def vehicle_status():
 @app.post("/api/vehicle/connect")
 def vehicle_connect(req: ConnectReq):
     try:
+        REPLAY.stop()          # before the link opens: recorded and live data never mix
         FLIGHT.reset()
+        TRAFFIC.clear()
         VEHICLE.connect(req.url, req.baud)
         FLIGHT.ensure_streams()
         VEHICLE.fetch_params()
@@ -273,6 +318,7 @@ def vehicle_ports():
 
 @app.post("/api/vehicle/disconnect")
 def vehicle_disconnect():
+    REPLAY.stop()
     VEHICLE.disconnect()
     VEHICLE.reset_state()
     return VEHICLE.status()
@@ -365,9 +411,32 @@ def _fly(fn, *a):
         _err(e, 409)
 
 
+def _observer_view() -> dict:
+    """The flight screen of an observer: the same picture, without anything about keys, settings or the operator."""
+    st = FLIGHT.state(request_streams=False)
+    st.update(link_age_s=VEHICLE.link_age(), operator_present=PRESENCE.active(), traffic=TRAFFIC.state(FLIGHT.t), replay=REPLAY.status(),
+              params_complete=True, other_gcs=[], signing=None, gcs_failsafe=None, link=None, recording=None)
+    if REPLAY.active:
+        st.update(connected=True, link_age_s=0.0)
+    return st
+
+
+DOOR.views.update({
+    "/api/flight": _observer_view,
+    "/api/flight/status": FLIGHT.status_values,
+    "/api/flight/mission": lambda: FLIGHT.last_mission or {"items": [], "home": None},
+    "/api/vehicle": lambda: {"connected": VEHICLE.connected, "armed": VEHICLE.armed, "firmware": VEHICLE.fw_version},
+})
+
+
 @app.get("/api/flight")
 def flight_state():
     st = FLIGHT.state()
+    st["traffic"] = TRAFFIC.state(FLIGHT.t)
+    st["link"] = VEHICLE.link_stats()
+    st["recording"] = VEHICLE.recorder.status()
+    st["replay"] = REPLAY.status()
+    st["observers"] = len(DOOR.sessions()) if DOOR.port_open is not None else None
     st["link_age_s"] = VEHICLE.link_age()
     st["operator_present"] = PRESENCE.active()
     st["heartbeat_suspended"] = VEHICLE.conn is not None and not PRESENCE.active()
@@ -379,6 +448,8 @@ def flight_state():
     st["gcs_failsafe"] = None if fs is None else {
         "enabled": int(fs) != 0, "watched_sysid": None if sid is None else int(sid), "our_sysid": SOURCE_SYSTEM,
         "watches_us": sid is not None and int(sid) == SOURCE_SYSTEM}
+    if REPLAY.active:          # show the recorded state as if it were live; "replay" marks it
+        st.update(connected=True, link_age_s=0.0, heartbeat_suspended=False)
     return st
 
 
@@ -534,7 +605,9 @@ def flight_mission_start(request: Request):
 
 @app.get("/api/flight/mission")
 def mission_download():
-    return _fly(FLIGHT.download_mission)
+    r = _fly(FLIGHT.download_mission)
+    FLIGHT.last_mission = r["result"]
+    return r
 
 
 def _items_equal(a: list[dict], b: list[dict]) -> bool:
@@ -564,6 +637,7 @@ def mission_upload(r: MissionReq):
         try:   # after the upload read the mission back from the vehicle and compare
             back = FLIGHT.download_mission()["items"]
             verified = _items_equal(r.items, back)
+            FLIGHT.last_mission = {"items": back, "home": FLIGHT.home}
         except VehicleError:
             verified = False
         return {"ok": True, "result": n, "verified": verified, "warnings": warnings}
@@ -721,6 +795,13 @@ def log_file_summary(name: str):
 class SigningReq(StrictModel):
     enable: StrictBool
     confirm: StrictBool = False
+    source: Literal["random", "passphrase", "hex"] = "random"
+    secret: str = Field("", max_length=200)
+    label: str | None = Field(None, max_length=40)
+
+
+class ConfirmReq(StrictModel):
+    confirm: StrictBool = False
 
 
 @app.get("/api/vehicle/signing")
@@ -730,17 +811,201 @@ def signing_status():
 
 @app.post("/api/vehicle/signing")
 def signing_set(r: SigningReq):
-    """Turns MAVLink2 signing on/off. When on, the vehicle only accepts commands signed with this key (except over USB);
-    the key is stored on this computer in ~/.config/gcs-configurator/signing_keys.json."""
+    """Turns MAVLink2 signing on (random key, passphrase or 64 hex digits) or off. When on, the vehicle only accepts commands
+    signed with this key (except over USB); the key is stored on this computer in ~/.config/gcs-configurator/signing_keys.json."""
+    try:
+        key = make_key(r.source, r.secret) if r.enable else None
+    except VehicleError as e:
+        _err(e, 422)
     if not r.confirm:
         _safe(SafetyError(_("The signing setting needs confirmation: if you lose the key you can only reach the "
                             "vehicle over USB"),
                           need_confirm=True))
     try:
-        (VEHICLE.enable_signing if r.enable else VEHICLE.disable_signing)()
+        if r.enable:
+            VEHICLE.enable_signing(key)
+            if r.label is not None:
+                VEHICLE.signing_label = clean_name(r.label, "") if r.label.strip() else ""
+                set_label(VEHICLE.target_system, VEHICLE.signing_label)
+        else:
+            VEHICLE.disable_signing()
     except VehicleError as e:
         _err(e, 409)
     return VEHICLE.signing_status()
+
+
+@app.post("/api/vehicle/signing/export")
+def signing_export(r: ConfirmReq):
+    """The key of the connected vehicle, to enter it on another computer. The only place that ever returns it."""
+    key = load_signing_keys().get(str(VEHICLE.target_system)) if VEHICLE.conn else None
+    if not key:
+        _err(VehicleError(_("No key is stored for this vehicle")), 404)
+    if not r.confirm:
+        _safe(SafetyError(_("The secret key will be shown on the screen. Whoever knows it can command the vehicle"), need_confirm=True))
+    return JSONResponse({"key": key}, headers={"Cache-Control": "no-store"})
+
+
+# ----------------------------------------------------------------- settings of the Security screen
+class SettingsReq(StrictModel):
+    changes: dict[str, StrictBool | StrictInt]
+    confirm: StrictBool = False
+
+
+def _settings() -> dict:
+    warnings = []
+    if not SETTINGS.get("local_only"):
+        warnings.append({"key": "local_only", "msg": _("Everybody on the network can reach the MAVLink port. Use signing on such a link")})
+    return {"values": SETTINGS.all(), "warnings": warnings}
+
+
+@app.get("/api/settings")
+def settings_get():
+    return _settings()
+
+
+@app.post("/api/settings")
+def settings_set(r: SettingsReq):
+    ch = r.changes
+    closing = ch == {"observers": False}          # sending the spectators away is always possible
+    if not all(settings_valid(k, v) for k, v in ch.items()) or not ch:
+        _err(ValueError(_("Unknown setting or value")), 422)
+    if _armed() and not closing:
+        _safe(SafetyError(_("The vehicle is ARMED: settings can only be changed on the ground")))
+    if any(ch.get(k) is False and SETTINGS.get(k) for k in PROTECTIONS) and not r.confirm:
+        _safe(SafetyError(_("This turns a protection off"), need_confirm=True))
+    if ch.get("observers") and not SETTINGS.get("observers") and not r.confirm:
+        _safe(SafetyError(_("People on the network who know the access code will be able to watch the flight (read only)"), need_confirm=True))
+    if ch.get("observers") and DOOR.port_open is None:
+        try:
+            DOOR.open()
+        except SafetyError as e:
+            _safe(e)
+    try:
+        SETTINGS.update(ch)
+    except OSError as e:
+        if not SETTINGS.get("observers"):
+            DOOR.close()
+        _err(OSError(_("The settings could not be saved: {e}", e=e.strerror or e)), 500)
+    if ch.get("observers") is False:
+        DOOR.close()
+    if "adsb" in ch:
+        TRAFFIC.clear()
+        FLIGHT._streams_for = None          # ask the vehicle for traffic reports
+    return _settings()
+
+
+# ----------------------------------------------------------------- operator and observers
+class GiveReq(StrictModel):
+    to: str = Field(max_length=20)
+
+
+class RemoveReq(StrictModel):
+    id: str = Field(max_length=20)
+
+
+def _who(request: Request) -> str | None:
+    return client_id(request.headers.get("x-gcs-client"))
+
+
+def _operator(request: Request) -> dict:
+    return OPERATORS.status(_who(request), _armed(), request.headers.get("x-gcs-name"))
+
+
+@app.get("/api/operator")
+def operator_status(request: Request):
+    return _operator(request)
+
+
+@app.post("/api/operator/take")
+def operator_take(r: ConfirmReq, request: Request):
+    try:
+        OPERATORS.take(_who(request), _armed(), r.confirm)
+    except SafetyError as e:
+        _safe(e)
+    return _operator(request)
+
+
+@app.post("/api/operator/release")
+def operator_release(request: Request):
+    try:
+        OPERATORS.release(_who(request))
+    except SafetyError as e:
+        _safe(e)
+    return _operator(request)
+
+
+@app.post("/api/operator/give")
+def operator_give(r: GiveReq, request: Request):
+    try:
+        OPERATORS.give(_who(request), r.to)
+    except SafetyError as e:
+        _safe(e)
+    return _operator(request)
+
+
+@app.get("/api/observers")
+def observers_list():
+    return DOOR.info()
+
+
+@app.post("/api/observers/remove")
+def observers_remove(r: RemoveReq):
+    if not DOOR.remove(r.id):
+        _err(ValueError(_("This observer has already left")), 404)
+    return DOOR.info()
+
+
+# ----------------------------------------------------------------- telemetry playback
+class ReplayOpenReq(StrictModel):
+    name: str = Field(max_length=120)
+
+
+class ReplayReq(StrictModel):
+    action: Literal["play", "pause", "seek", "speed", "stop"]
+    value: float | None = Field(None, allow_inf_nan=False)
+
+
+def _replay(fn, *a):
+    try:
+        fn(*a)
+    except TlogError as e:
+        _err(e, e.code)
+    return {"replay": REPLAY.status()}
+
+
+@app.get("/api/replay/files")
+def replay_files():
+    return telemetry.files()
+
+
+@app.post("/api/replay/open")
+def replay_open(r: ReplayOpenReq):
+    return _replay(REPLAY.open, r.name)
+
+
+@app.post("/api/replay/control")
+def replay_control(r: ReplayReq):
+    if not REPLAY.active:
+        _err(TlogError(_("No recording is open")), 409)
+    if r.action in ("seek", "speed"):
+        if r.value is None:
+            _err(TlogError(_("A value is needed")), 422)
+        return _replay(REPLAY.seek if r.action == "seek" else REPLAY.set_speed, r.value)
+    return _replay({"play": REPLAY.play, "pause": REPLAY.pause, "stop": REPLAY.stop}[r.action])
+
+
+@app.delete("/api/replay/files/{name}")
+def replay_delete(name: str, confirm: bool = False):
+    try:
+        p = telemetry.file_path(name)
+    except TlogError as e:
+        _err(e, e.code)
+    if name in (VEHICLE.recorder.name if VEHICLE.conn else None, REPLAY.name):
+        _err(TlogError(_("This recording is in use")), 409)
+    if not confirm:
+        _safe(SafetyError(_("The recording {name} will be deleted permanently", name=name), need_confirm=True))
+    p.unlink()
+    return telemetry.files()
 
 
 @app.get("/api/vehicle/jobs")
