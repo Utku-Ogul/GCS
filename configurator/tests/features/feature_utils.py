@@ -47,7 +47,8 @@ class Encoder:
     def sign(self, key: bytes | None, ts_offset: int = 0):
         s = self.mav.signing
         s.secret_key, s.sign_outgoing, s.link_id = key, key is not None, 0
-        s.timestamp = signing_timestamp() + ts_offset
+        # like a real vehicle, never backwards: on Windows the clock of Python 3.11 stands still for 16 ms
+        s.timestamp = max(signing_timestamp(), s.timestamp) + ts_offset
 
     def __getattr__(self, name):
         def make(*args, **kw) -> bytes:

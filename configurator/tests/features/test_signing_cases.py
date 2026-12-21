@@ -10,7 +10,7 @@ from app import signing, vehicle as vmod
 from app.vehicle import VEHICLE, Vehicle, VehicleError, load_signing_keys, save_signing_keys
 from fakes import fake_vehicle
 from platform_checks import assert_private
-from feature_utils import A, Peer, hdr, wait
+from feature_utils import A, Encoder, Peer, hdr, wait
 
 KEY_A, KEY_B = bytes(range(32)), bytes(range(1, 33))
 HEX = "0123456789abcdef" * 4
@@ -221,6 +221,22 @@ def test_active_key_authentication_filter(rig):
     time.sleep(0.1)
     assert {round(r, 2) for t, r in seen if t == "ATTITUDE"} == {0.4}
     assert any(t == "RADIO_STATUS" for t, _r in seen)
+
+
+@pytest.mark.parametrize("offset", [0, 10 ** 12])
+def test_forged_packet_does_not_block_the_vehicle(rig, offset):
+    """A packet signed with another key and a later timestamp must not make the packets of the vehicle look old."""
+    v, ap = rig(key=KEY_A, stored=KEY_A)
+    assert wait(lambda: v.vehicle_signed)
+    seen = []
+    v.hooks.append(lambda m: m.get_type() == "ATTITUDE" and seen.append(round(m.roll, 2)))
+    with ap.lock:
+        ap.mav.signing.timestamp += 100
+        real = ap.att(0.4)
+        forger = Encoder(key=KEY_B, ts_offset=offset + 1000)
+        ap.tx(forger.att(0.2), real)
+    assert wait(lambda: seen == [0.4]), seen
+    assert v.signing_status()["bad_signatures"] == 1 and v.signing_status()["vehicle_signed"]
 
 
 def test_signed_timestamp_replay(rig):
