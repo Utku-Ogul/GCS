@@ -1,7 +1,12 @@
 // GCS flight screen: window system + HUD + map + gauges + actions
+import { initSimulator } from "./simulator.js";
 import { langSwitch, translateDom, tt } from "./i18n.js";
 import { showVersion } from "./version.js";
-import { $, esc, api, setViewState, loadJSON, saveJSON } from "./util.js";
+import { $, esc, api, setViewState, loadJSON, saveJSON, OBSERVER } from "./util.js";
+import { initOperator, operator } from "./operator.js";
+import { initSecurity } from "./security.js";
+import { initReplay } from "./replay.js";
+import { initTraffic } from "./adsb.js";
 import { Workspace, PRESETS } from "./widgets.js";
 import { initPlan } from "./plan.js";
 import { initGeo } from "./geo.js";
@@ -14,6 +19,7 @@ import { U, label as uLabel, fmtU, fmtDist, readSI, toDisp, initUnits } from "./
 translateDom();          // before the panels and units read the page texts
 langSwitch($("#lang"));
 initUnits();
+initOperator();
 
 export const fmtN = (v, d = 1) => (v === null || v === undefined || Number.isNaN(Number(v)) ? "—" : Number(v).toFixed(d));
 
@@ -171,7 +177,7 @@ L.control.layers({ [tt("Satellite")]: sat, [tt("Map")]: osm }, {}, { position: "
 L.control.scale({ imperial: false }).addTo(map);
 hooks.resize.map = () => map.invalidateSize();
 new ResizeObserver(() => map.invalidateSize()).observe($("#map"));
-const settings = initSettings({ ws, defs, PRESETS, map, toast, view: () => S.view });
+const settings = initSettings({ ws, defs, PRESETS, map, toast, view: () => S.view, security: initSecurity({ S, toast, act }) });
 
 const vehIcon = (yaw) => L.divIcon({
   className: "veh-icon", iconSize: [40, 40], iconAnchor: [20, 20],
@@ -222,6 +228,7 @@ function placeCtx(p) {          // keep the menu inside the map area (table belo
   ctx.style.maxHeight = `${H - 8}px`; ctx.style.overflowY = "auto";
 }
 map.on("contextmenu", (e) => {
+  if (OBSERVER) return;
   const p = e.containerPoint;
   ctx.style.left = `${p.x}px`; ctx.style.top = `${p.y}px`;
   if (S.view === "plan") {
@@ -360,13 +367,15 @@ let lastModes = "";
 function renderStatus() {
   const st = S.st || {};
   const pill = $("#veh-pill");
-  if (st.connected) { pill.className = `pill ${st.armed ? "armed" : "on"}`; pill.textContent = `${st.armed ? "ARM" : tt("Connected")} · ${st.mode || "?"} · ArduCopter ${st.firmware || ""}`; }
+  if (st.replay) { st.modes = []; }
+  if (st.connected) { pill.className = `pill ${st.armed ? "armed" : "on"}`; pill.textContent = `${st.armed ? "ARM" : tt("Connected")} · ${st.mode || "?"} · ${st.autopilot || ""} ${st.firmware || ""}`; }
   else { pill.className = "pill off"; pill.textContent = tt("Not connected"); }
-  $("#btn-connect").textContent = st.connected ? tt("Disconnect") : tt("Connect");
-  for (const id of ["#conn-type", "#conn-port", "#conn-refresh", "#conn-baud", "#conn-host", "#conn-url"]) $(id).disabled = !!st.connected;
+  $("#btn-connect").textContent = st.connected && !st.replay ? tt("Disconnect") : tt("Connect");
+  for (const id of ["#conn-type", "#conn-port", "#conn-refresh", "#conn-baud", "#conn-host", "#conn-url"]) $(id).disabled = !!st.connected && !st.replay;
   const modes = (st.modes || []).join(",");
   if (modes !== lastModes) {
     lastModes = modes;
+    for (const b of document.querySelectorAll("button[data-mode]")) b.hidden = !!st.modes?.length && !st.modes.includes(b.dataset.mode);
     $("#mode-select").innerHTML = (st.modes || []).map((m) => `<option>${esc(m)}</option>`).join("");
   }
   if (st.mode && document.activeElement !== $("#mode-select")) $("#mode-select").value = st.mode;
@@ -504,7 +513,7 @@ function setView(v) {
 }
 
 // Connection box (like Mission Planner): type + port/address + baud
-const CONN_DEF = { type: "udpin", port: "", baud: 57600, host: { udpin: "0.0.0.0:14551", udpout: "127.0.0.1:14550", tcp: "127.0.0.1:5760" }, url: "udpin:0.0.0.0:14551" };
+const CONN_DEF = { type: "udpin", port: "", baud: 57600, host: { udpin: "127.0.0.1:14551", udpout: "127.0.0.1:14550", tcp: "127.0.0.1:5760" }, url: "udpin:127.0.0.1:14551" };
 const savedConn = loadJSON("gcs-conn", {});
 let conn = { ...CONN_DEF, ...(savedConn && typeof savedConn === "object" && !Array.isArray(savedConn) ? savedConn : {}) };
 if (typeof conn.host !== "object" || !conn.host) conn.host = { ...CONN_DEF.host };
@@ -556,7 +565,7 @@ $("#conn-port").onchange = () => {    // like MP: suggest the typical baud rate
 
 $("#btn-connect").onclick = async () => {
   const btn = $("#btn-connect");
-  if (S.st?.connected) { await api("/api/vehicle/disconnect", { method: "POST" }); return; }
+  if (S.st?.connected && !S.st.replay) { await api("/api/vehicle/disconnect", { method: "POST" }); return; }
   btn.disabled = true; btn.textContent = tt("Connecting…");
   try {
     const c = connTarget();
@@ -578,6 +587,26 @@ const params = initParams(ctxObj);
 const rc = initRc(ctxObj);
 const logs = initLogs(ctxObj);
 const panels = initPanels(ctxObj);
+const newTrail = () => { S.trail = []; trailLine.setLatLngs([]); centered = false; };
+const replay = initReplay({ S, toast, onOpen: () => { newTrail(); if (S.view === "logs" && S.st?.replay === null) setView("data"); } });
+hooks.recordings = () => replay.list();
+const simulator = initSimulator({ error: (m) => toast(m, "err"), started: newTrail });
+const traffic = initTraffic({ S, map });
+// The operator is told when somebody starts waiting for control
+let waiting = 0;
+operator.onChange = (o) => {
+  const n = o.you === "operator" ? o.waiting.length : 0;
+  if (n > waiting) toast(tt("{name} is waiting for control (Settings > Security)", { name: o.waiting[n - 1].name }));
+  waiting = n;
+};
+// An observer sees the mission that was last read or written by the operator
+const watched = OBSERVER ? L.polyline([], { color: "#ffd400", weight: 2 }).addTo(map) : null;
+async function watchMission() {
+  try {
+    const { items } = await api("/api/flight/mission");
+    watched.setLatLngs(items.filter((i) => i.lat || i.lon).map((i) => [i.lat, i.lon]));
+  } catch {}
+}
 
 // ======================================================================= loop
 let tick = 0;
@@ -585,17 +614,24 @@ let polling = false;
 async function poll() {
   if (polling) return;            // requests must not overlap (slow server / suspended PC)
   polling = true;
-  try { S.st = await api("/api/flight", { timeout: 1000 }); S.lastOk = performance.now(); }
-  catch { /* show the last data as stale, do not allow commands */ }
+  try { S.st = await api("/api/flight", { timeout: 1000 }); S.lastOk = performance.now(); S.refused = false; }
+  catch (e) {
+    S.refused = e.status === 423 || e.status === 401;          // the server answers, but we are not admitted
+    if (S.refused) { S.st = null; S.lastOk = performance.now(); }
+   /* show the last data as stale, do not allow commands */ }
   finally { polling = false; }
   renderLink();
   renderStatus();
   renderSigning();
+  replay.onTelemetry();
+  traffic.onTelemetry();
   updateMap();
   if (ws.isVisible("quick")) renderQuick();
   if (ws.isVisible("msgs")) renderMsgs();
   plan.onTelemetry();
   if (S.view === "params") params.onTelemetry();
+  if (S.refused) return;
+  if (OBSERVER && tick % 30 === 0) watchMission();
   if (++tick % (S.view === "rc" ? 1 : 3) === 0 && !S.statusBusy) {      // on the radio screen, channels every round
     S.statusBusy = true;
     try { S.status = await api("/api/flight/status", { timeout: 2000 }); } catch {} finally { S.statusBusy = false; }
@@ -611,19 +647,24 @@ function renderLink() {
   const st = S.st || {};
   let msg = "", cls = "warn";
   if (age > 1.5) { msg = `${tt("GCS SERVER UNREACHABLE — the data is")} ${isFinite(age) ? age.toFixed(0) + " " + tt("s") : ""} ${tt("old. Commands are disabled.")}`; cls = "crit"; }
+  else if (S.refused) msg = "";
   else if (st.connected === false && st.link_age_s != null) { msg = tt("VEHICLE LINK LOST — last data {link_age_s} s ago", { link_age_s: st.link_age_s.toFixed(0) }); cls = "crit"; }
+  else if (st.replay) msg = "";
   else if (st.connected && st.signing?.vehicle_signed && !st.signing?.key_stored) {
     msg = tt("The vehicle uses MAVLink signing but this computer has no key for it: your commands (except over USB) are rejected"); cls = "crit"; }
   else if (st.connected && st.signing?.active && !st.signing?.vehicle_signed)
     msg = tt("A signing key exists but the vehicle sends unsigned packets — signing may have been turned off on the vehicle");
   else if (st.connected && st.signing?.bad_signatures > 0)
     msg = tt("{bad_signatures} packets with a bad signature rejected — a sender on the link is fake or uses the wrong key", { bad_signatures: st.signing.bad_signatures });
+  else if (st.connected && st.link?.flooding) msg = tt("Packet flood on the vehicle link: frequent telemetry is being dropped");
+  else if (st.connected && st.recording?.error) msg = tt("Telemetry recording stopped: {error}", { error: st.recording.error });
   else if (st.other_gcs?.length) msg = `${tt("Another GCS is on the link (sysid")} ${st.other_gcs.join(", ")}${tt(") — commands may conflict")}`;
   else if (st.connected && st.params_complete === false) msg = tt("Loading parameters — ARM/takeoff/writing are on hold");
   else if (st.connected && st.gcs_failsafe && !st.gcs_failsafe.enabled)
     msg = tt("GCS failsafe is OFF on the vehicle (FS_GCS_ENABLE=0): the vehicle does not react if this screen/link is lost");
   else if (st.connected && st.gcs_failsafe && !st.gcs_failsafe.watches_us)
     msg = tt("GCS failsafe watches the station with ID {watched_sysid}, this GCS is {our_sysid}: the vehicle will not notice if this screen closes", { watched_sysid: st.gcs_failsafe.watched_sysid, our_sysid: st.gcs_failsafe.our_sysid });
+  simulator.show(st.simulated);
   const el = $("#link-banner");
   el.textContent = msg; el.className = `link-banner ${cls}`; el.hidden = !msg;
   document.body.classList.toggle("stale", age > 1.5);
@@ -641,20 +682,11 @@ function renderSigning() {
   else { b.className = "pill off"; b.textContent = tt("🔓 Unsigned"); }
   b.title = tt("MAVLink2 signing · unsigned packets rejected: {rejected} · bad signatures: {bad_signatures}", { rejected: sg.rejected, bad_signatures: sg.bad_signatures });
 }
-$("#sig-pill").onclick = async () => {
-  const sg = S.st?.signing || {};
-  if (S.st?.armed) return toast(tt("Signing can only be changed on the ground (DISARMED)"), "err");
-  if (!sg.active) {
-    if (!confirm(tt("Turn on MAVLink2 signing?\n\n• A new secret key is sent to the vehicle; from then on (except over USB) it only accepts commands signed with this key.\n• The key is stored on this computer (~/.config/gcs-configurator/signing_keys.json). If you lose it, you can only connect over USB to turn signing off.\n• Do the first setup over USB; the vehicle may not accept the key over a telemetry radio."))) return;
-    act(() => api("/api/vehicle/signing", { method: "POST", body: { enable: true, confirm: true } }), tt("Signing turned on: the vehicle sends signed packets"));
-  } else {
-    if (!confirm(tt("Turn off signing? The key on the vehicle is reset and the link is open to fake packets again."))) return;
-    act(() => api("/api/vehicle/signing", { method: "POST", body: { enable: false, confirm: true } }), tt("Signing turned off"));
-  }
-};
+$("#sig-pill").onclick = () => settings.open("security");
 
 // Warn if the tab/browser is closed while the vehicle is ARMED (heartbeat stops within ~3 s of closing → GCS failsafe on the vehicle)
 window.addEventListener("beforeunload", (e) => {
+  if (OBSERVER || S.st?.replay) return;
   if (S.st?.armed || params.pendingCount()) { e.preventDefault(); e.returnValue = ""; }   // ARMED or unwritten parameters
 });
 // Refresh at once when the tab comes back from the background; until then the view counts as stale

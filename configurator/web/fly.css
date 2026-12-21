@@ -366,3 +366,29 @@ dialog.settings { width: min(720px, 94vw); }
 .geo-vtx.out { border-color: #ff6b6b; }
 .rally-icon { background: #c792ff; color: #000; border-radius: 4px; width: 20px; height: 20px; display: grid; place-items: center; font-weight: 700; font-size: 11px; border: 1px solid #fff; }
 .fret-icon { font-size: 18px; color: #f2b84b; text-shadow: 0 0 3px #000; }
+
+/* ---------------------------------------------------------------- security settings, waiting/observer screen, replay, traffic */
+.sec-row { display: flex; gap: 10px; align-items: flex-start; padding: 6px 0; font-size: 13px; cursor: pointer; }
+.sec-row small, .sec-people small { display: block; color: var(--muted); margin-top: 2px; }
+.sec-people small { display: inline; }
+.sec-row small.bad { color: var(--err); }
+.sec-people { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; margin: 0 0 8px 24px; font-size: 13px; }
+.sec-people > div { flex-basis: 100%; }
+.sec-people .code { font: 700 16px ui-monospace, monospace; letter-spacing: .12em; user-select: all; }
+.sec-people input[type=number] { width: 60px; }
+.sec-info { font-size: 13px; margin: 6px 0; }
+#set-body { max-height: 66vh; overflow: auto; }
+.replay-bar { position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 9000; display: flex; gap: 10px; align-items: center;
+  max-width: 94vw; padding: 8px 14px; background: var(--panel); border: 2px solid #c792ff; border-radius: 8px; font-size: 12px; box-shadow: 0 4px 20px #000a; }
+.replay-bar[hidden], .traffic-chip[hidden] { display: none; }
+.replay-bar input[type=range] { width: 260px; }
+.rp-mark { background: #c792ff; color: #111; padding: 2px 8px; border-radius: 4px; }
+body.replay .p-actions .wbody, body.replay [data-panel=actions], body.replay [data-panel=servo], body.replay [data-panel=gimbal], body.replay [data-panel=calib] { pointer-events: none; opacity: .45; }
+.traffic-chip { position: fixed; right: 60px; bottom: 14px; z-index: 8000; padding: 5px 12px; border-radius: 6px; font-size: 12px; font-weight: 600; background: #000a; color: #fff; pointer-events: none; }
+.traffic-chip.warning { background: #f9a825; color: #111; }
+.traffic-chip.critical { background: #c62828; }
+.ac { fill: #7fd4ff; stroke: #000; stroke-width: 1; }
+.ac.warning { fill: #f9a825; } .ac.critical { fill: #ff3b3b; } .ac.stale { fill: #888; opacity: .6; }
+/* observers: only the flight picture */
+.observer #tabs, .observer .vehicle-box > :not(#veh-pill), .observer #btn-settings, .observer [data-id=actions], .observer [data-id=servo],
+.observer [data-id=gimbal], .observer [data-id=calib], .observer [data-id=params], .observer [data-id=checklist] { display: none !important; }

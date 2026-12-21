@@ -40,6 +40,7 @@ Browser libraries, loaded from a CDN with a pinned version and checksum:
 | Data | Source | Terms |
 |---|---|---|
 | `configurator/data/metadata/*.json` | [ArduPilot](https://github.com/ArduPilot/ardupilot) parameter documentation, converted by `configurator/tools/build_metadata.py` | GPLv3, © ArduPilot contributors |
+| Simulator (not included) | Downloaded from firmware.ardupilot.org by the user's click, as built by [ArduPilot](https://github.com/ArduPilot/ardupilot); the Windows build comes with Cygwin libraries | GPLv3, © ArduPilot contributors; Cygwin LGPLv3+ |
 | Initial tune formulas in `configurator/app/rules.py` | Follow the calculation of [Mission Planner's](https://github.com/ArduPilot/MissionPlanner) *Initial Parameters* page and the tables of the ArduPilot wiki | Mission Planner is GPLv3, compatible with this project |
 | `configurator/catalog/` | Technical facts from manufacturer pages and the ArduPilot documentation; the source links are in each entry | Entries written for this project; no manufacturer images |
 | Satellite map | Esri World Imagery, loaded live | Not covered by the GPL. [Esri terms of use](https://www.esri.com/en-us/legal/terms/full-master-agreement) apply; check them before commercial use |

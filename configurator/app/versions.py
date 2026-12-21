@@ -14,12 +14,17 @@ from .i18n import _
 
 META_DIR = Path(__file__).resolve().parent.parent / "data" / "metadata"
 DEFAULT_VERSION = "4.7"
+FIRMWARE = {"copter": "ArduCopter", "plane": "ArduPlane"}
 
 # (canonical name, old name, the old name is used BEFORE this version, canonical->old factor)
 RENAMES: list[tuple[str, str, str, float]] = [
     ("ATC_ACC_P_MAX", "ATC_ACCEL_P_MAX", "4.7", 100.0),   # deg/s/s -> cdeg/s/s
     ("ATC_ACC_R_MAX", "ATC_ACCEL_R_MAX", "4.7", 100.0),
     ("ATC_ACC_Y_MAX", "ATC_ACCEL_Y_MAX", "4.7", 100.0),
+    ("Q_A_ACC_P_MAX", "Q_A_ACCEL_P_MAX", "4.7", 100.0),   # the same change on QuadPlanes
+    ("Q_A_ACC_R_MAX", "Q_A_ACCEL_R_MAX", "4.7", 100.0),
+    ("Q_A_ACC_Y_MAX", "Q_A_ACCEL_Y_MAX", "4.7", 100.0),
+    ("Q_WP_SPD", "Q_WP_SPEED", "4.7", 100.0),
     ("MAV_GCS_SYSID", "SYSID_MYGCS", "4.7", 1.0),         # 4.7: SYSID_MYGCS -> MAV_GCS_SYSID
     ("MAV_SYSID", "SYSID_THISMAV", "4.7", 1.0),
     ("RTL_ALT_M", "RTL_ALT", "4.7", 100.0),                 # m -> cm
@@ -79,8 +84,9 @@ def closest_version(v: str | None) -> str:
 
 
 @lru_cache(maxsize=8)
-def metadata(version: str) -> dict:
-    path = META_DIR / f"copter-{version}.json"
+def metadata(version: str, vehicle: str = "copter") -> dict:
+    """vehicle: copter or plane"""
+    path = META_DIR / f"{'plane' if vehicle == 'plane' else 'copter'}-{version}.json"
     if not path.exists():
         return {}
     return json.loads(path.read_text(encoding="utf-8"))["params"]
@@ -97,7 +103,7 @@ def to_version(name: str, value: float, version: str) -> tuple[str, float]:
     return name, value
 
 
-def validate(name: str, value: float, version: str) -> list[dict]:
+def validate(name: str, value: float, version: str, vehicle: str = "copter") -> list[dict]:
     """Does the parameter exist in this version and is the value sensible?
 
     level="error": the parameter does not exist in this version (cannot be written / wrong name).
@@ -105,9 +111,9 @@ def validate(name: str, value: float, version: str) -> list[dict]:
                    documentation are advisory (e.g. ATC_RAT_YAW_FLTE defaults to 2.5
                    while the documented range is 5-50), so this does not block writing.
     """
-    meta = metadata(version).get(name)
+    meta = metadata(version, vehicle).get(name)
     if meta is None:
-        return [{"level": "error", "msg": _("{name} is not in the ArduCopter {version} parameter list", name=name, version=version)}]
+        return [{"level": "error", "msg": _("{name} is not in the {firmware} {version} parameter list", name=name, version=version, firmware=FIRMWARE[vehicle])}]
     issues = []
     if "r" in meta:
         lo, hi = meta["r"]
@@ -122,8 +128,8 @@ def validate(name: str, value: float, version: str) -> list[dict]:
     return issues
 
 
-def describe(name: str, version: str) -> dict:
-    meta = metadata(version).get(name) or {}
+def describe(name: str, version: str, vehicle: str = "copter") -> dict:
+    meta = metadata(version, vehicle).get(name) or {}
     return {
         "title": meta.get("h", ""),
         "doc": meta.get("d", ""),

@@ -13,6 +13,8 @@ def test_every_case_has_a_test():
     missing = []
     for f in HERE.glob("*.yaml"):
         for c in yaml.safe_load(f.read_text())["cases"]:
-            if c["area"] != "quadplane" and MERGED.get(c["id"], c["id"]) not in names:
+            if c["area"] == "quadplane":          # one parametrised test: test_quadplane_case[<id>]
+                continue
+            if MERGED.get(c["id"], c["id"]) not in names:
                 missing.append(c["id"])
     assert not missing

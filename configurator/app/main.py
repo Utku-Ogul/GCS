@@ -21,6 +21,7 @@ from . import catalog, paramfile, rules, safety, telemetry, versions
 from .adsb import TRAFFIC
 from .observers import DOOR
 from .operators import OPERATORS, clean_name, client_id
+from .simulator import SIM, SimError, adapt, find_program, make_plan
 from .settings import PROTECTIONS, SETTINGS, valid as settings_valid
 from .signing import make_key
 from .telemetry import REPLAY, TlogError
@@ -49,6 +50,7 @@ async def lifespan(_app):
     yield
     DOOR.close()
     REPLAY.stop()
+    SIM.stop()
 
 
 app = FastAPI(title="GCS Parts Configurator", version=VERSION, lifespan=lifespan)
@@ -61,7 +63,7 @@ OPEN_PATHS = ("/api/version", "/api/catalog")
 OPEN_PREFIXES = ("/api/operator", "/api/param-names/")
 # During a replay everything that could send something to a vehicle is refused; these change nothing on a vehicle
 REPLAY_OK = ("/api/replay/", "/api/operator", "/api/settings", "/api/observers", "/api/vehicle/connect", "/api/vehicle/disconnect",
-             "/api/builds", "/api/generate", "/api/export")
+             "/api/simulator", "/api/builds", "/api/generate", "/api/export")
 REPLAY_NO_GET = ("/api/flight/mission", "/api/flight/fence", "/api/flight/rally", "/api/vehicle/logs")      # downloads transmit too
 
 
@@ -205,8 +207,22 @@ def generate(build: Build):
     result = rules.generate(build.components, build.options, fw)
 
     have_vehicle = VEHICLE.connected and bool(VEHICLE.params)
+    if have_vehicle and VEHICLE.kind != result["vehicle"]:
+        have_vehicle = False              # nothing of this build may be written to the other firmware
+        result["alerts"].insert(0, {"level": "critical", "blocking": False, "step": "frame",
+                                    "msg": _("The connected vehicle runs {a}, this build is for {b}: it cannot be written to this vehicle",
+                                             a=versions.FIRMWARE[VEHICLE.kind], b=result["firmware"])})
+    simulated = SIM.linked(VEHICLE.url)
     for p in result["params"]:
         cur = VEHICLE.params.get(p["name"]) if have_vehicle else None
+        if simulated and have_vehicle:
+            value, why = adapt(p["name"], p["value"], SIM.plan.keep_outputs)
+            if why:
+                p["simulated"] = why
+                if value is None:
+                    p.update(current=cur, status="kept")
+                    continue
+                p["value"], p["bits"] = value, None
         if p["bits"] is not None and cur is not None:
             p["value"] = float(int(cur) | p["bits"])
         p["current"] = cur
@@ -217,8 +233,19 @@ def generate(build: Build):
         else:
             from .vehicle import same_value
             p["status"] = "same" if same_value(cur, p["value"]) else "changed"
+    if simulated and SIM.busy is False and _other_airframe(build):
+        result["alerts"].append({"level": "caution", "blocking": False, "step": "frame",
+                                 "msg": _("The simulation runs with the airframe it was started with; restart it to fly this build")})
     result["vehicle"] = have_vehicle
     return result
+
+
+def _other_airframe(build: Build) -> bool:
+    try:
+        plan, _result = make_plan(build.components, build.options, None)
+    except SimError:
+        return True
+    return (plan.vehicle, plan.model, plan.gps, plan.physics) != (SIM.plan.vehicle, SIM.plan.model, SIM.plan.gps, SIM.plan.physics)
 
 
 @app.post("/api/export", response_class=PlainTextResponse)
@@ -227,7 +254,7 @@ def export(build: Build):
     if result["errors"]:
         _err(ValueError("; ".join(result["errors"])))
     header = (f"GCS Parts Configurator — {build.name or 'unnamed build'}\n"
-              f"Target: ArduCopter {result['version']}\n"
+              f"Target: {result['firmware']} {result['version']}\n"
               "Mission Planner / MAVProxy / QGC can load it with 'Load from file'")
     text = paramfile.dumps({p["name"]: p["value"] for p in result["params"]}, header)
     fname = re.sub(r"[^\w.-]+", "_", build.name or "gcs") + ".param"
@@ -275,21 +302,68 @@ def delete_build(name: str):
 # ----------------------------------------------------------------- vehicle
 @app.get("/api/vehicle")
 def vehicle_status():
-    return VEHICLE.status()
+    return _vehicle_status()
 
 
 @app.post("/api/vehicle/connect")
 def vehicle_connect(req: ConnectReq):
     try:
-        REPLAY.stop()          # before the link opens: recorded and live data never mix
-        FLIGHT.reset()
-        TRAFFIC.clear()
-        VEHICLE.connect(req.url, req.baud)
-        FLIGHT.ensure_streams()
-        VEHICLE.fetch_params()
+        SIM.stop()
+        _open_link(req.url, req.baud)
     except (VehicleError, OSError) as e:
         _err(e)
-    return VEHICLE.status()
+    return _vehicle_status()
+
+
+def _open_link(url: str, baud: int = 115200) -> None:
+    REPLAY.stop()          # before the link opens: recorded and live data never mix
+    FLIGHT.reset()
+    TRAFFIC.clear()
+    VEHICLE.connect(url, baud)
+    FLIGHT.ensure_streams()
+    VEHICLE.fetch_params()
+
+
+def _vehicle_status() -> dict:
+    return {**VEHICLE.status(), "simulator": SIM.status(), "simulated": SIM.linked(VEHICLE.url)}
+
+
+# ----------------------------------------------------------------- simulator
+class SimReq(StrictModel):
+    components: dict = Field(default_factory=dict)
+    options: dict = Field(default_factory=dict)
+    lat: float | None = Field(None, ge=-90, le=90)
+    lon: float | None = Field(None, ge=-180, le=180)
+    alt: float = Field(0, ge=-500, le=6000)
+    fresh: bool = False
+
+
+@app.get("/api/simulator")
+def simulator_status():
+    return {**SIM.status(), "installed": {k: find_program(k) is not None for k in versions.FIRMWARE}}
+
+
+@app.post("/api/simulator/start")
+def simulator_start(req: SimReq):
+    """Never next to a vehicle: commands meant for the simulation must not be able to reach a real one."""
+    if VEHICLE.conn is not None and not REPLAY.active:
+        _err(SimError(_("A vehicle is connected: disconnect it first, then start the simulation")), 409)
+    try:
+        home = None if req.lat is None or req.lon is None else (req.lat, req.lon, req.alt)
+        SIM.start(req.components, req.options, None, _open_link, home, req.fresh)
+    except SimError as e:
+        _err(e, 409)
+    return SIM.status()
+
+
+@app.post("/api/simulator/stop")
+def simulator_stop():
+    was = SIM.linked(VEHICLE.url)
+    if was or SIM.busy:
+        VEHICLE.disconnect()
+        VEHICLE.reset_state()
+    SIM.stop()
+    return SIM.status()
 
 
 @app.get("/api/version")
@@ -321,7 +395,8 @@ def vehicle_disconnect():
     REPLAY.stop()
     VEHICLE.disconnect()
     VEHICLE.reset_state()
-    return VEHICLE.status()
+    SIM.stop()
+    return _vehicle_status()
 
 
 @app.post("/api/vehicle/refresh")
@@ -330,7 +405,7 @@ def vehicle_refresh():
         VEHICLE.fetch_params()
     except VehicleError as e:
         _err(e)
-    return VEHICLE.status()
+    return _vehicle_status()
 
 
 @app.post("/api/vehicle/write")
@@ -340,7 +415,17 @@ def vehicle_write(req: WriteReq):
             raise VehicleError(_("Loading parameters — no bulk write before the full list has arrived"))
         if not all(math.isfinite(p.value) for p in req.params):
             raise VehicleError(_("One of the values is not a number (NaN/Inf)"))
-        job = VEHICLE.start_write([p.model_dump() for p in req.params])
+        wanted, kept = [p.model_dump() for p in req.params], []
+        if SIM.linked(VEHICLE.url):
+            todo = []
+            for p in wanted:
+                value, why = adapt(p["name"], p["value"], SIM.plan.keep_outputs)
+                if why:
+                    kept.append({"name": p["name"], "wanted": p["value"], "value": value, "reason": why})
+                if value is not None:
+                    todo.append({**p, "value": value, "bits": None if why else p.get("bits")})
+            wanted = todo
+        job = VEHICLE.start_write(wanted, kept)
     except VehicleError as e:
         _err(e, 409)
     return job.as_dict()
@@ -442,8 +527,10 @@ def flight_state():
     st["heartbeat_suspended"] = VEHICLE.conn is not None and not PRESENCE.active()
     st["other_gcs"] = VEHICLE.other_gcs_ids()
     st["params_complete"] = _params_complete()
+    st["autopilot"] = versions.FIRMWARE[VEHICLE.kind]
+    st["simulated"] = SIM.linked(VEHICLE.url)
     st["signing"] = VEHICLE.signing_status() if VEHICLE.conn else None
-    fs = VEHICLE.params.get("FS_GCS_ENABLE")
+    fs = VEHICLE.params.get("FS_GCS_ENABLE", VEHICLE.params.get("FS_GCS_ENABL"))      # copter, plane
     sid = VEHICLE.params.get("MAV_GCS_SYSID", VEHICLE.params.get("SYSID_MYGCS"))
     st["gcs_failsafe"] = None if fs is None else {
         "enabled": int(fs) != 0, "watched_sysid": None if sid is None else int(sid), "our_sysid": SOURCE_SYSTEM,
@@ -493,7 +580,7 @@ def flight_command(r: CommandReq, request: Request):
 @app.get("/api/vehicle/params")
 def vehicle_params():
     v = versions.closest_version(VEHICLE.fw_version) if VEHICLE.fw_version else versions.DEFAULT_VERSION
-    meta = versions.metadata(v)
+    meta = versions.metadata(v, VEHICLE.kind)
     return [{"name": k, "value": val, **{x: meta.get(k, {}).get(x) for x in ("h", "u", "r", "v")}}
             for k, val in sorted(VEHICLE.params.items())]
 
@@ -507,7 +594,7 @@ def vehicle_param(r: ParamReq):
         if name not in VEHICLE.params:
             raise SafetyError(_("{name}: the vehicle has no such parameter", name=name), 404)
         v = versions.closest_version(VEHICLE.fw_version) if VEHICLE.fw_version else versions.DEFAULT_VERSION
-        safety.check_param_write(name, r.value, VEHICLE.armed, versions.metadata(v).get(name), r.confirm, _params_complete())
+        safety.check_param_write(name, r.value, VEHICLE.armed, versions.metadata(v, VEHICLE.kind).get(name), r.confirm, _params_complete())
         return {"name": name, "value": VEHICLE.set_param(name, r.value)}
     except SafetyError as e:
         _safe(e)

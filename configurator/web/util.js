@@ -24,8 +24,27 @@ export function saveJSON(key, value) {
   catch (e) { console.warn(`${key} could not be saved: ${e.name}`); return false; }
 }
 
+// This page came from the observer door: read only, admitted with an access code
+export const OBSERVER = document.body.dataset.observer === "1";
+let observerSession = null;
+try { observerSession = sessionStorage.getItem("gcs-observer"); } catch {}
+export function setObserverSession(v) { observerSession = v; try { sessionStorage.setItem("gcs-observer", v); } catch {} }
+
+// Secret id of this browser: control belongs to it, and all its tabs share it
+const CLIENT = (() => {
+  let v = loadJSON("gcs-client", null);
+  if (typeof v !== "string" || !/^[\w-]{16,64}$/.test(v)) {
+    v = [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, "0")).join("");
+    saveJSON("gcs-client", v);
+  }
+  return v;
+})();
+export const operatorName = () => String(loadJSON("gcs-name", "") || "").slice(0, 40);
+
 export async function api(path, opts = {}) {
-  const headers = { "Content-Type": "application/json", "X-GCS-Request": "1", "X-GCS-Lang": LANG };
+  const headers = { "Content-Type": "application/json", "X-GCS-Request": "1", "X-GCS-Lang": LANG, "X-GCS-Name": encodeURIComponent(operatorName()) };
+  if (!OBSERVER) headers["X-GCS-Client"] = CLIENT;
+  else if (observerSession) headers["X-GCS-Observer"] = observerSession;
   if (viewState && opts.method && opts.method !== "GET") {
     const v = viewState();
     if (v?.mode) headers["X-GCS-Seen-Mode"] = v.mode;
@@ -34,6 +53,7 @@ export async function api(path, opts = {}) {
   const res = await fetch(path, { ...opts, headers: { ...headers, ...(opts.headers || {}) },
     body: opts.body ? JSON.stringify(opts.body) : undefined, signal: opts.signal ?? AbortSignal.timeout(opts.timeout ?? 15000) });
   if (!res.ok) {
+    if (res.status === 423 || (OBSERVER && res.status === 401)) window.dispatchEvent(new CustomEvent("gcs-refused", { detail: res.status }));
     let detail = res.statusText;
     try { detail = (await res.json()).detail; } catch {}
     // If the server says "confirmation needed", ask the operator and retry once with confirm:true
@@ -47,7 +67,7 @@ export async function api(path, opts = {}) {
     }
     // Pydantic 422: [{loc:[..., "field"], msg}] → readable text (#18)
     if (Array.isArray(detail)) detail = detail.map((d) => `${(d.loc || []).filter((x) => x !== "body").join(".")}: ${d.msg}`).join("; ");
-    throw new Error(typeof detail === "string" ? detail : detail?.msg || JSON.stringify(detail));
+    throw Object.assign(new Error(typeof detail === "string" ? detail : detail?.msg || JSON.stringify(detail)), { status: res.status });
   }
   const ct = res.headers.get("content-type") || "";
   return ct.includes("json") ? res.json() : res.text();

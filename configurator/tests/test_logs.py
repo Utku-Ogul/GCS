@@ -74,7 +74,7 @@ def wait_job(job, t=10):
 
 
 def test_list_and_download_with_lost_chunks(logdir):
-    data = {1: bytes(range(256)) * 40, 2: b"\xa3\x95" * 1000}           # 10240 ve 2000 bayt
+    data = {1: bytes(range(256)) * 40, 2: b"\xa3\x95" * 1000}           # 10240 and 2000 bytes
     mav = LogMav(data, drop={90, 900, 5040, 10170})                    # including the last chunk
     def go():
         lst = LOGS.list()

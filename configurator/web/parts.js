@@ -41,6 +41,9 @@ export class PartsForm {
 
   cat(id) { return this.catalog.categories.find((c) => c.id === id); }
 
+  /** A QuadPlane airframe takes the place of the copter frame. */
+  get vtol() { return !!this.components.vtol_frame?.length; }
+
   fcPorts() {
     const fc = this.components.flight_controller?.[0];
     return (fc?.ports || "").split(/[,;]/).map((p) => p.split("=")[0].trim().toUpperCase()).filter(Boolean);
@@ -51,7 +54,7 @@ export class PartsForm {
     const scroll = this.host.scrollTop;
     const focus = document.activeElement?.id;
     const only = this.only;   // wizard step: only these categories (null = all)
-    this.host.innerHTML = this.catalog.categories.filter((c) => !only || only.includes(c.id)).map((c) => this.cardHTML(c)).join("") +
+    this.host.innerHTML = this.catalog.categories.filter((c) => (!only || only.includes(c.id)) && !(c.id === "frame" && this.vtol)).map((c) => this.cardHTML(c)).join("") +
       (!only || only.includes("__options") ? this.optionsHTML() : "");
     this.host.scrollTop = scroll;
     if (focus && document.getElementById(focus)) document.getElementById(focus).focus();

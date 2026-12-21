@@ -38,9 +38,7 @@ MAP = {
     "numeric_bounds": "tests/test_gcs_safety.py::test_param_write_rejects_nan + test_takeoff_altitude",
     "file_escape": "test_attack_catalog.py::test_build_name_traversal",
     "http_desync": "test_attack_catalog.py::test_chunked_and_oversized_bodies_rejected",
-    "client_race": "RISK: if two clients write at the same time the last one wins; writing while ARMED and "
-                   "changing the mission in AUTO need confirmation. The full solution (control lock / "
-                   "revision) is on the to-do list",
+    "client_race": "tests/features/test_operator_cases.py::test_expired_lease_acquisition_race",
     "header_split": "test_attack_catalog.py::test_export_filename_no_header_injection",
     "status_xss": "tests/test_gcs_safety.py::test_frontend_escapes_vehicle_strings",
     "param_xss": "test_attack_catalog.py::test_param_panel_escapes",
@@ -61,8 +59,7 @@ MAP = {
     "cdn_script": "tests/security/redteam/test_redteam_static_web.py::test_rt04_cdn_scripts_have_subresource_integrity",
     "body_limit": "test_attack_catalog.py::test_chunked_and_oversized_bodies_rejected",
     "multipart_limits": "N/A: no endpoint accepts multipart/form-data (JSON only)",
-    "link_flood": "RISK: a crude UDP flood slows the read loop; the heartbeat is timed separately, a crude "
-                  "rate limit is on the to-do list",
+    "link_flood": "tests/features/test_link_cases.py::test_gcs_heartbeat_under_flood",
     "stale_view": "tests/security/redteam/test_redteam_presence_and_view.py::test_rt02_stale_view_required_for_dangerous_command",
     "partial_params": "tests/test_gcs_safety.py::test_arm_and_takeoff_blocked_while_params_loading",
     "airborne_disarm": "tests/test_gcs_safety.py::test_disarm_in_flight_is_plain_and_force_only_via_emergency",
@@ -230,7 +227,7 @@ def test_statustext_newlines_do_not_forge_lines(client):
 def test_saved_files_owner_only(client, tmp_path, monkeypatch):
     """backup_access: saved build files are readable only by their owner (0600)."""
     monkeypatch.setattr(main, "BUILDS_DIR", tmp_path / "builds")
-    assert client.put("/api/builds/deneme", json={"name": "deneme"}, headers=H).status_code == 200
+    assert client.put("/api/builds/trial", json={"name": "trial"}, headers=H).status_code == 200
     f = next((tmp_path / "builds").glob("*.json"))
     assert stat.S_IMODE(f.stat().st_mode) == 0o600
     assert "chmod(0o600)" in (ROOT / "app" / "vehicle.py").read_text()

@@ -109,3 +109,24 @@ presets:
       - https://ardupilot.org/copter/docs/common-tbs-rc.html
       - https://ardupilot.org/copter/docs/common-crsf-telemetry.html
     notes: "The UART the receiver is connected to: SERIALn_PROTOCOL=2, SERIALn_BAUD=115, RSSI_TYPE=5. RC and telemetry share the link; choose protocol=none in rc_receiver. Low bandwidth, reduce the stream rates."
+
+  # ---------------------------------------------------------------- added 2026-12
+  - id: rfdesign_rfd868x
+    name: RFDesign RFD868x
+    vendor: RFDesign
+    values: {protocol: 2, baud: 57, range_km: 40}
+    need_input: [rtscts]
+    sources:
+      - https://store.rfdesign.com.au/rfd-868x-modem-hs-8517-62-00-90/
+      - https://rfdesign.com.au/wp-content/uploads/x-Series-Datasheet-V2.0.pdf
+    notes: Vendor range depends on antenna and ground-station configuration.
+
+  - id: cuav_p9
+    name: CUAV P9 Radio Telemetry
+    vendor: CUAV
+    values: {protocol: 2, baud: 57, range_km: 60}
+    need_input: [rtscts]
+    sources:
+      - https://store.cuav.net/shop/p9/
+      - https://doc.cuav.net/en/link/p9-radio/
+      - https://doc.cuav.net/data-transmission/p9-radio/en/config.html

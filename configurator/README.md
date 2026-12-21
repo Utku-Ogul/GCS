@@ -43,14 +43,47 @@ import time: the language is only known during a request. Mark such constants wi
 
 | Situation | Address |
 |---|---|
-| SITL (`scripts/sitl.sh`) | `udpin:0.0.0.0:14551` |
-| Real vehicle + QGC at the same time | `scripts/router.sh /dev/ttyACM0` → `udpin:0.0.0.0:14551` |
+| No vehicle | **Run simulation** button, see below |
+| SITL (`scripts/sitl.sh`) | `udpin:127.0.0.1:14551` |
+| Real vehicle + QGC at the same time | `scripts/router.sh /dev/ttyACM0` → `udpin:127.0.0.1:14551` |
 | Real vehicle, QGC closed | `/dev/ttyACM0` |
 | SITL directly | `tcp:127.0.0.1:5760` |
 
 Only one program can open a serial port at a time, so for use together with QGC
 `router.sh` (MAVProxy) shares the link between 14550 (QGC) and 14551 (configurator).
 The configurator uses MAVLink system ID 254 (QGC uses 255).
+
+## Simulation
+
+**Run simulation** in the connection bar starts ArduPilot's own simulator (SITL) with the current build: weight, battery, propellers,
+motor layout and GPS port. A dialog warns that the station is switching to simulation mode, and "SIMULATION: no real vehicle" stays on
+the screen. It cannot be started while a vehicle is connected.
+
+- Writing parameters, reboot, missions, geofence, failsafes and logs go through the same code as with a real vehicle, because the
+  simulated vehicle runs the same firmware. It keeps its parameters between runs (one memory per airframe type).
+- Differences are shown, not hidden: analog pins, CAN and board settings are not written, and digital power modules, GPS receivers and
+  distance sensors are replaced by their simulated type. A real vehicle always gets the unchanged values.
+- The flight behaviour is calculated from your numbers but is not a measurement: vibration, wind on your frame, ESC behaviour and PIDs
+  still need test flights. QuadPlanes use ArduPilot's general wing model.
+- On first use the program is downloaded from `firmware.ardupilot.org` (7 MB on Linux, 19 MB on Windows). `GCS_SITL_DIR` uses programs
+  of your own; a build in `external/ardupilot` is found by itself. Ready-made versions exist for x86-64 and 32-bit ARM Linux and for
+  Windows.
+
+## Security, observers and recording
+
+*Settings > Security* (flight screen):
+
+| Switch | Default | Effect |
+|---|---|---|
+| Local only | on | UDP/TCP listeners accept only this computer |
+| Source lock | on | the first autopilot address is the only accepted sender |
+| Message budget | on | above 2000 messages per second telemetry is dropped first, heartbeats and answers are kept |
+| Control lock | on | one browser controls the vehicle, others are refused |
+| Observers | off | other computers can watch through a separate read-only port with an access code |
+
+MAVLink2 signing is set up from the padlock in the connection bar, with a random key or your own passphrase. Keys stay in the user's
+folder and are never part of a build or a log. Every connection is recorded as `.tlog` (can be switched off) and can be played back from
+the Logs tab. ADS-B traffic is optional and needs a receiver on the vehicle.
 
 ## Layout
 
@@ -95,7 +128,8 @@ To add a version: `python tools/build_metadata.py 4.8=stable-4.8.0`.
 
 - The initial tune formulas (acceleration limits, gyro filter, thrust curve, battery thresholds)
   use the same maths as Mission Planner's *Initial Parameters* calculator.
-- **ArduCopter** only for now. Plane/QuadPlane would need the `Q_` prefixes and separate rules.
+- **ArduCopter** and **QuadPlanes** (ArduPlane with lift motors). Plain fixed-wing aircraft have no rules of their own yet. For a QuadPlane the
+  stall and cruise speeds and the directions of all surfaces and tilt servos must be checked on the aircraft.
 - Port mappings and power module multipliers in the templates are example values; check them against the
   documentation of your board and module. An analog power module must always be calibrated.
 - The harmonic notch frequency (`INS_HNTCH_FREQ/BW`), the PIDs and the hover throttle are set from the first

@@ -15,6 +15,8 @@ from .i18n import N_, _
 
 M = mavutil.mavlink
 
+ARMING_DELAY = 2.3
+STREAM_TIMEOUT = 3.0
 # Mission commands offered in the UI (ArduCopter): id -> (name, {param: label}, uses a position)
 MISSION_COMMANDS = {
     16: ("WAYPOINT", {"p1": N_("Hold (s)"), "p4": "Yaw (°)"}, True),
@@ -67,6 +69,8 @@ class Flight:
         self.custom_mode = None
         self._mis: dict = {}
         self._streams_for = None
+        self._attitude_at = self._asked_at = 0.0
+        self._boot_ms = 0
         self.last_mission: dict | None = None      # what observers see; downloading again would transmit
 
     # ------------------------------------------------------------------ telemetry
@@ -85,6 +89,10 @@ class Flight:
             self.mode = (mavutil.mode_mapping_bynumber(msg.type) or {}).get(msg.custom_mode, str(msg.custom_mode))
             d["system_status"] = msg.system_status
         elif t == "ATTITUDE":
+            self._attitude_at = time.monotonic()
+            if msg.time_boot_ms + 5000 < self._boot_ms:
+                self._streams_for = None               # the clock of the vehicle started again
+            self._boot_ms = msg.time_boot_ms
             d.update(roll=math.degrees(msg.roll), pitch=math.degrees(msg.pitch), yaw=math.degrees(msg.yaw) % 360,
                      att_time=now)
         elif t == "GLOBAL_POSITION_INT":
@@ -123,11 +131,15 @@ class Flight:
                 self._mis.setdefault("inbox", []).append(msg)
 
     def ensure_streams(self) -> None:
-        """Requests the telemetry streams (once per connection)."""
-        v = self.v
-        if not v.connected or self._streams_for == (v.url, v.target_system):
+        """Requests the telemetry streams: once per connection, and again when they have stopped or the vehicle has restarted.
+        (After a reboot the vehicle forgets the request and the display would freeze on the last values.)"""
+        v, now = self.v, time.monotonic()
+        if not v.connected:
             return
-        self._streams_for = (v.url, v.target_system)
+        flowing = now - max(self._attitude_at, self._asked_at) < STREAM_TIMEOUT
+        if self._streams_for == (v.url, v.target_system) and flowing:
+            return
+        self._streams_for, self._asked_at = (v.url, v.target_system), now
         for msg_id, hz in ((M.MAVLINK_MSG_ID_ATTITUDE, 15), (M.MAVLINK_MSG_ID_GLOBAL_POSITION_INT, 5),
                            (M.MAVLINK_MSG_ID_VFR_HUD, 4), (M.MAVLINK_MSG_ID_SYS_STATUS, 2),
                            (M.MAVLINK_MSG_ID_GPS_RAW_INT, 2), (M.MAVLINK_MSG_ID_NAV_CONTROLLER_OUTPUT, 2),
@@ -204,6 +216,12 @@ class Flight:
             self.set_mode("GUIDED")
         if not self.v.armed:
             self.arm(True)
+            armed_at = time.monotonic()          # the heartbeat that says "armed" may come a second later
+        else:
+            armed_at = self.v.armed_since
+        # ArduCopter waits 2 s after arming (ARMING_DELAY_SEC). A takeoff command in that time is acknowledged but the vehicle
+        # stays on the ground with the motors idling (seen in the simulator).
+        time.sleep(max(0.0, ARMING_DELAY - (time.monotonic() - armed_at)))
         self.command(M.MAV_CMD_NAV_TAKEOFF, 0, 0, 0, 0, 0, 0, alt)
 
     def goto(self, lat: float, lon: float, alt: float) -> None:

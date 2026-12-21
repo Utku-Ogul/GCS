@@ -295,7 +295,7 @@ presets:
       rtk: true
       connector: JST-GH 4pin CAN (SKU12059)
       weight: 117 g
-      extra: STM32G4, ICM42688 IMU, ICP20100 baro (destek beklemede)
+      extra: STM32G4, ICM42688 IMU, ICP20100 baro (support pending)
     values:
       interface: dronecan
       gps_type: 9
@@ -832,3 +832,21 @@ presets:
       - https://www.getfpv.com/foxeer-m10q-250-gps-w-5883-compass.html
     notes: "The official Foxeer datasheet could not be obtained; the information comes from retail pages. Verify the compass orientation by calibration."
     verify: true
+
+  # ---------------------------------------------------------------- added 2026-12
+  - id: flywoo_goku_gm10_mini_v3
+    name: Flywoo GOKU GM10 Mini V3
+    vendor: Flywoo
+    values: {interface: uart, gps_type: 2, compass: false, baud: 115, rate_ms: 100}
+    sources:
+      - https://flywoo.net/products/goku-gm10-mini-v3-gps
+
+  - id: geprc_gep_m1025
+    name: GEPRC GEP-M1025
+    vendor: GEPRC
+    values: {interface: uart, gps_type: 2, compass: false}
+    need_input: [baud, rate_ms]
+    sources:
+      - https://geprc.com/product/gep-m1025-series-gps-module/
+      - https://www.rotorama.com/product/geprc-geprc-m1025-gps
+    notes: Base model without the magnetometer option.

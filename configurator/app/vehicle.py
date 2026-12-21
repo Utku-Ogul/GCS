@@ -117,6 +117,7 @@ class WriteJob:
     backup: str | None = None
     reboot_needed: bool = False
     error: str | None = None
+    kept: list[dict] = field(default_factory=list)      # not written on purpose (simulator), with the reason
 
     def as_dict(self) -> dict:
         return self.__dict__.copy()
@@ -142,6 +143,7 @@ class Vehicle:
         self.target_component = 0
         self.last_heartbeat = 0.0
         self.armed = False
+        self.armed_since = 0.0
         self.vehicle_type = None
         self.fw_version: str | None = None
         self.params: dict[str, float] = {}
@@ -178,6 +180,7 @@ class Vehicle:
             "armed": self.armed,
             "system_id": self.target_system,
             "firmware": self.fw_version,
+            "autopilot": versions.FIRMWARE[self.kind],
             "metadata_version": versions.closest_version(self.fw_version) if self.fw_version else None,
             "param_count": self.param_count,
             "params_received": len(self.params),
@@ -393,7 +396,10 @@ class Vehicle:
                     self.target_component = msg.get_srcComponent()
                     self.last_heartbeat = time.monotonic()
                     self.vehicle_signed = packet_signed(msg)
+                    was = self.armed
                     self.armed = bool(msg.base_mode & mavutil.mavlink.MAV_MODE_FLAG_SAFETY_ARMED)
+                    if self.armed and not was:
+                        self.armed_since = time.monotonic()
                     self.vehicle_type = msg.type
             elif src != self.target_system:
                 return
@@ -500,16 +506,21 @@ class Vehicle:
     def backup(self) -> Path:
         BACKUP_DIR.mkdir(parents=True, exist_ok=True)
         path = BACKUP_DIR / f"{time.strftime('%Y%m%d-%H%M%S')}_sys{self.target_system}.param"
-        header = f"Backup: system {self.target_system}, ArduCopter {self.fw_version or '?'}"
+        header = f"Backup: system {self.target_system}, {versions.FIRMWARE[self.kind]} {self.fw_version or '?'}"
         path.write_text(paramfile.dumps(self.params, header), encoding="utf-8")
         path.chmod(0o600)                    # the backup parameter file is readable only by the owner
         return path
 
     # ------------------------------------------------------------ bulk write
-    def start_write(self, wanted: list[dict]) -> WriteJob:
+    @property
+    def kind(self) -> str:
+        """"plane" for ArduPlane (fixed wing and VTOL types), else "copter"."""
+        return "plane" if self.vehicle_type in (1, 19, 20, 21, 22, 23, 24, 25) else "copter"
+
+    def start_write(self, wanted: list[dict], kept: list[dict] | None = None) -> WriteJob:
         """wanted: [{"name", "value", "bits"?}]  -> starts a write job in the background."""
         self._require()
-        job = WriteJob(id=uuid.uuid4().hex[:8], total=len(wanted))
+        job = WriteJob(id=uuid.uuid4().hex[:8], total=len(wanted), kept=kept or [])
         self.jobs[job.id] = job
         start_thread(self._run_write, job, wanted)
         return job
@@ -546,7 +557,7 @@ class Vehicle:
                     else:
                         try:
                             got = self.set_param(name, value)
-                            reboot = versions.describe(name, meta_ver)["reboot"]
+                            reboot = versions.describe(name, meta_ver, self.kind)["reboot"]
                             job.reboot_needed |= reboot
                             results[name] = {"name": name, "status": "written", "old": old, "new": got,
                                              "reboot": reboot}

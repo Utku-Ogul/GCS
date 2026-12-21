@@ -242,3 +242,92 @@ presets:
       - https://ardupilot.org/copter/docs/tricopter.html
       - https://ardupilot.org/copter/docs/connect-escs-and-motors.html
     notes: "The tail servo defaults to SERVO7 (SERVOx_FUNCTION=39). MOT_YAW_SV_ANGLE defaults to 30°. The servo MIN/MAX/TRIM/REVERSED must be set."
+
+  # ---------------------------------------------------------------- added 2026-12
+  - id: geprc_gep_mk5_x
+    name: GEPRC GEP-MK5 X Frame
+    vendor: GEPRC
+    values: {frame_class: 1, frame_type: 1, wheelbase_mm: 225}
+    sources:
+      - https://geprc.com/product/geprc-gep-mk5-frame/
+
+  - id: flyfishrc_volador_vx5
+    name: FlyFishRC Volador VX5
+    vendor: FlyFishRC
+    values: {frame_class: 1, frame_type: 1, wheelbase_mm: 225}
+    sources:
+      - https://www.flyfish-rc.com/products/volador-vx5-fpv-freestyle-t700-frame-kit?variant=42027508891828
+      - https://www.rotorama.com/product/flyfish-volador-vx5
+
+  - id: iflight_nazgul_evoque_f5_v2_x
+    name: iFlight Nazgul Evoque F5 V2 Squashed X
+    vendor: iFlight
+    values: {frame_class: 1, frame_type: 1}
+    need_input: [wheelbase_mm]
+    sources:
+      - https://shop.iflight.com/Evoque-F5-V2-Frame-Kit-Pro1887
+
+  - id: geprc_gep_moz7_v2
+    name: GEPRC GEP-MOZ7 V2
+    vendor: GEPRC
+    values: {frame_class: 1, wheelbase_mm: 336}
+    need_input: [frame_type]
+    sources:
+      - https://geprc.com/product/gep-moz7-v2-frame/
+
+  - id: iflight_chimera7_pro_v2_o4
+    name: iFlight Chimera7 Pro V2 O4 Frame Kit
+    vendor: iFlight
+    values: {frame_class: 1, wheelbase_mm: 327}
+    need_input: [frame_type]
+    sources:
+      - https://shop.iflight.com/drone-frame-cat346/Chimera7-O4-Frame-Kit-Pro2286
+
+  - id: iflight_2raw_helion_10
+    name: iFlight / 2RAW Helion 10 Frame Kit
+    vendor: iFlight
+    values: {frame_class: 1, wheelbase_mm: 418}
+    need_input: [frame_type]
+    sources:
+      - https://shop.iflight.com/iflight-quads-cat25/collaborations-quads-cat371/Helion-10-10inch-Frame-Kit-Pro2093
+      - https://www.iflight.com/product/helion-10
+
+  - id: fpvdroneframe_s500_pcb
+    name: FPVDroneFrame S500 PCB Frame Kit
+    vendor: FPVDroneFrame
+    values: {frame_class: 1, frame_type: 1, wheelbase_mm: 500}
+    sources:
+      - https://www.fpvdroneframe.com/product/s500-500mm-quadcopter-frame-kit-pcb/
+
+  - id: tarot_t810_tl810a
+    name: Tarot T810 Folding Hexacopter TL810A
+    vendor: Tarot
+    values: {frame_class: 2, frame_type: 1, wheelbase_mm: 810}
+    sources:
+      - https://www.arrishobby.com/products/tarot-foldable-hexa-copter-carbon-fiber-frame-tl810a
+
+  - id: tarot_t960_tl960a
+    name: Tarot T960 Folding Hexacopter TL960A
+    vendor: Tarot
+    values: {frame_class: 2, frame_type: 1, wheelbase_mm: 960}
+    sources:
+      - https://store.foxtech.com/folding-hexacopter-tl960a/
+
+  - id: tarot_t1000_tl100b01
+    name: Tarot Iron Man T1000 Octocopter TL100B01
+    vendor: Tarot
+    values: {frame_class: 3, wheelbase_mm: 1020}
+    need_input: [frame_type]
+    sources:
+      - https://cdn.robotshop.com/media/t/tar/rb-tar-06/pdf/user-manual-tl100b01.pdf
+      - https://www.rotorxpress.com/product/tarot-iron-man-1000-octocopter-frame-set-tl100b01/
+      - https://www.flycamdrones.com/product/tarot-iron-man-t1000-octo-copter-carbon-fiber-frame-kit-tl100b01/
+
+  - id: foxtech_d130_x8_v2
+    name: Foxtech D130 X8 V2 Frame
+    vendor: Foxtech
+    specs: {diameter_mm: 1300}
+    values: {frame_class: 4, frame_type: 1}
+    need_input: [wheelbase_mm]
+    sources:
+      - https://store.foxtech.com/d130-x8-v2-frame/

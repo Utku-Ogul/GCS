@@ -44,8 +44,9 @@
         <option>115200</option><option>230400</option><option>460800</option><option>500000</option><option>921600</option><option>1500000</option>
       </select>
       <input id="conn-host" spellcheck="false" title="Address:port">
-      <input id="conn-url" value="udpin:0.0.0.0:14551" spellcheck="false" title="MAVLink connection address (pymavlink format)">
+      <input id="conn-url" value="udpin:127.0.0.1:14551" spellcheck="false" title="MAVLink connection address (pymavlink format)">
       <button id="btn-connect" class="primary">Connect</button>
+      <button id="btn-sim" class="ghost" title="Fly the current build in the ArduPilot simulator, without a vehicle">Run simulation</button>
       <span id="veh-pill" class="pill off">Not connected</span>
       <button id="sig-pill" class="pill off" title="MAVLink2 signing" hidden>Signing</button>
     </div>
@@ -176,6 +177,10 @@
           <div id="lg-files" class="lg-files"></div>
         </div>
         <div class="rc-card">
+          <div class="rc-head"><h4>Telemetry recordings</h4><button id="rp-reload" class="ghost small">⟳</button></div>
+          <div id="rp-files" class="lg-files"></div>
+        </div>
+        <div class="rc-card">
           <h4>Log summary</h4>
           <div id="lg-summary" class="lg-summary help">Click "Summary" in the list to see the summary of a log.</div>
         </div>
@@ -206,11 +211,13 @@
   <dialog id="settings" class="settings">
     <div class="dlg-body">
       <h3>Settings</h3>
-      <div class="set-tabs"><button data-tab="data">Flight Data</button><button data-tab="plan">Flight Plan</button><button data-tab="units">Units</button></div>
+      <div class="set-tabs"><button data-tab="data">Flight Data</button><button data-tab="plan">Flight Plan</button><button data-tab="units">Units</button><button data-tab="security">Security</button></div>
       <div id="set-body"></div>
       <div class="dlg-actions" id="set-actions"></div>
     </div>
   </dialog>
+  <div id="replay-bar" class="replay-bar" hidden></div>
+  <div id="traffic-chip" class="traffic-chip" hidden></div>
   <div id="link-banner" class="link-banner" hidden></div>
   <div id="toast" class="toast hidden"></div>
 
@@ -248,6 +255,8 @@
       <div class="act-grid">
         <button data-mode="LOITER">Loiter</button><button data-mode="ALT_HOLD">Alt Hold</button><button data-mode="POSHOLD">PosHold</button>
         <button data-mode="GUIDED">Guided</button><button data-mode="AUTO">Auto</button><button data-mode="BRAKE">Brake</button>
+        <button data-mode="QLOITER" hidden>QLoiter</button><button data-mode="QHOVER" hidden>QHover</button>
+        <button data-mode="QRTL" class="warn" hidden>QRTL</button><button data-mode="QLAND" class="warn" hidden>QLand</button>
         <button data-mode="RTL" class="warn">RTL</button><button data-mode="LAND" class="warn">Land</button><button data-mode="SMART_RTL" class="warn">Smart RTL</button>
       </div>
       <div class="act-row">

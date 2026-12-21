@@ -114,6 +114,8 @@ To do it step by step, in this order: `fetch_qgc.sh` → `install_deps.sh` →
 
 ## Testing with SITL (no hardware)
 
+Web GCS: press **Run simulation** in the connection bar; nothing else is needed. For the desktop GCS or your own ArduPilot build:
+
 ```bash
 ./scripts/setup_ardupilot.sh copter        # first time: download + build
 ./scripts/sitl.sh copter                   # start the simulation
@@ -132,7 +134,7 @@ and writes them to the vehicle. Details: [configurator/README.md](configurator/R
 
 ```bash
 ./scripts/sitl.sh copter           # or a real vehicle: ./scripts/router.sh /dev/ttyACM0
-./scripts/configurator.sh          # http://127.0.0.1:8080  ->  address: udpin:0.0.0.0:14551
+./scripts/configurator.sh          # http://127.0.0.1:8080  ->  address: udpin:127.0.0.1:14551
 ```
 
 ## Development — what goes where?

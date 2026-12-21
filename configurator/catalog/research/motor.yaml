@@ -221,7 +221,7 @@ presets:
   - id: iflight_xing2_1404_3800
     name: iFlight XING2 1404 3800KV (toothpick / 3-3.5")
     vendor: iFlight
-    specs: {weight: "~8.5 g (kablosuz)", kv_options: "3000 / 3800 / 4600"}
+    specs: {weight: "~8.5 g (without wires)", kv_options: "3000 / 3800 / 4600"}
     values: {kv: 3800}
     need_input: [poles, cells_max]
     sources:
@@ -275,3 +275,216 @@ presets:
       - https://www.flyingtech.co.uk/product/tarot-4006-620kv-4s-multirotor-brushless-disc-motor-tl68p02
     verify: true
     notes: "Dealer data. 4S with a 12-13\" propeller is the classic Tarot 650/680 combination."
+
+  # ---------------------------------------------------------------- added 2026-12
+  - id: rcinpower_gts_v2_1202_5_11500
+    name: RCinpower GTS V2 1202.5 11500KV
+    vendor: RCinpower
+    specs: {config: 9N12P}
+    values: {kv: 11500, poles: 12, cells_min: 1, cells_max: 2}
+    need_input: [max_current_a]
+    sources:
+      - https://www.rotorama.com/assets/docs/1cc0bc30f794bc4937a854d6f65e6928/46317-1/rcinpower-gts-v2-1202.5-11500kv-manual-en.pdf#page=4
+    verify: true
+    notes: The manual flags inconsistent voltage labeling for the current rating.
+
+  - id: rcinpower_gts_v3_1404_6_2850
+    name: RCinpower GTS V3 1404.6 Plus 2850KV
+    vendor: RCinpower
+    specs: {config: 9N12P}
+    values: {kv: 2850, poles: 12, cells_min: 4, cells_max: 6}
+    need_input: [max_current_a]
+    sources:
+      - https://www.rotorama.com/assets/docs/ff2e4e0411088df5ba916e0f3952cbb1/50415-1/rcinpower-gts-v3-1404.6-plus-2850kv-manual-en.pdf#page=3
+      - https://www.rotorama.com/product/rcinpower-gts-v3-1404-6-2850kv
+
+  - id: rcinpower_gts_v2_2207_plus_1860
+    name: RCinpower GTS V2 2207 Plus 1860KV
+    vendor: RCinpower
+    specs: {config: 12N14P}
+    values: {kv: 1860, poles: 14, cells_max: 6}
+    need_input: [cells_min, max_current_a]
+    sources:
+      - https://www.rotorama.com/product/rcinpower-gts-v2-2207-plus-1860kv
+
+  - id: iflight_xing_2005_1900
+    name: iFlight XING 2005 1900KV
+    vendor: iFlight
+    specs: {config: 12N14P}
+    values: {kv: 1900, poles: 14, cells_min: 4, cells_max: 6, max_current_a: 19.37}
+    sources:
+      - https://shop.iflight.com/motors-cat88/xing-2005-4-6s-fpv-motor-unibell-pro1381
+
+  - id: iflight_xing_e_pro_2207_1800
+    name: iFlight XING-E Pro 2207 1800KV
+    vendor: iFlight
+    specs: {config: 12N14P}
+    values: {kv: 1800, poles: 14}
+    need_input: [cells_min, cells_max, max_current_a]
+    sources:
+      - https://shop.iflight.com/xing-e-pro-2207-2-6s-fpv-nextgen-motor-pro874
+
+  - id: emax_e3_2207_1700
+    name: EMAX E3 2207 1700KV
+    vendor: EMAX
+    specs: {config: 12N14P}
+    values: {kv: 1700, poles: 14, cells_min: 3, cells_max: 6, max_current_a: 42}
+    sources:
+      - https://shop.emax-usa.com/products/e3-series-2207-brushless-motor-choose-kv
+    notes: Peak current at 6S.
+
+  - id: emax_eco_ii_2306_1900
+    name: EMAX ECO II 2306 1900KV
+    vendor: EMAX
+    specs: {config: 12N14P}
+    values: {kv: 1900, poles: 14, cells_min: 3, cells_max: 6, max_current_a: 46}
+    sources:
+      - https://shop.emax-usa.com/products/eco-ii-2306-brushless-motor-1700kv-1900kv-2400kv
+    notes: Peak current at 6S.
+
+  - id: emax_eco_ii_2807_1300
+    name: EMAX ECO II 2807 1300KV
+    vendor: EMAX
+    specs: {config: 12N14P}
+    values: {kv: 1300, poles: 14, cells_min: 3, cells_max: 6, max_current_a: 52}
+    sources:
+      - https://shop.emax-usa.com/products/eco-ii-2807-brushless-motor-1300kv-1500kv-1700kv
+    notes: Peak current at 6S.
+
+  - id: brotherhobby_avenger_2812_v5_910
+    name: BrotherHobby Avenger 2812 V5 910KV
+    vendor: BrotherHobby
+    specs: {config: 12N14P}
+    values: {kv: 910, poles: 14, cells_min: 6, cells_max: 6}
+    need_input: [max_current_a]
+    sources:
+      - https://brotherhobby.cn/products/brotherhobby-avenger-2812-v5-motor-1
+
+  - id: brotherhobby_avenger_3515_v5_370
+    name: BrotherHobby Avenger 3515 V5 370KV
+    vendor: BrotherHobby
+    specs: {config: 12N14P}
+    values: {kv: 370, poles: 14, cells_min: 6, cells_max: 8}
+    need_input: [max_current_a]
+    sources:
+      - https://brotherhobby.cn/products/brotherhobby-avenger-3515-v5-motor
+
+  - id: sunnysky_x2820_v3_1000
+    name: SunnySky X2820 V3 1000KV
+    vendor: SunnySky
+    specs: {config: 12N14P}
+    values: {kv: 1000, poles: 14, cells_min: 3, cells_max: 4, max_current_a: 70}
+    sources:
+      - https://sunnyskyusa.com/products/sunnysky-x2820
+    notes: Fixed-wing forward motor. Current rating is for one minute.
+
+  - id: sunnysky_x3520_v3_560
+    name: SunnySky X3520 V3 560KV
+    vendor: SunnySky
+    specs: {config: 12N14P}
+    values: {kv: 560, poles: 14, cells_max: 6, max_current_a: 80}
+    need_input: [cells_min]
+    sources:
+      - https://sunnyskyusa.com/products/sunnysky-x3520
+    notes: Fixed-wing forward motor. Current rating is for 30 seconds.
+
+  - id: kde_kde3510xf_715
+    name: KDE Direct KDE3510XF-715
+    vendor: KDE Direct
+    specs: {config: 12N14P}
+    values: {kv: 715, poles: 14, cells_min: 3, cells_max: 5, max_current_a: 45}
+    sources:
+      - https://www.kdedirect.com/products/kde3510xf-715
+    verify: true
+    notes: Current rating is for 180 seconds. The pole count could not be checked a second time; count the magnets.
+
+  - id: kde_kde4014xf_380
+    name: KDE Direct KDE4014XF-380
+    vendor: KDE Direct
+    specs: {config: 18N24P}
+    values: {kv: 380, poles: 24, cells_min: 4, cells_max: 8, max_current_a: 36}
+    sources:
+      - https://www.kdedirect.com/products/kde4014xf-380
+    verify: true
+    notes: Current rating is for 180 seconds. The pole count could not be checked a second time; count the magnets.
+
+  - id: mad_bsc_5215_430
+    name: MAD BSC 5215 430KV
+    vendor: MAD Components
+    specs: {config: 12N14P}
+    values: {kv: 430, poles: 14}
+    need_input: [cells_min, cells_max, max_current_a]
+    sources:
+      - https://venus.mad-motor.com/products/bsc-5215-fpv-drone-motor-430kv
+    verify: true
+    notes: The pole count could not be checked a second time; count the magnets.
+
+  - id: mad_m6c08_eee_180
+    name: MAD M6C08 EEE 180KV
+    vendor: MAD Components
+    specs: {config: 24N28P}
+    values: {kv: 180, poles: 28, cells_max: 12}
+    need_input: [cells_min, max_current_a]
+    sources:
+      - https://mad-motor.com/products/mad-components-m6c08-eee
+
+  - id: mad_bsc_6218_200
+    name: MAD BSC 6218 200KV
+    vendor: MAD Components
+    specs: {config: 24N28P}
+    values: {kv: 200, poles: 28, cells_max: 12, max_current_a: 90.5}
+    need_input: [cells_min]
+    sources:
+      - https://mad-motor.com/products/mad-bsc-6218-200kv-brushless-drone-motor
+
+  - id: tmotor_v505_kv260
+    name: T-Motor V505 KV260
+    vendor: T-Motor
+    specs: {config: 24N28P}
+    values: {kv: 260, poles: 28, cells_max: 12, max_current_a: 52}
+    need_input: [cells_min]
+    sources:
+      - https://store.tmotor.com/product/v505-vtol-motor.html
+    notes: QuadPlane lift motor. Peak current is rated for 180 seconds.
+
+  - id: tmotor_at4120_long_kv500
+    name: T-Motor AT4120 Long Shaft KV500
+    vendor: T-Motor
+    specs: {config: 12N14P}
+    values: {kv: 500, poles: 14, cells_max: 6, max_current_a: 75}
+    need_input: [cells_min]
+    sources:
+      - https://store.tmotor.com/product/at4120-long-shaft-fixed-wing-motor.html
+    notes: Fixed-wing forward motor. Peak current is rated for 180 seconds.
+
+  - id: tmotor_mn6007ii_kv160
+    name: T-Motor Antigravity MN6007 II KV160
+    vendor: T-Motor
+    specs: {config: 24N28P}
+    values: {kv: 160, poles: 28, max_current_a: 18}
+    need_input: [cells_min, cells_max]
+    sources:
+      - https://store.tmotor.com/product/mn6007-v2-motor-antigravity-type.html
+      - https://store.tmotor.com/product/6007-x-standard-integrated-propulsion.html
+
+  - id: tmotor_u10ii_kv100
+    name: T-Motor U10 II KV100
+    vendor: T-Motor
+    specs: {config: 36N42P}
+    values: {kv: 100, poles: 42, cells_max: 12, max_current_a: 32.4}
+    need_input: [cells_min]
+    sources:
+      - https://store.tmotor.com/product/u10-2-u-efficiency.html
+    notes: For 28–30 inch propellers. Peak current is rated for 180 seconds.
+
+  - id: hobbywing_x8_g2_motor_100
+    name: Hobbywing XRotor X8 G2 Motor 100KV
+    vendor: Hobbywing
+    specs: {config: 36N40P}
+    values: {kv: 100, poles: 40, cells_min: 12, cells_max: 14}
+    need_input: [max_current_a]
+    sources:
+      - https://www.hobbywing.com/en/uploads/file/20260104/45ecf2bddd8e4de289472f8d3acd4061.pdf#page=1
+      - https://www.hobbywing.com/en/products/xrotor-x8-g2
+      - https://www.hobbywing.com/en/uploads/file/20250828/4afbb78dc4ef24b8d1b30a711245bada.pdf#page=1
+    notes: Motor supplied as part of the integrated X8 G2 propulsion system.

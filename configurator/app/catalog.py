@@ -17,7 +17,7 @@ from .i18n import _, catalog_text
 CATALOG_DIR = Path(__file__).resolve().parent.parent / "catalog"
 
 # Order of the categories in the user interface
-ORDER = ["frame", "flight_controller", "esc", "motor", "propeller", "battery", "power_module",
+ORDER = ["frame", "vtol_frame", "flight_controller", "esc", "motor", "propeller", "battery", "power_module",
          "gps", "rc_receiver", "telemetry", "companion", "rangefinder", "optical_flow"]
 
 

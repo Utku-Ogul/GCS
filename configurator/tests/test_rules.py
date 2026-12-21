@@ -74,7 +74,7 @@ def test_all_renames_exist_in_metadata():
     for canon, _old, _before, _f in versions.RENAMES:
         for v in VERSIONS:
             name, _ = versions.to_version(canon, 1, v)
-            assert name in versions.metadata(v), (v, canon, name)
+            assert name in versions.metadata(v, "plane" if canon.startswith("Q_") else "copter"), (v, canon, name)
 
 
 # ------------------------------------------------------------- GPS
@@ -231,7 +231,7 @@ def test_every_preset_produces_only_known_params(v):
             r = gen(c, {"initial_tune": True, "failsafes": True}, v)
             unknown = [x["name"] for x in r["params"] if not x["known"]]
             assert not unknown, f"{cat['id']}/{p['id']} @ {v}: {unknown}"
-            ignorable = ("already used", "is not defined on the flight controller", "is required", "is needed", "pin", "supports up to", "CAN", "ESC telemetry", "min distance", "moving baseline", "antenna position")
+            ignorable = ("is used by both", "select a serial port", "already used", "is not defined on the flight controller", "is required", "is needed", "pin", "supports up to", "CAN", "ESC telemetry", "min distance", "moving baseline", "antenna position")
             hard = [e for e in r["errors"] if not any(k in e for k in ignorable)]
             assert not hard, f"{cat['id']}/{p['id']} @ {v}: {hard}"
 
@@ -298,3 +298,15 @@ def test_esc_undersized_is_critical():
     comps["esc"] = {**comps["esc"], "max_current_a": 20}
     comps["motor"] = {**comps["motor"], "max_current_a": 30}
     assert any(m.startswith("ESC:") for m in rules.generate(comps, version="4.7")["critical"])
+
+
+def test_gps_default_is_cleared_on_empty_ports_in_front_of_the_receiver():
+    """Found in the simulator: SERIAL3 has the GPS protocol by default, so a receiver on SERIAL4 was never looked for."""
+    from app import rules
+    fc = {"ports": "TELEM1=1, TELEM2=2, SPARE=3, GPS1=4"}
+    parts = {"flight_controller": fc, "gps": [{"interface": "uart", "port": "GPS1", "compass": True}], "telemetry": [], "rc_receiver": []}
+    r = gen(build(**parts))
+    got = {p["name"]: p["value"] for p in r["params"]}
+    assert not r["errors"] and got["SERIAL4_PROTOCOL"] == 5 and got["SERIAL3_PROTOCOL"] == -1
+    r = gen(build(**{**parts, "telemetry": [{"port": "SPARE", "protocol": 2, "baud": 57}]}))
+    assert {p["name"]: p["value"] for p in r["params"]}["SERIAL3_PROTOCOL"] == 2

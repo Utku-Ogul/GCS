@@ -59,7 +59,7 @@ CALIBRATION_CMDS = {241: N_("pre-flight calibration"), 42424: N_("compass calibr
                     245: N_("pre-flight UAVCAN")}
 FORCE_REBOOT_MAGIC = 20190226
 FORCE_DISARM_MAGIC = 21196
-SAFE_MODES = {"RTL", "LAND", "BRAKE", "SMART_RTL", "LOITER", "ALT_HOLD", "POSHOLD"}   # allowed even on a stale view
+SAFE_MODES = {"RTL", "LAND", "BRAKE", "SMART_RTL", "LOITER", "ALT_HOLD", "POSHOLD", "QLAND", "QRTL", "QLOITER", "QHOVER"}   # allowed even on a stale view
 
 # Parameters whose change in flight alters the motor outputs / the frame
 ARMED_FORBIDDEN_PARAMS = ("FRAME_", "MOT_PWM_TYPE", "SERVO_DSHOT", "SERVO_BLH", "CAN_", "BRD_", "SERIAL",

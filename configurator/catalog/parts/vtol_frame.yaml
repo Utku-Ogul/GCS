@@ -1,0 +1,38 @@
+id: vtol_frame
+title: "QuadPlane airframe (ArduPlane)"
+required: false
+max_instances: 1
+# Output functions: https://ardupilot.org/plane/docs/quadplane-frame-setup.html , common-rcoutput-mapping.html ,
+# guide-tilt-rotor.html ; tailsitter: guide-tailsitter.html
+fields:
+  - {id: lift_layout, label: "Lift motor layout", type: select, default: quad_x, options: [
+      {value: quad_x, label: "Quad X (4 motors)"}, {value: quad_plus, label: "Quad plus (4 motors)"}, {value: hexa_x, label: "Hexa X (6 motors)"},
+      {value: octa_x, label: "Octa X (8 motors)"}, {value: tri, label: "Tricopter (3 motors)"}]}
+  - {id: transition, label: "Forward flight", type: select, default: separate, options: [
+      {value: separate, label: "Separate forward motor"}, {value: none, label: "No forward motor (glider)"},
+      {value: tilt_all, label: "All lift motors tilt"}, {value: tilt_front, label: "Front motors tilt together"},
+      {value: tilt_front_vectored, label: "Front motors tilt independently (vectored yaw)"}, {value: tailsitter, label: "Tailsitter (the whole aircraft tilts)"}]}
+  - {id: surfaces, label: "Control surfaces", type: select, default: standard, options: [
+      {value: standard, label: "Aileron, elevator, rudder"}, {value: aileron_elevator, label: "Aileron, elevator"},
+      {value: elevon, label: "Elevons (flying wing)"}, {value: vtail, label: "Aileron, V-tail"}, {value: none, label: "None"}]}
+  - {id: lift_outputs, label: "Lift motor outputs (motor 1, 2, …)", type: text, default: "",
+     help: "Empty = outputs 5, 6, 7, … On a tricopter the motors are ArduPilot motors 1 (front right), 2 (front left) and 4 (rear)."}
+  - {id: out_1, label: "Output: aileron / left elevon", type: number, default: 1, min: 1, max: 16, step: 1}
+  - {id: out_2, label: "Output: elevator / right elevon / left V-tail", type: number, default: 2, min: 1, max: 16, step: 1}
+  - {id: out_3, label: "Output: forward motor", type: number, default: 3, min: 1, max: 16, step: 1, show_if: {transition: separate}}
+  - {id: out_4, label: "Output: rudder / right V-tail", type: number, default: 4, min: 1, max: 16, step: 1, show_if: {surfaces: [standard, vtail]}}
+  - {id: out_tilt_1, label: "Output: front tilt servo (left)", type: number, default: 9, min: 1, max: 16, step: 1, show_if: {transition: [tilt_all, tilt_front, tilt_front_vectored]}}
+  - {id: out_tilt_2, label: "Output: rear tilt servo (right when tilting independently)", type: number, default: 10, min: 1, max: 16, step: 1, show_if: {transition: [tilt_all, tilt_front_vectored]}}
+  - {id: out_tail, label: "Output: tail yaw servo", type: number, default: 11, min: 1, max: 16, step: 1, show_if: {lift_layout: tri, transition: [separate, none, tilt_all, tilt_front]}}
+  - {id: rtl_mode, label: "Landing after RTL", type: select, default: 0, param: Q_RTL_MODE, options: [
+      {value: 0, label: "Circle over home (no landing)"}, {value: 1, label: "Fly home, then land vertically"}, {value: 3, label: "Always return in VTOL mode"}]}
+  - {id: cruise_speed_ms, label: "Cruise airspeed (empty = keep the vehicle's value)", type: number, default: null, min: 5, max: 60, step: 0.5, unit: m/s, param: AIRSPEED_CRUISE}
+  - {id: wingspan_mm, label: "Wingspan (info)", type: number, default: null, min: 200, max: 10000, step: 10, unit: mm}
+  - {id: auw_g, label: "Takeoff weight (info)", type: number, default: null, min: 100, max: 100000, step: 10, unit: g}
+  # --- advanced
+  - {id: assist_speed, label: "Assistance below airspeed (-1 = off)", type: number, default: -1, advanced: true, min: -1, max: 50, step: 0.5, unit: m/s, param: Q_ASSIST_SPEED,
+     help: "The lift motors help below this airspeed. Set it above the measured stall speed after the first flights."}
+  - {id: q_options, label: "QuadPlane options (bit mask)", type: number, default: 0, advanced: true, min: 0, max: 16777215, step: 1, param: Q_OPTIONS}
+  - {id: tilt_yaw_angle, label: "Vectored yaw tilt angle", type: number, default: null, advanced: true, min: 0, max: 30, step: 1, unit: "°", param: Q_TILT_YAW_ANGLE, show_if: {transition: tilt_front_vectored}}
+presets:
+  - {id: generic_quadplane, name: "Generic QuadPlane 4+1", values: {lift_layout: quad_x, transition: separate, surfaces: standard}, sources: [https://ardupilot.org/plane/docs/quadplane-frame-setup.html]}

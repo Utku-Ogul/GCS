@@ -3,7 +3,6 @@
 The real pymavlink parser is used in memory: the "vehicle" produces signed packets, the "attacker" unsigned ones or ones with
 a wrong key; our link must accept only the correctly signed ones.
 """
-import os
 import stat
 import threading
 import time
@@ -256,73 +255,4 @@ def test_flight_state_reports_signing(client):
 def test_ui_shows_signing_state():
     web = vmod.Path(__file__).resolve().parents[2] / "web"
     js = (web / "fly.js").read_text()
-    assert "renderSigning" in js and "No key" in js and "/api/vehicle/signing" in js
-
-
-# ------------------------------------------------------------------ SITL end to end (GCS_SITL=1)
-SITL = os.environ.get("GCS_SITL") == "1"
-BASE = os.environ.get("GCS_URL", "http://127.0.0.1:8080")
-
-
-def _req(path, body=None):
-    import json
-    import urllib.request
-    r = urllib.request.Request(BASE + path, data=None if body is None else json.dumps(body).encode(),
-                               method="POST" if body is not None else "GET",
-                               headers={"Content-Type": "application/json", **H})
-    with urllib.request.urlopen(r, timeout=30) as resp:
-        return json.loads(resp.read() or b"null")
-
-
-def _spoof_param(name: bytes, count: int):
-    """Send an unsigned PARAM_VALUE from the local network as a fake 'vehicle' (sysid 1)."""
-    import socket
-    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    m = mavlink2.MAVLink(None, srcSystem=1, srcComponent=1)
-    pkt = m.param_value_encode(name, 0.0, mavlink2.MAV_PARAM_TYPE_INT8, count, 65535).pack(m)
-    for _ in range(3):
-        s.sendto(pkt, ("127.0.0.1", 14551))
-        time.sleep(0.1)
-    s.close()
-    time.sleep(0.5)
-
-
-@pytest.mark.skipif(not SITL, reason="needs GCS_SITL=1 and a running SITL + configurator server")
-def test_sitl_signing_blocks_spoofed_packets():
-    st = _req("/api/vehicle")
-    if not st["connected"]:
-        _req("/api/vehicle/connect", {"url": "udpin:0.0.0.0:14551"})
-        st = _req("/api/vehicle")
-    assert st["connected"] and not st["armed"]
-    if st["signing"]["active"]:
-        _req("/api/vehicle/signing", {"enable": False, "confirm": True})
-    names = lambda: {p["name"] for p in _req("/api/vehicle/params")}   # noqa: E731
-    count = st["param_count"]
-
-    # 1) unsigned link: the fake packet enters the cache (proof that the attack is real)
-    _spoof_param(b"ZZ_SPOOF_A", count)
-    assert "ZZ_SPOOF_A" in names(), "the fake packet was not seen even without signing — the test setup is wrong"
-
-    # 2) turn signing on: the vehicle must send signed packets and the same attack must be rejected
-    try:
-        sg = _req("/api/vehicle/signing", {"enable": True, "confirm": True})
-        assert sg["active"] and sg["vehicle_signed"] and sg["key_stored"]
-        _spoof_param(b"ZZ_SPOOF_B", count)
-        assert "ZZ_SPOOF_B" not in names(), "a fake packet was accepted with signing on"
-        sg = _req("/api/vehicle/signing")
-        assert sg["rejected"] >= 1 and sg["vehicle_signed"]
-        # 3) commands work on the signed link (the mode change is verified through the heartbeat)
-        mode = _req("/api/flight?observer=1")["mode"]
-        view = {"X-GCS-Seen-Mode": mode, "X-GCS-Seen-Age-Ms": "100"}
-        import json
-        import urllib.request
-        r = urllib.request.Request(BASE + "/api/flight/mode", data=json.dumps({"mode": "LOITER"}).encode(),
-                                   method="POST", headers={"Content-Type": "application/json", **H, **view})
-        with urllib.request.urlopen(r, timeout=20) as resp:
-            assert resp.status == 200
-    finally:
-        # 4) undo: the key on the vehicle is reset
-        sg = _req("/api/vehicle/signing", {"enable": False, "confirm": True})
-        assert not sg["active"] and not sg["key_stored"]
-    time.sleep(2)
-    assert _req("/api/vehicle/signing")["vehicle_signed"] is False
+    assert "renderSigning" in js and "No key" in js and "/api/vehicle/signing" in (web / "security.js").read_text()

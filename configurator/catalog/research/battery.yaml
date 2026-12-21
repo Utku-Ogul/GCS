@@ -243,3 +243,26 @@ presets:
       - https://www.gensace.de/tattu-3-0-28000mah-53-2v-25c-14s1p-high-voltage-lipo-battery-pack-with-qs9-plug.html
     verify: true
     notes: "53.2V nominal = 3.8V/cell (HV). Some dealers list a 51.8V version; check the label."
+
+  # ---------------------------------------------------------------- added 2026-12
+  - id: tattu_rline5_6s_1400_150c
+    name: Tattu R-Line V5 6S 1400 mAh 150C
+    vendor: Tattu
+    values: {chemistry: lipo, cells: 6, capacity_mah: 1400, c_rating: 150}
+    sources:
+      - https://genstattu.com/tattu-r-line-version-5-0-1400mah-6s-150c-22-2v-lipo-battery-pack-with-xt60-plug/
+
+  - id: tattu_1s_300_75c_hv_bt2
+    name: Tattu 1S 300 mAh 75C HV BT2.0
+    vendor: Tattu
+    values: {chemistry: lipohv, cells: 1, capacity_mah: 300, c_rating: 75}
+    sources:
+      - https://www.genstattu.com/tattu-1s-300mah-75c-3-8v-high-voltage-lipo-battery-pack-with-bt-2-0-plug-5pcs/
+
+  - id: tattu_2s_450_75c_jst
+    name: Tattu 2S 450 mAh 75C JST-SYP
+    vendor: Tattu
+    specs: {connector: JST-SYP}
+    values: {chemistry: lipo, cells: 2, capacity_mah: 450, c_rating: 75}
+    sources:
+      - https://genstattu.com/tattu-450mah-7-4v-75c-2s1p-lipo-battery-pack-with-jst-syp-plug.html
