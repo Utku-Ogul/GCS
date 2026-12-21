@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="tr">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>GCS — Parça Yapılandırıcı</title>
+  <title>GCS — Parts Configurator</title>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -11,30 +11,31 @@
     <div class="brand">
       <span class="logo">◈</span>
       <div>
-        <div class="title">Parça Yapılandırıcı</div>
-        <div class="subtitle">Parça özellikleri → ArduPilot parametreleri <span class="ver" data-version></span></div>
+        <div class="title">Parts Configurator</div>
+        <div class="subtitle">Part specifications → ArduPilot parameters <span class="ver" data-version></span></div>
       </div>
     </div>
     <nav class="navlinks">
-      <a href="/fly.html">UÇUŞ VERİSİ</a>
-      <a href="/fly.html#plan">UÇUŞ PLANI</a>
-      <a class="on">PARÇA YAPILANDIRICI</a>
+      <a href="/fly.html">FLIGHT DATA</a>
+      <a href="/fly.html#plan">FLIGHT PLAN</a>
+      <a class="on">PARTS CONFIGURATOR</a>
     </nav>
 
     <div class="build-box">
-      <input id="build-name" placeholder="Yapı adı (ör. X500-01)" autocomplete="off">
-      <select id="build-list" title="Kayıtlı yapılar"><option value="">Kayıtlı yapılar…</option></select>
-      <button id="btn-new" class="ghost" title="Örnek yapıyla yeniden başla">Yeni</button>
-      <button id="btn-save" class="ghost">Kaydet</button>
-      <label class="fw" title="Hedef firmware sürümü — araç bağlıyken otomatik">
+      <input id="build-name" placeholder="Build name (e.g. X500-01)" autocomplete="off">
+      <select id="build-list" title="Saved builds"><option value="">Saved builds…</option></select>
+      <button id="btn-new" class="ghost" title="Start again from the example build">New</button>
+      <button id="btn-save" class="ghost">Save</button>
+      <label class="fw" title="Target firmware version — automatic while a vehicle is connected">
         FW <select id="fw-select"></select>
       </label>
     </div>
 
+    <div class="lang-switch" id="lang" data-no-i18n></div>
     <div class="vehicle-box">
-      <input id="conn-url" value="udpin:0.0.0.0:14551" spellcheck="false" title="pymavlink adresi: udpin:0.0.0.0:14551, tcp:127.0.0.1:5760, /dev/ttyACM0">
-      <button id="btn-connect">Bağlan</button>
-      <span id="veh-pill" class="pill off">Bağlı değil</span>
+      <input id="conn-url" value="udpin:0.0.0.0:14551" spellcheck="false" title="pymavlink address: udpin:0.0.0.0:14551, tcp:127.0.0.1:5760, /dev/ttyACM0">
+      <button id="btn-connect">Connect</button>
+      <span id="veh-pill" class="pill off">Not connected</span>
     </div>
   </header>
 
@@ -54,46 +55,46 @@
       <section class="preview hidden" id="preview">
         <div class="summary" id="summary"></div>
 
-        <h3 class="sec">Uyarılar</h3>
+        <h3 class="sec">Warnings</h3>
         <div id="alert-board"></div>
 
-        <h3 class="sec">Seçilen parçalar</h3>
+        <h3 class="sec">Selected parts</h3>
         <div class="part-summary" id="part-summary"></div>
 
         <div id="messages"></div>
 
-        <h3 class="sec">Üretilecek parametreler</h3>
+        <h3 class="sec">Parameters to generate</h3>
         <div class="table-tools">
           <div class="seg" id="filter">
-            <button data-f="all" class="on">Tümü</button>
-            <button data-f="changed">Değişecekler</button>
-            <button data-f="reboot">Reboot gerekli</button>
+            <button data-f="all" class="on">All</button>
+            <button data-f="changed">Will change</button>
+            <button data-f="reboot">Reboot required</button>
           </div>
-          <input id="search" placeholder="Parametre ara…" spellcheck="false">
+          <input id="search" placeholder="Search parameters…" spellcheck="false">
         </div>
         <div class="table-wrap">
           <table id="params">
             <thead><tr>
-              <th>Parametre</th><th class="num">Değer</th><th class="num cur-col">Araçta</th>
-              <th>Kaynak</th><th>Gerekçe</th>
+              <th>Parameter</th><th class="num">Value</th><th class="num cur-col">On vehicle</th>
+              <th>Source</th><th>Reason</th>
             </tr></thead>
             <tbody></tbody>
           </table>
         </div>
         <div class="actions">
-          <button id="btn-export" class="ghost">.param indir</button>
+          <button id="btn-export" class="ghost">Download .param</button>
           <span class="spacer"></span>
-          <button id="btn-reboot" class="ghost danger" disabled>Yeniden başlat</button>
-          <button id="btn-write" class="primary" disabled>Araca yaz</button>
+          <button id="btn-reboot" class="ghost danger" disabled>Reboot</button>
+          <button id="btn-write" class="primary" disabled>Write to vehicle</button>
         </div>
       </section>
     </div>
   </main>
 
   <footer class="wz-foot">
-    <button id="btn-prev" class="ghost">← Geri</button>
+    <button id="btn-prev" class="ghost">← Back</button>
     <div class="foot-mid" id="foot-mid"></div>
-    <button id="btn-next">İleri →</button>
+    <button id="btn-next">Next →</button>
   </footer>
 
   <dialog id="dlg">

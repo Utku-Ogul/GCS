@@ -7,7 +7,7 @@ Q_DECLARE_LOGGING_CATEGORY(GcsLog)
 
 class GcsPlugin;
 
-/// Uçuş ekranı seçenekleri (QGC varsayılanlarını burada ezebilirsiniz).
+/// Fly view options (override QGC defaults here).
 class GcsFlyViewOptions : public QGCFlyViewOptions
 {
     Q_OBJECT
@@ -16,7 +16,7 @@ public:
     explicit GcsFlyViewOptions(QGCOptions *options, QObject *parent = nullptr);
 };
 
-/// Genel arayüz seçenekleri.
+/// General user interface options.
 class GcsOptions : public QGCOptions
 {
     Q_OBJECT
@@ -24,7 +24,7 @@ class GcsOptions : public QGCOptions
 public:
     explicit GcsOptions(GcsPlugin *plugin, QObject *parent = nullptr);
 
-    /// ArduPilot kullandığımız için PX4 log aktarım ayarlarını gizle.
+    /// We use ArduPilot, so hide the PX4 log transfer settings.
     bool showPX4LogTransferOptions() const final { return false; }
     const QGCFlyViewOptions *flyViewOptions() const final { return _flyViewOptions; }
 
@@ -32,8 +32,8 @@ private:
     GcsFlyViewOptions *_flyViewOptions = nullptr;
 };
 
-/// GCS'nin ana eklentisi. QGroundControl'ün davranışını değiştirmek için
-/// QGCCorePlugin'in sanal metodlarını burada override edin.
+/// Main plugin of the GCS. To change QGroundControl's behaviour
+/// override the virtual methods of QGCCorePlugin here.
 class GcsPlugin : public QGCCorePlugin
 {
     Q_OBJECT
@@ -45,12 +45,12 @@ public:
 
     QGCOptions *options() final { return _options; }
 
-    /// Bağlantı yokken plan düzenleme varsayılanı: ArduPilot / Multirotor
+    /// Default for plan editing without a connection: ArduPilot / Multirotor
     void adjustSettingMetaData(const QString &settingsGroup, FactMetaData &metaData, bool &userVisible) final;
 
-    /// Araçtan gelen her MAVLink mesajı buradan geçer.
-    /// Özel telemetri (ör. NAMED_VALUE_FLOAT, özel dialect) işlemek için kullanın.
-    /// false dönerse mesaj QGC tarafından işlenmez.
+    /// Every MAVLink message from the vehicle passes through here.
+    /// Use it to handle custom telemetry (e.g. NAMED_VALUE_FLOAT, a custom dialect).
+    /// If it returns false QGC does not process the message.
     bool mavlinkMessage(Vehicle *vehicle, LinkInterface *link, const mavlink_message_t &message) final;
 
     QString stableDownloadLocation() const final { return QString(); }

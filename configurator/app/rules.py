@@ -1,13 +1,13 @@
-"""Kural motoru (v2): parça özellikleri -> ArduCopter parametreleri.
+"""Rule engine (v2): part properties -> ArduCopter parameters.
 
-Bir parametrenin değeri üç kaynaktan gelebilir, öncelik sırası:
-    3  kullanıcının parçaya yazdığı özel parametre (overrides)
-    2  parametreye doğrudan bağlı alan (şemada `param:`)
-    1  türetilmiş kural (bu dosyadaki rule_* fonksiyonları)
-Yüksek öncelik düşüğü ezer (not düşülür); aynı öncelikte farklı değer = çakışma hatası.
+A parameter value can come from three sources, in order of priority:
+    3  custom parameter the user typed for the part (overrides)
+    2  field bound directly to a parameter (`param:` in the schema)
+    1  derived rule (the rule_* functions in this file)
+A higher priority overrides a lower one (a note is added); different values at the same priority = conflict error.
 
-İsimler kanoniktir (4.7); hedef sürüme çeviri versions.py'de yapılır.
-Başlangıç ayarı formülleri Mission Planner "Initial Parameters" hesaplayıcısının matematiğidir.
+Names are canonical (4.7); versions.py translates them to the target version.
+The initial tune formulas are the maths of the Mission Planner "Initial Parameters" calculator.
 """
 from __future__ import annotations
 
@@ -15,6 +15,7 @@ import math
 from dataclasses import dataclass, field
 
 from . import catalog, versions
+from .i18n import N_, _, catalog_text
 
 PRIO_RULE, PRIO_FIELD, PRIO_OVERRIDE = 1, 2, 3
 
@@ -25,8 +26,8 @@ CHEMISTRY = {"lipo": (4.2, 3.3), "lipohv": (4.35, 3.3), "liion": (4.1, 2.8)}
 
 SERIAL_RANGEFINDERS = {20, 19, 27, 8, 11, 37, 35}
 CAN_RANGEFINDERS = {24, 33, 34}
-RC_OPTIONS_DEFAULT = 32          # ArduPilot varsayılanı: bit5
-YAW_GPS_TYPES = {17, 18, 22, 23, 25, 26}   # yön (heading) veren GPS rolleri
+RC_OPTIONS_DEFAULT = 32          # ArduPilot default: bit5
+YAW_GPS_TYPES = {17, 18, 22, 23, 25, 26}   # GPS roles that provide a heading
 
 P_MAVLINK2, P_GPS, P_RANGEFINDER, P_ESC_TELEM, P_FLOW, P_RCIN = 2, 5, 9, 16, 18, 23
 MOTOR_FUNC = [33, 34, 35, 36, 37, 38, 39, 40, 82, 83, 84, 85]   # SERVOn_FUNCTION: Motor1..12
@@ -47,14 +48,14 @@ class Param:
 class Builder:
     params: dict[str, Param] = field(default_factory=dict)
     errors: list[str] = field(default_factory=list)
-    warnings: list[str] = field(default_factory=list)     # "dikkat" seviyesi
-    critical: list[str] = field(default_factory=list)     # "kritik" ama çıktıyı engellemeyen
+    warnings: list[str] = field(default_factory=list)     # "caution" level
+    critical: list[str] = field(default_factory=list)     # "critical" but does not block the output
     notes: list[str] = field(default_factory=list)
     files: list[dict] = field(default_factory=list)
     used_ports: dict[int, str] = field(default_factory=dict)
     part_serial: dict[str, int] = field(default_factory=dict)
-    can_ports: dict[int, int] = field(default_factory=dict)     # CAN portu -> protokol
-    can_drivers: dict[int, int] = field(default_factory=dict)   # protokol -> sürücü no   # parça etiketi -> SERIALn
+    can_ports: dict[int, int] = field(default_factory=dict)     # CAN port -> protocol
+    can_drivers: dict[int, int] = field(default_factory=dict)   # protocol -> driver number
     ports: dict[str, int] = field(default_factory=dict)
 
     def set(self, name: str, value, source: str, reason: str, prio: int = PRIO_RULE) -> None:
@@ -66,10 +67,10 @@ class Builder:
                 return
             if prio > old.prio:
                 if not same:
-                    self.notes.append(f"{name}: '{source}' değeri ({value:g}) '{old.source}' önerisini ({old.value:g}) ezdi")
+                    self.notes.append(_("{name}: the '{source}' value ({v:g}) overrode the '{source2}' suggestion ({old:g})", name=name, source=source, v=value, source2=old.source, old=old.value))
             elif not same and old.bits is None:
                 self.errors.append(
-                    f"Çakışma: {name} için '{old.source}' {old.value:g}, '{source}' {value:g} istiyor")
+                    _("Conflict: for {name} '{source}' wants {old:g}, '{source2}' wants {v:g}", name=name, source=old.source, old=old.value, source2=source, v=value))
                 return
         self.params[name] = Param(name, value, source, reason, prio)
 
@@ -80,21 +81,20 @@ class Builder:
             old.value = float(int(old.base) | old.bits)
             old.reason += f"; {reason}"
             return
-        if old:   # kullanıcı açıkça değer vermiş
+        if old:   # the user gave an explicit value
             return
         self.params[name] = Param(name, float(base | bits), source, reason, bits=bits, base=base)
 
     def uart(self, port_label: str, source: str) -> int | None:
         if not port_label:
-            self.errors.append(f"{source}: seri port seçin")
+            self.errors.append(_("{source}: select a serial port", source=source))
             return None
         n = self.ports.get(port_label.upper())
         if n is None:
-            self.errors.append(f"{source}: '{port_label}' portu uçuş kontrolcüsünde tanımlı değil "
-                               f"(mevcut: {', '.join(self.ports) or '-'})")
+            self.errors.append(_("{source}: port '{port_label}' is not defined on the flight controller (available: {available})", source=source, port_label=port_label, available=', '.join(self.ports) or '-'))
             return None
         if n in self.used_ports:
-            self.errors.append(f"{source}: {port_label} (SERIAL{n}) zaten '{self.used_ports[n]}' tarafından kullanılıyor")
+            self.errors.append(_("{source}: {port_label} (SERIAL{n}) is already used by '{n2}'", source=source, port_label=port_label, n=n, n2=self.used_ports[n]))
             return None
         self.used_ports[n] = source
         self.part_serial.setdefault(source, n)
@@ -105,22 +105,22 @@ class Builder:
         cur = self.params.get(f"SERIAL{n0}_PROTOCOL") if n0 else None
         if n0 in self.used_ports and cur is not None and int(cur.value) == protocol and protocol in SHAREABLE_PROTOCOLS:
             self.part_serial.setdefault(source, n0)
-            return n0                       # aynı protokol (MSP/MAVLink) tek portu paylaşabilir
+            return n0                       # the same protocol (MSP/MAVLink) can share one port
         n = self.uart(port_label, source)
         if n:
             self.set(f"SERIAL{n}_PROTOCOL", protocol, source, f"{port_label} -> {what}")
             if baud is not None:
-                self.set(f"SERIAL{n}_BAUD", baud, source, f"{what} baud")
+                self.set(f"SERIAL{n}_BAUD", baud, source, _("{what} baud", what=what))
         return n
 
 
 @dataclass
 class Part:
-    """Bir kategorinin bir örneği (ör. 2. GPS)."""
+    """One instance of a category (e.g. the 2nd GPS)."""
     cat: str
-    n: int                 # 1'den başlar
+    n: int                 # starts at 1
     values: dict
-    label: str             # "GPS #2" veya "GPS"
+    label: str             # "GPS #2" or "GPS"
 
     def __getitem__(self, k):
         return self.values[k]
@@ -131,7 +131,7 @@ class Part:
 
 
 # =============================================================================
-# Genel: alan -> parametre ve özel parametreler
+# General: field -> parameter and custom parameters
 # =============================================================================
 
 def apply_field_params(b: Builder, part: Part) -> None:
@@ -141,43 +141,43 @@ def apply_field_params(b: Builder, part: Part) -> None:
         if not pname or value is None or isinstance(value, (list, str)):
             continue
         if "{s}" in pname and part.label not in b.part_serial:
-            b.warnings.append(f"{part.label}: '{f['label']}' seri porta bağlı ama port atanamadı; uygulanmadı")
+            b.warnings.append(_("{label}: '{f}' depends on a serial port but no port could be assigned; not applied", label=part.label, f=catalog_text(f["label"])))
             continue
         name = pname.format(n=part.n, b="" if part.n == 1 else str(part.n), s=b.part_serial.get(part.label, 0))
-        b.set(name, float(value) * f.get("scale", 1), part.label, f["label"], PRIO_FIELD)
+        b.set(name, float(value) * f.get("scale", 1), part.label, catalog_text(f["label"]), PRIO_FIELD)
 
 
 def apply_overrides(b: Builder, part: Part, raw: dict) -> None:
     values, errors = catalog.parse_overrides(raw.get("_overrides", ""))
     b.errors += [f"{part.label}: {e}" for e in errors]
     for name, v in values.items():
-        b.set(name, v, f"{part.label} (özel)", "Kullanıcı tanımlı parametre", PRIO_OVERRIDE)
+        b.set(name, v, _("{label} (custom)", label=part.label), _("User-defined parameter"), PRIO_OVERRIDE)
 
 
 CAN_PROTO_NAME = {1: "DroneCAN", 7: "Ainstein USD1", 11: "Benewake"}
 
 
 def _require_can(b: Builder, fc: Part, port: int, source: str, protocol: int = 1) -> int | None:
-    """CAN portunu bir sürücüye bağlar; aynı protokol aynı sürücüyü paylaşır. Dönüş: sürücü no (CAN_Dn)."""
+    """Binds a CAN port to a driver; the same protocol shares the same driver. Returns the driver number (CAN_Dn)."""
     port = int(port or 1)
     if int(fc.get("can_ports", 0)) < port:
-        b.errors.append(f"{source}: CAN{port} istiyor ama uçuş kontrolcüsünde {int(fc.get('can_ports', 0))} CAN portu var")
+        b.errors.append(_("{source}: wants CAN{port} but the flight controller has {get} CAN ports", source=source, port=port, get=int(fc.get('can_ports', 0))))
         return None
     prev = b.can_ports.get(port)
     if prev is not None and prev != protocol:
-        b.errors.append(f"{source}: CAN{port} zaten {CAN_PROTO_NAME.get(prev, prev)} için kullanılıyor; "
-                        f"{CAN_PROTO_NAME.get(protocol, protocol)} başka bir CAN portuna bağlanmalı")
+        b.errors.append(_("{source}: CAN{port} is already used for {prev}; {protocol} must be connected to another "
+                          "CAN port", source=source, port=port, prev=CAN_PROTO_NAME.get(prev, prev), protocol=CAN_PROTO_NAME.get(protocol, protocol)))
         return None
     b.can_ports[port] = protocol
     drv = b.can_drivers.setdefault(protocol, len(b.can_drivers) + 1)
     name = CAN_PROTO_NAME.get(protocol, str(protocol))
-    b.set(f"CAN_P{port}_DRIVER", drv, source, f"CAN{port} portu -> {drv}. sürücü ({name})")
-    b.set(f"CAN_D{drv}_PROTOCOL", protocol, source, f"CAN sürücüsü {drv}: {name}")
+    b.set(f"CAN_P{port}_DRIVER", drv, source, _("CAN{port} port -> driver {drv} ({name})", port=port, drv=drv, name=name))
+    b.set(f"CAN_D{drv}_PROTOCOL", protocol, source, _("CAN driver {drv}: {name}", drv=drv, name=name))
     return drv
 
 
 # =============================================================================
-# Gövde / motorlar
+# Frame / motors
 # =============================================================================
 
 def motor_count(frame: Part) -> int:
@@ -186,15 +186,15 @@ def motor_count(frame: Part) -> int:
     return MOTOR_COUNT.get(int(frame["frame_class"]), 4)
 
 
-SHAREABLE_PROTOCOLS = {32, 1, 2}     # MSP, MAVLink1/2: birden çok cihaz/akış aynı portta olabilir
+SHAREABLE_PROTOCOLS = {32, 1, 2}     # MSP, MAVLink1/2: several devices/streams may share a port
 
 
 def motor_functions(frame: Part) -> list[tuple[int, int, str]]:
-    """[(çıkış, SERVOn_FUNCTION, açıklama)] — gövdenin bütün motor (ve tricopter kuyruk servosu) çıkışları."""
+    """[(output, SERVOn_FUNCTION, description)] — all motor outputs of the frame (and the tricopter tail servo)."""
     start = int(frame.get("motor_output_start", 1))
-    if int(frame["frame_class"]) == 7:      # AP_MotorsTri: motor 1, 2, 4 + kuyruk servosu kanal 7
+    if int(frame["frame_class"]) == 7:      # AP_MotorsTri: motors 1, 2, 4 + tail servo on channel 7
         return [(start, 33, "Motor1"), (start + 1, 34, "Motor2"), (start + 3, 36, "Motor4"),
-                (start + 6, 39, "Kuyruk yaw servosu (Motor7 fonksiyonu)")]
+                (start + 6, 39, _("Tail yaw servo (Motor7 function)"))]
     return [(out, MOTOR_FUNC[i], f"Motor{i + 1}") for i, out in enumerate(motor_outputs(frame))]
 
 
@@ -204,18 +204,18 @@ def motor_outputs(frame: Part) -> list[int]:
 
 
 def custom_frame_lua(frame: Part) -> str:
-    """Özel gövde için ArduPilot Scripting Matrix betiği.
+    """ArduPilot Scripting Matrix script for a custom frame.
 
-    Katsayılar AP_MotorsMatrix::add_motor() ile aynı:  roll = cos(açı+90°) = -sin(açı),
-    pitch = cos(açı); yaw: CCW = +1, CW = -1 (AP_MOTORS_MATRIX_YAW_FACTOR_*).
-    Mesafe katsayısı roll/pitch'i ölçekler; ArduPilot init() sırasında normalize eder.
+    The factors are the same as in AP_MotorsMatrix::add_motor():  roll = cos(angle+90°) = -sin(angle),
+    pitch = cos(angle); yaw: CCW = +1, CW = -1 (AP_MOTORS_MATRIX_YAW_FACTOR_*).
+    The distance factor scales roll/pitch; ArduPilot normalises during init().
     """
     motors = frame["motors"]
     lines = [
-        "-- GCS Parça Yapılandırıcı tarafından üretildi: özel motor matrisi",
-        f"-- Gövde: {frame.get('custom_name', 'ozel')}   motor sayısı: {len(motors)}",
-        "-- Konum: SD kart APM/scripts/  |  FRAME_CLASS=15, SCR_ENABLE=1, sonra yeniden başlatın",
-        "-- add_motor_raw(motor_no(0..), roll, pitch, yaw, test_sırası)",
+        "-- Generated by GCS Parts Configurator: custom motor matrix",
+        f"-- Frame: {frame.get('custom_name', 'custom')}   number of motors: {len(motors)}",
+        "-- Location: SD card APM/scripts/  |  FRAME_CLASS=15, SCR_ENABLE=1, then reboot",
+        "-- add_motor_raw(motor_no(0..), roll, pitch, yaw, test_order)",
         "",
     ]
     for i, m in enumerate(motors):
@@ -227,8 +227,8 @@ def custom_frame_lua(frame: Part) -> str:
                      f"  -- M{i + 1}: {m['angle']:g}°, {m['dir'].upper()}")
         if abs(m.get("throttle", 1) - 1) > 1e-6:
             lines.append(f"MotorsMatrix:set_throttle_factor({i}, {m['throttle']:g})")
-    name = str(frame.get("custom_name", "ozel")).replace('"', "'")
-    lines += ["", f'assert(MotorsMatrix:init({len(motors)}), "MotorsMatrix başlatılamadı")',
+    name = str(frame.get("custom_name", "custom")).replace('"', "'")
+    lines += ["", f'assert(MotorsMatrix:init({len(motors)}), "MotorsMatrix failed to initialise")',
               f'motors:set_frame_string("{name}")', ""]
     return "\n".join(lines)
 
@@ -238,26 +238,26 @@ def rule_frame(b: Builder, frame: Part, esc: Part) -> None:
     if cls == 15:
         motors = frame.get("motors", [])
         if len(motors) < 3:
-            b.errors.append("Özel gövde: en az 3 motor tanımlayın")
+            b.errors.append(_("Custom frame: define at least 3 motors"))
             return
         if len(motors) > len(MOTOR_FUNC):
-            b.errors.append(f"Özel gövde: en fazla {len(MOTOR_FUNC)} motor")
+            b.errors.append(_("Custom frame: at most {MOTOR_FUNC} motors", MOTOR_FUNC=len(MOTOR_FUNC)))
             return
-        b.set("SCR_ENABLE", 1, "Gövde", "Özel motor matrisi Lua betiğiyle tanımlanır")
+        b.set("SCR_ENABLE", 1, _("Frame"), _("The custom motor matrix is defined by a Lua script"))
         b.files.append({"name": "APM/scripts/gcs_frame.lua", "content": custom_frame_lua(frame),
-                        "help": "SD karttaki APM/scripts/ klasörüne kopyalayın (yoksa oluşturun)."})
+                        "help": _("Copy it to the APM/scripts/ folder on the SD card (create it if missing).")})
         cw = sum(m["dir"] == "cw" for m in motors)
         if cw != len(motors) - cw:
-            b.warnings.append(f"Özel gövde: {cw} CW / {len(motors) - cw} CCW motor — yaw tork dengesi bozuk olabilir")
-        b.notes.append("Özel gövde: betiği SD karta kopyalayıp yeniden başlatın, sonra Motor Test ile "
-                       "her motorun yerini ve yönünü doğrulayın.")
+            b.warnings.append(_("Custom frame: {cw} CW / {cw2} CCW motors — the yaw torque may be unbalanced", cw=cw, cw2=len(motors) - cw))
+        b.notes.append(_("Custom frame: copy the script to the SD card and reboot, then verify the position and "
+                         "direction of every motor with Motor Test."))
     start = int(frame.get("motor_output_start", 1))
     if esc["protocol"] != "dronecan":
         for out, func, what in motor_functions(frame):
-            b.set(f"SERVO{out}_FUNCTION", func, "Gövde", f"Çıkış {out} -> {what}")
+            b.set(f"SERVO{out}_FUNCTION", func, _("Frame"), _("Output {out} -> {what}", out=out, what=what))
     if start != 1 and esc["protocol"] != "dronecan":
-        b.warnings.append(f"Motorlar {start}. çıkıştan başlıyor: 1-{start - 1} arası çıkışlarda eski motor "
-                          "fonksiyonları kalmışsa SERVOn_FUNCTION=0 yapın.")
+        b.warnings.append(_("Motors start at output {start}: if old motor functions remain on outputs 1-{start2}, set "
+                            "SERVOn_FUNCTION=0.", start=start, start2=start - 1))
 
 
 def rule_esc_motor(b: Builder, frame: Part, esc: Part, motor: Part, fc: Part) -> None:
@@ -268,65 +268,66 @@ def rule_esc_motor(b: Builder, frame: Part, esc: Part, motor: Part, fc: Part) ->
         drv = _require_can(b, fc, esc.get("can_port", 1), "ESC") or 1
         b.set(f"CAN_D{drv}_UC_ESC_BM", (1 << len(outs)) - 1, "ESC", f"DroneCAN ESC 1-{len(outs)}")
         if esc.get("hobbywing_can"):
-            b.set_bits(f"CAN_D{drv}_UC_OPTION", 1 << 7, "ESC", "Hobbywing DroneCAN ESC desteği", 0)
-        b.notes.append("DroneCAN ESC: ESC düğüm numaraları / ESC indeksleri motor sırasına göre ayarlanmalı.")
-        _rpm_notch(b, "DroneCAN ESC durum mesajı (RPM)")
+            b.set_bits(f"CAN_D{drv}_UC_OPTION", 1 << 7, "ESC", _("Hobbywing DroneCAN ESC support"), 0)
+        b.notes.append(_("DroneCAN ESC: the ESC node IDs / ESC indexes must be set in motor order."))
+        _rpm_notch(b, _("DroneCAN ESC status message (RPM)"))
         return
 
-    b.set("MOT_PWM_TYPE", MOT_PWM_TYPE[proto], "ESC", f"ESC protokolü {proto}")
+    b.set("MOT_PWM_TYPE", MOT_PWM_TYPE[proto], "ESC", _("ESC protocol {proto}", proto=proto))
     if proto not in DSHOT:
         if esc.get("pwm_min"):
-            b.set("MOT_PWM_MIN", esc["pwm_min"], "ESC", "ESC alt sınırı")
+            b.set("MOT_PWM_MIN", esc["pwm_min"], "ESC", _("ESC lower limit"))
         if esc.get("pwm_max"):
-            b.set("MOT_PWM_MAX", esc["pwm_max"], "ESC", "ESC üst sınırı")
-        b.notes.append("PWM ESC'ler için ESC kalibrasyonu yapılmalı.")
+            b.set("MOT_PWM_MAX", esc["pwm_max"], "ESC", _("ESC upper limit"))
+        b.notes.append(_("PWM ESCs need an ESC calibration."))
         return
 
     edt = bool(esc.get("edt"))
     b.set("SERVO_DSHOT_ESC", {"blheli32": 3 if edt else 1, "blheli_s": 4 if edt else 2}[esc["firmware"]],
-          "ESC", f"ESC yazılımı {esc['firmware']}{' + EDT' if edt else ''}")
+          "ESC", _("ESC firmware {v}{edt}", v=esc['firmware'], edt=' + EDT' if edt else ''))
     if fc.get("iomcu"):
         if max(outs) <= 8:
-            b.set("BRD_IO_DSHOT", 1, "Uçuş kontrolcüsü", "MAIN çıkışlarda (IO işlemcisi) DShot")
+            b.set("BRD_IO_DSHOT", 1, _("Flight controller"), _("DShot on the MAIN outputs (IO processor)"))
     reversed_ = catalog.parse_motor_list(esc.get("reversed", ""))
     if reversed_:
         bad = [m for m in reversed_ if not 1 <= m <= len(outs)]
         if bad:
-            b.errors.append(f"ESC: ters motor numarası geçersiz {bad} (1-{len(outs)})")
+            b.errors.append(_("ESC: invalid reversed motor number {bad} (1-{outs})", bad=bad, outs=len(outs)))
         else:
             b.set("SERVO_BLH_RVMASK", sum(1 << (outs[m - 1] - 1) for m in reversed_), "ESC",
-                  f"DShot ile ters dönen motorlar: {', '.join(map(str, reversed_))}")
+                  _("Motors reversed with DShot: {reversed}", reversed=', '.join(map(str, reversed_))))
 
     rpm = False
     if esc.get("bidir"):
-        b.set("SERVO_BLH_BDMASK", mask, "ESC", f"Çıkış {outs[0]}-{outs[-1]} çift yönlü DShot")
+        b.set("SERVO_BLH_BDMASK", mask, "ESC", _("Outputs {outs}-{outs2} bidirectional DShot", outs=outs[0], outs2=outs[-1]))
         rpm = True
         if fc.get("iomcu") and max(outs) <= 8:
-            b.warnings.append("Çift yönlü DShot IO işlemcili MAIN çıkışlarda her kartta desteklenmez; "
-                              "kart notlarını kontrol edin (gerekirse motorları AUX'a alın ve 'İlk motor çıkışı'nı değiştirin).")
+            b.warnings.append(_("Bidirectional DShot is not supported on the MAIN outputs of every board with an IO "
+                                "processor; check the board notes (if needed move the motors to AUX and change 'First "
+                                "motor output')."))
     if esc.get("serial_telem"):
-        b.serial(esc.get("telem_port"), P_ESC_TELEM, None, "ESC", "ESC telemetrisi")
-        b.set("SERVO_BLH_AUTO", 1, "ESC", "Motor çıkışlarında BLHeli telemetri/passthrough")
-        b.set("SERVO_BLH_TRATE", 10, "ESC", "ESC telemetri istek hızı (Hz, 0 = kapalı)")
+        b.serial(esc.get("telem_port"), P_ESC_TELEM, None, "ESC", _("ESC telemetry"))
+        b.set("SERVO_BLH_AUTO", 1, "ESC", _("BLHeli telemetry/passthrough on the motor outputs"))
+        b.set("SERVO_BLH_TRATE", 10, "ESC", _("ESC telemetry request rate (Hz, 0 = off)"))
         rpm = True
     if rpm:
         if motor.get("poles") is None:
-            b.errors.append("Motor: RPM telemetrisi için mıknatıs kutup sayısı girilmeli (mıknatısları sayın)")
+            b.errors.append(_("Motor: the number of magnet poles is needed for RPM telemetry (count the magnets)"))
             return
-        b.set("SERVO_BLH_POLES", motor["poles"], "Motor", "RPM hesabı için kutup sayısı")
-        _rpm_notch(b, "ESC telemetrisi")
+        b.set("SERVO_BLH_POLES", motor["poles"], "Motor", _("Pole count for the RPM calculation"))
+        _rpm_notch(b, _("ESC telemetry"))
 
 
 def _rpm_notch(b: Builder, what: str) -> None:
-    b.set("INS_HNTCH_ENABLE", 1, "ESC", f"RPM ({what}) ile harmonik notch filtresi")
-    b.set("INS_HNTCH_MODE", 3, "ESC", "Notch frekans kaynağı: ESC telemetrisi")
-    b.set("INS_HNTCH_REF", 1, "ESC", "ESC telemetri modunda referans ölçek")
-    b.set("INS_HNTCH_OPTS", 2, "ESC", "Multi-Source: her motor için ayrı notch")
-    b.notes.append("Notch frekansı (INS_HNTCH_FREQ/BW) ilk uçuş logundaki FFT'ye göre ayarlanmalı.")
+    b.set("INS_HNTCH_ENABLE", 1, "ESC", _("Harmonic notch filter with RPM ({what})", what=what))
+    b.set("INS_HNTCH_MODE", 3, "ESC", _("Notch frequency source: ESC telemetry"))
+    b.set("INS_HNTCH_REF", 1, "ESC", _("Reference scale in ESC telemetry mode"))
+    b.set("INS_HNTCH_OPTS", 2, "ESC", _("Multi-Source: separate notch per motor"))
+    b.notes.append(_("The notch frequency (INS_HNTCH_FREQ/BW) must be set from the FFT of the first flight log."))
 
 
 # =============================================================================
-# Güç
+# Power
 # =============================================================================
 
 def battery_cell_volts(bat: Part) -> tuple[float, float]:
@@ -336,77 +337,79 @@ def battery_cell_volts(bat: Part) -> tuple[float, float]:
 
 def rule_power(b: Builder, bats: list[Part], pms: list[Part], fc: Part, esc: Part, motor: Part) -> None:
     if len(pms) < len(bats):
-        b.warnings.append(f"{len(bats)} batarya var ama {len(pms)} ölçüm modülü: fazlası izlenmeyecek")
+        b.warnings.append(_("There are {bats} batteries but {pms} power modules: the extra ones are not monitored", bats=len(bats), pms=len(pms)))
     for pm in pms:
         p = "BATT" if pm.n == 1 else f"BATT{pm.n}"
         monitor = int(pm["monitor"])
-        b.set(f"{p}_MONITOR", monitor, pm.label, "Batarya ölçüm tipi")
+        b.set(f"{p}_MONITOR", monitor, pm.label, _("Battery measurement type"))
         if monitor in (3, 4):
             if pm.get("use_board_sensor"):
                 vm, ap = fc.get("board_volt_mult"), fc.get("board_amp_pervlt")
                 if vm is None:
-                    b.warnings.append(f"{pm.label}: uçuş kontrolcüsünün dahili sensör katsayısı bilinmiyor; kart varsayılanı kalır")
+                    b.warnings.append(_("{label}: the flight controller's built-in sensor multiplier is unknown; the board default "
+                                        "is kept", label=pm.label))
                 else:
-                    b.set(f"{p}_VOLT_MULT", vm, "Uçuş kontrolcüsü", "Dahili gerilim sensörü katsayısı")
+                    b.set(f"{p}_VOLT_MULT", vm, _("Flight controller"), _("Built-in voltage sensor multiplier"))
                 if monitor == 4 and ap is not None:
-                    b.set(f"{p}_AMP_PERVLT", ap, "Uçuş kontrolcüsü", "Dahili akım sensörü katsayısı")
+                    b.set(f"{p}_AMP_PERVLT", ap, _("Flight controller"), _("Built-in current sensor multiplier"))
             else:
                 if pm.get("volt_mult") is None:
-                    b.warnings.append(f"{pm.label}: gerilim katsayısı (VOLT_MULT) bilinmiyor — kart varsayılanı kalır")
+                    b.warnings.append(_("{label}: the voltage multiplier (VOLT_MULT) is unknown — the board default is kept", label=pm.label))
                 else:
-                    b.set(f"{p}_VOLT_MULT", pm["volt_mult"], pm.label, "Gerilim bölücü katsayısı")
+                    b.set(f"{p}_VOLT_MULT", pm["volt_mult"], pm.label, _("Voltage divider multiplier"))
                 if monitor == 4 and pm.get("amp_per_volt") is None:
-                    b.warnings.append(f"{pm.label}: akım sensörü katsayısı (AMP_PERVLT) bilinmiyor — kart/ESC varsayılanı "
-                                      "kalır; akım ölçümünü pens ampermetreyle kalibre edin")
+                    b.warnings.append(_("{label}: the current sensor multiplier (AMP_PERVLT) is unknown — the board/ESC default is "
+                                        "kept; calibrate the current measurement with a clamp meter", label=pm.label))
                 elif monitor == 4:
-                    b.set(f"{p}_AMP_PERVLT", pm["amp_per_volt"], pm.label, "Akım sensörü katsayısı")
+                    b.set(f"{p}_AMP_PERVLT", pm["amp_per_volt"], pm.label, _("Current sensor multiplier"))
                     if pm.get("amp_offset") is not None:
-                        b.set(f"{p}_AMP_OFFSET", pm["amp_offset"], pm.label, "Akım sensörü sıfır ofseti")
+                        b.set(f"{p}_AMP_OFFSET", pm["amp_offset"], pm.label, _("Current sensor zero offset"))
             pins = [("volt_pin", "VOLT_PIN"), ("curr_pin", "CURR_PIN")]
             for fid, suffix in pins:
                 v = pm.get(fid)
                 if v is None and pm.n == 1:
                     v = fc.get(f"batt_{fid}")
                 if v is not None and (suffix == "VOLT_PIN" or monitor == 4):
-                    b.set(f"{p}_{suffix}", v, pm.label, "Analog giriş pini")
+                    b.set(f"{p}_{suffix}", v, pm.label, _("Analog input pin"))
             if pm.n > 1 and (pm.get("volt_pin") is None):
-                b.errors.append(f"{pm.label}: ikinci analog modül için gerilim pini girilmeli")
+                b.errors.append(_("{label}: a voltage pin is needed for the second analog module", label=pm.label))
             if pm.get("needs_calibration"):
-                b.warnings.append(f"{pm.label}: VOLT_MULT / AMP_PERVLT multimetre ve akım ölçümüyle kalibre edilmeli.")
+                b.warnings.append(_("{label}: VOLT_MULT / AMP_PERVLT must be calibrated with a multimeter and a current measurement.", label=pm.label))
         elif monitor == 8:
             _require_can(b, fc, pm.get("can_port", 1), pm.label)
         elif monitor == 9 and not (esc.get("bidir") or esc.get("serial_telem")):
-            b.errors.append(f"{pm.label}: ESC telemetrisi ölçümü seçili ama ESC telemetrisi yok")
+            b.errors.append(_("{label}: ESC telemetry measurement is selected but there is no ESC telemetry", label=pm.label))
         if pm.get("max_cells") and bats and pm.n <= len(bats) and bats[pm.n - 1].get("cells", 0) > pm["max_cells"]:
-            b.errors.append(f"{pm.label}: modül en fazla {pm['max_cells']:g}S, batarya {bats[pm.n - 1]['cells']:g}S")
+            b.errors.append(_("{label}: the module supports up to {pm:g}S, the battery is {n:g}S", label=pm.label, pm=pm['max_cells'], n=bats[pm.n - 1]['cells']))
 
     for bat in bats:
         p = "BATT" if bat.n == 1 else f"BATT{bat.n}"
         if bat.n > len(pms) or int(pms[bat.n - 1]["monitor"]) == 0:
             if bat.n == 1:
-                b.critical.append("Batarya: ölçüm modülü yok — batarya failsafe'i çalışmaz, batarya biterken araç düşer.")
+                b.critical.append(_("Battery: no power module — the battery failsafe does not work, the vehicle falls when the "
+                                    "battery runs out."))
             continue
         cells = int(bat["cells"])
         vmax, vmin = battery_cell_volts(bat)
         src = f"{bat.label} {cells}S {bat['chemistry']}"
-        b.set(f"{p}_CAPACITY", bat["capacity_mah"], src, "Batarya kapasitesi")
-        b.set(f"{p}_ARM_VOLT", round((cells - 1) * 0.1 + (vmin + 0.3) * cells, 2), src, "Kalkış için asgari gerilim")
-        b.set(f"{p}_LOW_VOLT", round((vmin + 0.3) * cells, 2), src, f"Düşük: hücre başı {vmin + 0.3:.2f} V")
-        b.set(f"{p}_CRT_VOLT", round((vmin + 0.2) * cells, 2), src, f"Kritik: hücre başı {vmin + 0.2:.2f} V")
+        b.set(f"{p}_CAPACITY", bat["capacity_mah"], src, _("Battery capacity"))
+        b.set(f"{p}_ARM_VOLT", round((cells - 1) * 0.1 + (vmin + 0.3) * cells, 2), src, _("Minimum voltage for takeoff"))
+        b.set(f"{p}_LOW_VOLT", round((vmin + 0.3) * cells, 2), src, _("Low: {vmin:.2f} V per cell", vmin=vmin + 0.3))
+        b.set(f"{p}_CRT_VOLT", round((vmin + 0.2) * cells, 2), src, _("Critical: {vmin:.2f} V per cell", vmin=vmin + 0.2))
         if bat.n == 1:
-            b.set("MOT_BAT_VOLT_MAX", round(vmax * cells, 2), src, f"{cells} × {vmax} V (tam dolu)")
-            b.set("MOT_BAT_VOLT_MIN", round(vmin * cells, 2), src, f"{cells} × {vmin} V (boş)")
+            b.set("MOT_BAT_VOLT_MAX", round(vmax * cells, 2), src, _("{cells} × {vmax} V (fully charged)", cells=cells, vmax=vmax))
+            b.set("MOT_BAT_VOLT_MIN", round(vmin * cells, 2), src, _("{cells} × {vmin} V (empty)", cells=cells, vmin=vmin))
             for part in (esc, motor):
                 mx = part.get("cells_max")
                 if mx and cells > mx:
-                    b.errors.append(f"{part.label}: en fazla {mx:g}S destekliyor, batarya {cells}S")
+                    b.errors.append(_("{label}: supports up to {mx:g}S, the battery is {cells}S", label=part.label, mx=mx, cells=cells))
             mn = motor.get("cells_min")
             if mn and cells < mn:
-                b.warnings.append(f"Motor için önerilen en az {mn:g}S, batarya {cells}S")
+                b.warnings.append(_("Motor: at least {mn:g}S is recommended, the battery is {cells}S", mn=mn, cells=cells))
 
 
 # =============================================================================
-# Başlangıç ayarı
+# Initial tune
 # =============================================================================
 
 def _round_to_100(v: float) -> float:
@@ -426,18 +429,18 @@ def _interp(x: float, pts: list[tuple[float, float]]) -> float:
 
 
 def initial_tune_values(d: float) -> tuple[float, float, float, float]:
-    """Pervane çapına (inç) göre başlangıç değerleri — ArduPilot wiki "Setting up for Tuning" tablosu:
-    INS_GYRO_FILTER 80/40/20 Hz (5/10/20"), ATC_ACC_P/R_MAX 1100/500/200 (10/20/30"), ATC_ACC_Y_MAX: Mission Planner formülü max(80, 360 - 9·d) (4.7 wiki 10"=270; eski tablo 200/100/90),
-    MOT_THST_EXPO 0.55/0.65/0.75 (5/10/20"+, 0.75 üstü önerilmez). Tablo noktaları arası doğrusal ara değer;
-    10"'tan küçükte P/R için Mission Planner yardımcı formülü (en fazla 1800), yaw için aynı eğimle uzatma.
-    Dönüş: (acc_p, acc_y [deg/s/s], gyro [Hz], expo)"""
+    """Initial values from the propeller diameter (inch) — ArduPilot wiki "Setting up for Tuning" table:
+    INS_GYRO_FILTER 80/40/20 Hz (5/10/20"), ATC_ACC_P/R_MAX 1100/500/200 (10/20/30"), ATC_ACC_Y_MAX: Mission Planner formula max(80, 360 - 9·d) (4.7 wiki 10"=270; the old table 200/100/90),
+    MOT_THST_EXPO 0.55/0.65/0.75 (5/10/20"+, above 0.75 is not recommended). Linear interpolation between the table points;
+    below 10" the Mission Planner helper formula for P/R (at most 1800), extended with the same slope for yaw.
+    Returns: (acc_p, acc_y [deg/s/s], gyro [Hz], expo)"""
     if d >= 10:
         acc_p = _interp(d, [(10, 1100), (20, 500), (30, 200)])
     else:
         mp = (-2.613267 * d ** 3 + 343.39216 * d ** 2 - 15083.7121 * d + 235771) / 100
-        acc_p = min(1800.0, mp * 1100 / 1166.6)      # MP eğrisi, 10"'ta wiki değerine bağlanır
-    acc_y = max(80.0, -9.0 * d + 360.0)               # MP formülü; 4.7 wiki 10" = 270
-    gyro = max(20.0, min(100.0, 400.0 / d))           # 5"=80, 10"=40, 20"=20; küçük pervanede üst sınır 100 Hz
+        acc_p = min(1800.0, mp * 1100 / 1166.6)      # MP curve, joined to the wiki value at 10"
+    acc_y = max(80.0, -9.0 * d + 360.0)               # MP formula; 4.7 wiki 10" = 270
+    gyro = max(20.0, min(100.0, 400.0 / d))           # 5"=80, 10"=40, 20"=20; upper limit 100 Hz for small propellers
     expo = max(0.2, min(0.75, 0.65 + 0.1 * math.log2(d / 10)))
     return round(acc_p, -1), round(acc_y), float(round(gyro)), round(expo, 2)
 
@@ -446,80 +449,80 @@ def rule_initial_tune(b: Builder, prop: Part, motor: Part, esc: Part, opts: dict
     if not opts.get("initial_tune"):
         return
     d = float(prop["diameter_in"])
-    src = f'Pervane {d:g}"'
+    src = _("Propeller {d:g}\"", d=d)
     acc_p, acc_y, gyro, expo = initial_tune_values(d)
     flt = max(10.0, gyro / 2)
 
-    b.set("ATC_ACC_P_MAX", acc_p, src, "Pitch ivme limiti (wiki: 10\"=1100, 20\"=500, 30\"=200)")
-    b.set("ATC_ACC_R_MAX", acc_p, src, "Roll ivme limiti (wiki tablosu)")
-    b.set("ATC_ACC_Y_MAX", acc_y, src, "Yaw ivme limiti (MP formülü 360 - 9·çap)")
-    b.set("ACRO_Y_RATE", round(0.5 * acc_y * 100 / 4500 * 45, 1), src, "Acro yaw hızı (ACRO_YAW_P × 45)")
-    b.set("INS_GYRO_FILTER", gyro, src, "Gyro alçak geçiren filtre")
-    b.set("INS_ACCEL_FILTER", 10, src, "İvmeölçer filtresi")
+    b.set("ATC_ACC_P_MAX", acc_p, src, _("Pitch acceleration limit (wiki: 10\"=1100, 20\"=500, 30\"=200)"))
+    b.set("ATC_ACC_R_MAX", acc_p, src, _("Roll acceleration limit (wiki table)"))
+    b.set("ATC_ACC_Y_MAX", acc_y, src, _("Yaw acceleration limit (MP formula 360 - 9·diameter)"))
+    b.set("ACRO_Y_RATE", round(0.5 * acc_y * 100 / 4500 * 45, 1), src, _("Acro yaw rate (ACRO_YAW_P × 45)"))
+    b.set("INS_GYRO_FILTER", gyro, src, _("Gyro low-pass filter"))
+    b.set("INS_ACCEL_FILTER", 10, src, _("Accelerometer filter"))
     for axis in ("PIT", "RLL"):
-        b.set(f"ATC_RAT_{axis}_FLTD", flt, src, "D filtresi = gyro filtresi / 2")
-        b.set(f"ATC_RAT_{axis}_FLTT", flt, src, "Hedef filtresi = gyro filtresi / 2")
-        b.set(f"ATC_RAT_{axis}_FLTE", 0, src, "Hata filtresi kapalı")
-    b.set("ATC_RAT_YAW_FLTD", 0, src, "Yaw D filtresi kapalı")
-    b.set("ATC_RAT_YAW_FLTT", flt, src, "Yaw hedef filtresi")
-    b.set("ATC_RAT_YAW_FLTE", 2, src, "Yaw hata filtresi")
-    b.set("ATC_THR_MIX_MAN", 0.1, src, "İlk uçuş için; sonra 0.5")
-    b.set("MOT_THST_HOVER", 0.2, src, "Başlangıç değeri; uçuşta öğrenilir")
+        b.set(f"ATC_RAT_{axis}_FLTD", flt, src, _("D filter = gyro filter / 2"))
+        b.set(f"ATC_RAT_{axis}_FLTT", flt, src, _("Target filter = gyro filter / 2"))
+        b.set(f"ATC_RAT_{axis}_FLTE", 0, src, _("Error filter off"))
+    b.set("ATC_RAT_YAW_FLTD", 0, src, _("Yaw D filter off"))
+    b.set("ATC_RAT_YAW_FLTT", flt, src, _("Yaw target filter"))
+    b.set("ATC_RAT_YAW_FLTE", 2, src, _("Yaw error filter"))
+    b.set("ATC_THR_MIX_MAN", 0.1, src, _("For the first flight; 0.5 afterwards"))
+    b.set("MOT_THST_HOVER", 0.2, src, _("Initial value; learned in flight"))
     if motor.get("tmotor_curve"):
-        b.set("MOT_THST_EXPO", 0.2, "Motor", "T-Motor itki eğrisi")
+        b.set("MOT_THST_EXPO", 0.2, "Motor", _("T-Motor thrust curve"))
         if esc["protocol"] in ("pwm", "oneshot125"):
-            b.set("MOT_PWM_MIN", 1100, "Motor", "T-Motor önerisi")
-            b.set("MOT_PWM_MAX", 1940, "Motor", "T-Motor önerisi")
+            b.set("MOT_PWM_MIN", 1100, "Motor", _("T-Motor recommendation"))
+            b.set("MOT_PWM_MAX", 1940, "Motor", _("T-Motor recommendation"))
     else:
-        b.set("MOT_THST_EXPO", expo, src, "İtki eğrisi (wiki: 5\"=0.55, 10\"=0.65, 20\"+=0.75)")
-    b.notes.append("İlk test uçuşundan sonra ATC_THR_MIX_MAN=0.5 yapın ve AutoTune çalıştırın.")
+        b.set("MOT_THST_EXPO", expo, src, _("Thrust curve (wiki: 5\"=0.55, 10\"=0.65, 20\"+=0.75)"))
+    b.notes.append(_("After the first test flight set ATC_THR_MIX_MAN=0.5 and run AutoTune."))
 
 
 # =============================================================================
-# Sensörler ve bağlantılar
+# Sensors and links
 # =============================================================================
 
 def rule_gps(b: Builder, gpss: list[Part], fc: Part, opts: dict) -> None:
     if not gpss:
-        b.warnings.append("GPS yok: Loiter/RTL/Auto modları kullanılamaz.")
+        b.warnings.append(_("No GPS: the Loiter/RTL/Auto modes cannot be used."))
         return
     yaw_gps = []
     for g in gpss:
         iface, t = g["interface"], int(g["gps_type"])
         if iface == "dronecan":
             if t not in (9, 22, 23):
-                b.errors.append(f"{g.label}: DroneCAN bağlantısında tip DroneCAN / DroneCAN Moving Baseline olmalı")
+                b.errors.append(_("{label}: with a DroneCAN connection the type must be DroneCAN / DroneCAN Moving Baseline", label=g.label))
             _require_can(b, fc, g.get("can_port", 1), g.label)
         elif t in (9, 22, 23):
-            b.errors.append(f"{g.label}: DroneCAN tipi seçili ama bağlantı DroneCAN değil")
+            b.errors.append(_("{label}: a DroneCAN type is selected but the connection is not DroneCAN", label=g.label))
         if iface == "uart":
             b.serial(g["port"], P_GPS, g.get("baud"), g.label, "GPS")
         if t in YAW_GPS_TYPES:
             yaw_gps.append(g)
             if t in (17, 18, 22, 23) and (g.get("pos_x") is None or g.get("pos_y") is None):
-                b.errors.append(f"{g.label}: GPS ile yön (moving baseline) için anten konumu X/Y girilmeli")
+                b.errors.append(_("{label}: antenna position X/Y is needed for GPS heading (moving baseline)", label=g.label))
     roles = sorted(int(g["gps_type"]) for g in gpss)
     if any(t in (17, 18) for t in roles) and roles != [17, 18]:
-        b.errors.append("u-blox moving baseline: bir GPS BASE (17), diğeri ROVER (18) olmalı")
+        b.errors.append(_("u-blox moving baseline: one GPS must be BASE (17), the other ROVER (18)"))
     if any(t in (22, 23) for t in roles) and roles != [22, 23]:
-        b.errors.append("DroneCAN moving baseline: bir GPS BASE (22), diğeri ROVER (23) olmalı")
+        b.errors.append(_("DroneCAN moving baseline: one GPS must be BASE (22), the other ROVER (23)"))
     for g in gpss:
         if g.get("auto_config") is None:
             dc = g["interface"] == "dronecan"
             b.set("GPS_AUTO_CONFIG", 2 if dc else 1, g.label,
-                  "GPS'i otomatik yapılandır (DroneCAN dahil)" if dc else "GPS'i otomatik yapılandır (seri)")
+                  _("Configure the GPS automatically (including DroneCAN)") if dc else _("Configure the GPS automatically (serial)"))
     if any(g.get("compass") for g in gpss):
-        b.set("COMPASS_ENABLE", 1, "GPS", "GPS modülündeki harici pusula")
+        b.set("COMPASS_ENABLE", 1, "GPS", _("External compass in the GPS module"))
     if yaw_gps:
-        b.set("AHRS_EKF_TYPE", 3, "GPS", "GPS ile yön EKF3 gerektirir")
-        b.set("EK3_ENABLE", 1, "GPS", "EKF3 açık")
+        b.set("AHRS_EKF_TYPE", 3, "GPS", _("GPS heading needs EKF3"))
+        b.set("EK3_ENABLE", 1, "GPS", _("EKF3 enabled"))
         has_compass = any(g.get("compass") for g in gpss)
         b.set("EK3_SRC1_YAW", 3 if has_compass else 2, "GPS",
-              "Yön kaynağı GPS" + (" (pusula yedek)" if has_compass else ""))
+              _("Heading source GPS") + (_(" (compass as fallback)") if has_compass else ""))
     if len(gpss) == 2:
-        b.set("GPS_AUTO_SWITCH", opts.get("gps_auto_switch", 1), "Seçenekler", "İki GPS arasında geçiş")
+        b.set("GPS_AUTO_SWITCH", opts.get("gps_auto_switch", 1), _("Options"), _("Switching between two GPS units"))
     if not any(g.get("compass") for g in gpss) and not yaw_gps:
-        b.warnings.append("Harici pusula yok: dahili pusula motor/akım parazitinden etkilenebilir.")
+        b.warnings.append(_("No external compass: the built-in compass may suffer from motor/current interference."))
 
 
 RC_SERIAL = {"crsf", "elrs", "ghst", "fport", "srxl2"}
@@ -527,30 +530,30 @@ RC_SERIAL = {"crsf", "elrs", "ghst", "fport", "srxl2"}
 
 def rule_rc(b: Builder, rc: Part | None) -> None:
     if not rc or rc["protocol"] == "none":
-        b.critical.append("RC alıcı: yok — elle kurtarma ve RC kaybı failsafe'i mümkün değil.")
+        b.critical.append(_("RC receiver: none — manual recovery and the RC loss failsafe are not possible."))
         return
     proto = rc["protocol"]
     if proto == "elrs_mavlink":
-        n = b.serial(rc["port"], P_MAVLINK2, rc.get("baud") or 460, rc.label, "ELRS MAVLink (RC + telemetri)")
+        n = b.serial(rc["port"], P_MAVLINK2, rc.get("baud") or 460, rc.label, _("ELRS MAVLink (RC + telemetry)"))
         if n:
-            b.set("RSSI_TYPE", 5, rc.label, "RSSI telemetri radyosundan (RADIO_STATUS)")
-        b.warnings.append("RC Alıcı: ELRS MAVLink modunda RC kanalları MAVLink üzerinden gelir; "
-                          "alıcı ve FC baud hızı aynı olmalı, RC failsafe'ini yerde test edin")
+            b.set("RSSI_TYPE", 5, rc.label, _("RSSI from the telemetry radio (RADIO_STATUS)"))
+        b.warnings.append(_("RC Receiver: in ELRS MAVLink mode the RC channels arrive over MAVLink; the receiver and "
+                            "FC baud rates must match, test the RC failsafe on the ground"))
         return
     if proto in RC_SERIAL:
-        n = b.serial(rc["port"], P_RCIN, None, rc.label, f"RC girişi ({proto.upper()})")
+        n = b.serial(rc["port"], P_RCIN, None, rc.label, _("RC input ({upper})", upper=proto.upper()))
         if proto == "fport" and n:
-            b.set(f"SERIAL{n}_OPTIONS", 7, rc.label, "FPort: RX/TX ters + yarı çift yönlü")
+            b.set(f"SERIAL{n}_OPTIONS", 7, rc.label, _("FPort: RX/TX inverted + half duplex"))
         if proto in ("crsf", "elrs", "ghst") and n:
-            b.set("RSSI_TYPE", 3, rc.label, "RSSI alıcı protokolünden")
-            b.set(f"SERIAL{n}_OPTIONS", 0, rc.label, "CRSF: ters çevirme / yarı çift yön kapalı")
+            b.set("RSSI_TYPE", 3, rc.label, _("RSSI from the receiver protocol"))
+            b.set(f"SERIAL{n}_OPTIONS", 0, rc.label, _("CRSF: inversion / half duplex off"))
     elif rc.get("connection") == "uart":
-        b.serial(rc["port_rcin"], P_RCIN, None, rc.label, f"RC girişi ({proto.upper()})")
+        b.serial(rc["port_rcin"], P_RCIN, None, rc.label, _("RC input ({upper})", upper=proto.upper()))
     if proto == "elrs":
         bits = 1 << 9
         if rc.get("elrs_420k"):
             bits |= 1 << 13
-        b.set_bits("RC_OPTIONS", bits, rc.label, "ELRS: CRSF mod mesajını bastır" + (" + 420 kbaud" if bits & (1 << 13) else ""),
+        b.set_bits("RC_OPTIONS", bits, rc.label, _("ELRS: suppress the CRSF mode message") + (" + 420 kbaud" if bits & (1 << 13) else ""),
                    RC_OPTIONS_DEFAULT)
 
 
@@ -560,7 +563,7 @@ def rule_links(b: Builder, tels: list[Part], comp: Part | None) -> None:
         if n and t.get("rtscts") is not None:
             if n > 8:
                 continue
-            b.set(f"BRD_SER{n}_RTSCTS", t["rtscts"], t.label, "Donanım akış kontrolü")
+            b.set(f"BRD_SER{n}_RTSCTS", t["rtscts"], t.label, _("Hardware flow control"))
     if comp:
         b.serial(comp["port"], comp["protocol"], comp["baud"], comp.label,
                  "MAVLink2" if int(comp["protocol"]) == 2 else "DDS (ROS 2)")
@@ -570,11 +573,11 @@ def rule_rangefinders(b: Builder, rfs: list[Part], fc: Part) -> None:
     for rf in rfs:
         t = int(rf["rng_type"])
         if rf["min_m"] >= rf["max_m"]:
-            b.errors.append(f"{rf.label}: min mesafe max'tan küçük olmalı")
+            b.errors.append(_("{label}: the min distance must be smaller than the max", label=rf.label))
         if t == 32:
-            b.serial(rf["port"], 32, rf.get("baud"), rf.label, "Mesafe sensörü (MSP)")
+            b.serial(rf["port"], 32, rf.get("baud"), rf.label, _("Distance sensor (MSP)"))
         elif t in SERIAL_RANGEFINDERS:
-            b.serial(rf["port"], P_RANGEFINDER, rf.get("baud"), rf.label, "Mesafe sensörü")
+            b.serial(rf["port"], P_RANGEFINDER, rf.get("baud"), rf.label, _("Distance sensor"))
         if t in CAN_RANGEFINDERS:
             _require_can(b, fc, rf.get("can_port", 1), rf.label, {33: 7, 34: 11}.get(t, 1))
 
@@ -583,61 +586,62 @@ def rule_flow(b: Builder, flow: Part | None, fc: Part, gpss: list[Part] | None =
     if not flow:
         return
     if not gpss or nav_flow:
-        src = "Optik akış" + (" (GPS yok)" if not gpss else " (iç mekan seçeneği)")
-        b.set("EK3_SRC1_POSXY", 0, src, "Yatay konum kaynağı yok (iç mekan)")
-        b.set("EK3_SRC1_VELXY", 5, src, "Yatay hız: optik akış")
-        b.set("EK3_SRC1_POSZ", 1, src, "Dikey konum: barometre")
-        b.set("EK3_SRC1_VELZ", 0, src, "Dikey hız kaynağı yok")
-        b.set("EK3_SRC1_YAW", 1, src, "Yön: pusula")
+        src = _("Optical flow") + (_(" (no GPS)") if not gpss else _(" (indoor option)"))
+        b.set("EK3_SRC1_POSXY", 0, src, _("No horizontal position source (indoor)"))
+        b.set("EK3_SRC1_VELXY", 5, src, _("Horizontal velocity: optical flow"))
+        b.set("EK3_SRC1_POSZ", 1, src, _("Vertical position: barometer"))
+        b.set("EK3_SRC1_VELZ", 0, src, _("No vertical velocity source"))
+        b.set("EK3_SRC1_YAW", 1, src, _("Heading: compass"))
     t = int(flow["flow_type"])
     if t in (4, 8):
-        b.serial(flow["port"], P_FLOW, flow.get("baud"), flow.label, "Optik akış")
+        b.serial(flow["port"], P_FLOW, flow.get("baud"), flow.label, _("Optical flow"))
     elif t == 5:
-        b.serial(flow["port"], P_MAVLINK2, flow.get("baud"), flow.label, "Optik akış (MAVLink)")
+        b.serial(flow["port"], P_MAVLINK2, flow.get("baud"), flow.label, _("Optical flow (MAVLink)"))
     elif t == 7:
-        b.serial(flow["port"], 32, flow.get("baud"), flow.label, "Optik akış (MSP)")
+        b.serial(flow["port"], 32, flow.get("baud"), flow.label, _("Optical flow (MSP)"))
     elif t == 6:
         _require_can(b, fc, flow.get("can_port", 1), flow.label)
-    b.notes.append("Optik akış: kalibrasyon için FLOW_FXSCALER/FYSCALER uçuş logundan ayarlanır; "
-                   "GPS'siz uçuş için EK3_SRC ayarlarını ayrıca yapın.")
+    b.notes.append(_("Optical flow: for calibration FLOW_FXSCALER/FYSCALER are set from the flight log; for "
+                     "flight without GPS also set the EK3_SRC parameters."))
 
 
-GCS_SYSID = 254          # app/vehicle.py SOURCE_SYSTEM ile aynı olmalı
+GCS_SYSID = 254          # must match SOURCE_SYSTEM in app/vehicle.py
 
 
 def rule_safety(b: Builder, comps: dict[str, list[Part]], opts: dict) -> None:
     if opts.get("failsafes") and comps["power_module"] and int(comps["power_module"][0]["monitor"]) != 0:
-        b.set("BATT_FS_LOW_ACT", 2, "Seçenekler", "Düşük batarya -> RTL")
-        b.set("BATT_FS_CRT_ACT", 1, "Seçenekler", "Kritik batarya -> Land")
+        b.set("BATT_FS_LOW_ACT", 2, _("Options"), _("Low battery -> RTL"))
+        b.set("BATT_FS_CRT_ACT", 1, _("Options"), _("Critical battery -> Land"))
     if opts.get("failsafes") and comps["telemetry"]:
-        # Araç GCS failsafe'inde yalnız MAV_GCS_SYSID (eski SYSID_MYGCS) kimlikli istasyonun heartbeat'ini izler.
-        # Bu GCS 254 ile konuşur; varsayılan 255 kalırsa bu GCS kapanınca araç bunu fark etmez.
-        b.set("FS_GCS_ENABLE", 1, "Seçenekler", "Telemetri/GCS bağlantısı kesilince RTL")
-        b.set("MAV_GCS_SYSID", GCS_SYSID, "Seçenekler", f"GCS failsafe bu istasyonu ({GCS_SYSID}) izlesin")
-        b.warnings.append(f"GCS failsafe: araç yalnız sistem kimliği {GCS_SYSID} olan istasyonu izler; "
-                          "Mission Planner/QGC (255) ile uçacaksanız MAV_GCS_SYSID'i 255 yapın.")
+        # In the GCS failsafe the vehicle only watches the heartbeat of the station with ID MAV_GCS_SYSID (formerly SYSID_MYGCS).
+        # This GCS talks as 254; if the default 255 is kept the vehicle does not notice when this GCS closes.
+        b.set("FS_GCS_ENABLE", 1, _("Options"), _("RTL when the telemetry/GCS link is lost"))
+        b.set("MAV_GCS_SYSID", GCS_SYSID, _("Options"), _("The GCS failsafe should watch this station ({GCS_SYSID})", GCS_SYSID=GCS_SYSID))
+        b.warnings.append(_("GCS failsafe: the vehicle only watches the station with system ID {GCS_SYSID}; if you fly "
+                            "with Mission Planner/QGC (255) set MAV_GCS_SYSID to 255.", GCS_SYSID=GCS_SYSID))
     if opts.get("fence"):
         if not comps["gps"]:
-            b.warnings.append("Geofence: GPS yok — daire/poligon sınırı çalışmaz, yalnız max irtifa sınırı açıldı")
-            b.set("FENCE_ENABLE", 1, "Seçenekler", "Geofence açık (GPS yok)")
-            b.set("FENCE_TYPE", 1, "Seçenekler", "Yalnız max irtifa (konum gerektirmez)")
-            b.set("FENCE_ACTION", 2, "Seçenekler", "İhlalde Land (RTL konum ister)")
-            b.set("FENCE_ALT_MAX", opts["fence_alt_max"], "Seçenekler", "Fence max irtifa")
+            b.warnings.append(_("Geofence: no GPS — the circle/polygon limit does not work, only the max altitude limit "
+                                "was enabled"))
+            b.set("FENCE_ENABLE", 1, _("Options"), _("Geofence enabled (no GPS)"))
+            b.set("FENCE_TYPE", 1, _("Options"), _("Max altitude only (needs no position)"))
+            b.set("FENCE_ACTION", 2, _("Options"), _("Land on breach (RTL needs a position)"))
+            b.set("FENCE_ALT_MAX", opts["fence_alt_max"], _("Options"), _("Fence max altitude"))
             return
-        b.set("FENCE_ENABLE", 1, "Seçenekler", "Geofence açık")
-        b.set("FENCE_TYPE", 7, "Seçenekler", "Max irtifa + daire + poligon")
-        b.set("FENCE_ACTION", 1, "Seçenekler", "İhlalde RTL (olmazsa Land)")
-        b.set("FENCE_ALT_MAX", opts["fence_alt_max"], "Seçenekler", "Fence max irtifa")
-        b.set("FENCE_RADIUS", opts["fence_radius"], "Seçenekler", "Fence yarıçapı")
+        b.set("FENCE_ENABLE", 1, _("Options"), _("Geofence enabled"))
+        b.set("FENCE_TYPE", 7, _("Options"), _("Max altitude + circle + polygon"))
+        b.set("FENCE_ACTION", 1, _("Options"), _("RTL on breach (else Land)"))
+        b.set("FENCE_ALT_MAX", opts["fence_alt_max"], _("Options"), _("Fence max altitude"))
+        b.set("FENCE_RADIUS", opts["fence_radius"], _("Options"), _("Fence radius"))
 
 
 # =============================================================================
-# Giriş noktası
+# Entry point
 # =============================================================================
 
 def generate(components: dict, options: dict | None = None, version: str | None = None) -> dict:
-    """components: {kategori: [örnek, ...] | örnek | None}
-    Dönüş: {"version", "params", "errors", "warnings", "notes", "files"}"""
+    """components: {category: [instance, ...] | instance | None}
+    Returns: {"version", "params", "errors", "warnings", "notes", "files"}"""
     version = versions.closest_version(version)
     b = Builder()
     comps: dict[str, list[Part]] = {}
@@ -646,28 +650,29 @@ def generate(components: dict, options: dict | None = None, version: str | None 
     for cat in catalog.load_catalog()["categories"]:
         items = catalog.instances(components.get(cat["id"]))
         if not items and cat["required"]:
-            b.errors.append(f"Zorunlu parça eksik: {cat['title']}")
+            b.errors.append(_("Required part missing: {cat}", cat=catalog_text(cat["title"])))
         if len(items) > cat["max_instances"]:
-            b.errors.append(f"{cat['title']}: en fazla {cat['max_instances']} adet")
+            b.errors.append(_("{cat}: at most {cat2}", cat=catalog_text(cat["title"]), cat2=cat['max_instances']))
             items = items[:cat["max_instances"]]
         parts = []
         for i, raw in enumerate(items, start=1):
-            label = cat["title"].split(" (")[0].split(" /")[0] + (f" #{i}" if cat["max_instances"] > 1 and len(items) > 1 else "")
+            title = catalog_text(cat["title"])
+            label = title.split(" (")[0].split(" /")[0] + (f" #{i}" if cat["max_instances"] > 1 and len(items) > 1 else "")
             try:
                 values, missing = catalog.normalize(cat["fields"], raw)
             except (ValueError, TypeError) as e:
                 b.errors.append(f"{label}: {e}")
                 continue
             for m in missing:
-                b.errors.append(f"{label}: '{m}' girilmeli")
-            # Şablonda verisi bulunamayan alanlar: kullanıcı girmediyse varsayılan kullanılmaz
+                b.errors.append(_("{label}: '{m}' is required", label=label, m=m))
+            # Fields without data in the template: the default is not used if the user did not enter a value
             pr = catalog.preset(cat["id"], raw.get("_preset")) if raw.get("_preset") else None
             for fid in (pr or {}).get("need_input", []):
                 if fid in values and raw.get(fid) in (None, ""):
                     f = next(x for x in cat["fields"] if x["id"] == fid)
                     values[fid] = None
                     (b.errors if f.get("required") else b.warnings).append(
-                        f"{label}: '{f['label']}' bu parça için bilinmiyor — lütfen girin")
+                        _("{label}: '{f}' is unknown for this part — please enter it", label=label, f=catalog_text(f["label"])))
             part = Part(cat["id"], i, values, label)
             parts.append(part)
             raws.append((part, raw))
@@ -677,7 +682,7 @@ def generate(components: dict, options: dict | None = None, version: str | None 
     try:
         opts = catalog.normalize_options(options)
     except (ValueError, TypeError) as e:
-        b.errors.append(f"Seçenekler: {e}")
+        b.errors.append(_("Options: {e}", e=e))
         opts = catalog.normalize_options({})
 
     if b.errors:
@@ -688,7 +693,7 @@ def generate(components: dict, options: dict | None = None, version: str | None 
     try:
         b.ports = catalog.parse_portmap(fc["ports"])
     except ValueError as e:
-        b.errors.append(f"Uçuş kontrolcüsü: {e}")
+        b.errors.append(_("Flight controller: {e}", e=e))
         return _result(b, version)
 
     rule_frame(b, frame, esc)
@@ -705,9 +710,9 @@ def generate(components: dict, options: dict | None = None, version: str | None 
     for part, raw in raws:
         pr = catalog.preset(part.cat, raw.get("_preset")) if raw.get("_preset") else None
         if pr and pr.get("verify"):
-            b.warnings.append(f"{part.label}: '{pr.get('name', pr['id'])}' verisi doğrulanmadı — üretici belgesiyle karşılaştırın")
+            b.warnings.append(_("{label}: the data of '{pr}' is not verified — compare with the manufacturer's documentation", label=part.label, pr=catalog_text(pr.get("name", pr["id"]))))
 
-    for part, raw in raws:          # alan->parametre ve özel parametreler kurallardan sonra (öncelikli)
+    for part, raw in raws:          # field->parameter and custom parameters after the rules (higher priority)
         apply_field_params(b, part)
         apply_overrides(b, part, raw)
     return _result(b, version)
@@ -735,37 +740,37 @@ def _result(b: Builder, version: str) -> dict:
             "alerts": alerts, "notes": list(dict.fromkeys(b.notes)), "files": b.files}
 
 
-# Uyarının ait olduğu sihirbaz adımı (mesajın başındaki parça adına göre)
+# The wizard step a warning belongs to (from the part name at the start of the message)
 _STEP_PREFIX = [
-    ("Özel gövde", "frame"), ("Motorlar ", "frame"), ("Gövde", "frame"), ("Pervane", "propeller"),
-    ("ESC", "esc"), ("Çift yönlü DShot", "esc"), ("Motor", "motor"), ("Batarya", "battery"), ("Güç", "power_module"), ("Ölçüm", "power_module"),
-    ("GPS", "gps"), ("Harici pusula", "gps"), ("u-blox", "gps"), ("DroneCAN moving", "gps"), ("RC", "rc_receiver"),
-    ("Telemetri", "telemetry"), ("Yardımcı", "companion"), ("Mesafe", "rangefinder"), ("Optik", "optical_flow"),
-    ("Uçuş kontrolcüsü", "flight_controller"), ("Geofence", "options"), ("Seçenekler", "options"), ("Drone tipi", "type"),
+    (N_("Custom frame"), "frame"), (N_("Motors "), "frame"), (N_("Frame"), "frame"), (N_("Propeller"), "propeller"),
+    ("ESC", "esc"), (N_("Bidirectional DShot"), "esc"), ("Motor", "motor"), (N_("Battery"), "battery"), (N_("Power"), "power_module"), (N_("Measurement"), "power_module"),
+    ("GPS", "gps"), (N_("No external compass"), "gps"), ("u-blox", "gps"), (N_("DroneCAN moving"), "gps"), ("RC", "rc_receiver"),
+    (N_("Telemetry"), "telemetry"), (N_("Companion"), "companion"), (N_("Distance"), "rangefinder"), (N_("Optical"), "optical_flow"),
+    (N_("Flight controller"), "flight_controller"), ("Geofence", "options"), (N_("Options"), "options"), (N_("Drone type"), "type"),
 ]
 
 
 def _step_of(msg: str) -> str | None:
     for prefix, step in _STEP_PREFIX:
-        if msg.startswith(prefix):
+        if msg.startswith(_(prefix)):
             return step
     for c in catalog.load_catalog()["categories"]:
-        if msg.startswith(c["title"].split(" (")[0].split(" /")[0]):
+        if msg.startswith(catalog_text(c["title"]).split(" (")[0].split(" /")[0]):
             return c["id"]
     return None
 
 
 # =============================================================================
-# Parçalar arası tutarlılık
+# Consistency between parts
 # =============================================================================
 
-FRAME_ARMS = {1: 4, 2: 6, 3: 8, 4: 4, 5: 3, 7: 3, 12: 6, 14: 10}            # eşit kollu gövdeler
+FRAME_ARMS = {1: 4, 2: 6, 3: 8, 4: 4, 5: 3, 7: 3, 12: 6, 14: 10}            # frames with equal arms
 FRAME_MOTORS = {1: 4, 2: 6, 3: 8, 4: 8, 5: 6, 7: 3, 12: 12, 14: 10}
-ASYM_TYPES = {2, 3, 4, 5, 15, 19}                                      # V, H, V/A-tail, I, Y4: kol aralığı eşit değil
+ASYM_TYPES = {2, 3, 4, 5, 15, 19}                                      # V, H, V/A-tail, I, Y4: the arm spacing is not equal
 
 
 def _prop_spacing_mm(frame: Part) -> float | None:
-    """Komşu iki motor merkezi arası en kısa mesafe (mm)."""
+    """Shortest distance between the centres of two neighbouring motors (mm)."""
     motors = frame.get("motors") or []
     if int(frame["frame_class"]) == 15 and len(motors) >= 3:
         pts = [(float(m["dist"]) * math.cos(math.radians(float(m["angle"]))),
@@ -775,7 +780,7 @@ def _prop_spacing_mm(frame: Part) -> float | None:
     wb, arms = frame.get("wheelbase_mm"), FRAME_ARMS.get(int(frame["frame_class"]))
     if not wb or not arms or int(frame.get("frame_type") or 1) in ASYM_TYPES:
         return None
-    return wb * math.sin(math.pi / arms)        # çember üzerinde eşit kollar
+    return wb * math.sin(math.pi / arms)        # equally spaced arms on a circle
 
 
 def rule_consistency(b: Builder, frame: Part | None, esc: Part | None, motor: Part | None,
@@ -785,16 +790,17 @@ def rule_consistency(b: Builder, frame: Part | None, esc: Part | None, motor: Pa
         sp = _prop_spacing_mm(frame)
         if sp:
             if dia > sp:
-                b.critical.append(f"Pervane: {prop['diameter_in']:g}\" ({dia:.0f} mm) komşu motorlar arası {sp:.0f} mm'den "
-                                  "büyük — pervaneler birbirine çarpar")
+                b.critical.append(_("Propeller: {prop:g}\" ({dia:.0f} mm) is larger than the {sp:.0f} mm between neighbouring "
+                                    "motors — the propellers hit each other", prop=prop['diameter_in'], dia=dia, sp=sp))
             elif dia > sp * 0.93:
-                b.warnings.append(f"Pervane: uçlar arası boşluk çok az ({sp - dia:.0f} mm); verim ve titreşim kötüleşebilir")
+                b.warnings.append(_("Propeller: very little clearance between the tips ({dia:.0f} mm); efficiency and "
+                                    "vibration may get worse", dia=sp - dia))
     if esc and motor and esc.get("max_current_a") and motor.get("max_current_a"):
         e, m = esc["max_current_a"], motor["max_current_a"]
         if e < m:
-            b.critical.append(f"ESC: sürekli {e:g} A, motor tepe akımı {m:g} A — ESC yanabilir")
+            b.critical.append(_("ESC: {e:g} A continuous, motor peak current {m:g} A — the ESC may burn", e=e, m=m))
         elif e < m * 1.15:
-            b.warnings.append(f"ESC: akım payı az ({e:g} A / motor {m:g} A); %15-20 pay önerilir")
+            b.warnings.append(_("ESC: small current margin ({e:g} A / motor {m:g} A); a 15-20% margin is recommended", e=e, m=m))
     if bats and motor and motor.get("max_current_a") and frame:
         bat = bats[0]
         n = len(frame.get("motors") or []) if int(frame["frame_class"]) == 15 else \
@@ -803,13 +809,14 @@ def rule_consistency(b: Builder, frame: Part | None, esc: Part | None, motor: Pa
             cmax = bat["c_rating"] * bat["capacity_mah"] / 1000
             need = n * motor["max_current_a"]
             if cmax < need * 0.6:
-                b.critical.append(f"Batarya: en fazla ~{cmax:.0f} A verebilir, motorlar tam gazda ~{need:.0f} A çeker — "
-                                  "gerilim çöker")
+                b.critical.append(_("Battery: can supply at most ~{cmax:.0f} A, the motors draw ~{need:.0f} A at full throttle "
+                                    "— the voltage collapses", cmax=cmax, need=need))
             elif cmax < need:
-                b.warnings.append(f"Batarya: sürekli {cmax:.0f} A, motorların tepe toplamı {need:.0f} A — tam gazı uzun tutmayın")
+                b.warnings.append(_("Battery: {cmax:.0f} A continuous, total motor peak {need:.0f} A — do not hold full "
+                                    "throttle for long", cmax=cmax, need=need))
     if dtype:
         typ = dtype.get("typical") or {}
-        name = dtype.get("name", dtype["id"])
+        name = catalog_text(dtype.get("name", dtype["id"]))
 
         def chk(val, key, what):
             rng = typ.get(key)
@@ -817,9 +824,9 @@ def rule_consistency(b: Builder, frame: Part | None, esc: Part | None, motor: Pa
                 return
             lo, hi = rng
             if not (lo * 0.85 <= val <= hi * 1.15):
-                b.warnings.append(f"Drone tipi: {what} {val:g}, '{name}' için tipik aralık {lo:g}-{hi:g}")
-        chk(prop.get("diameter_in") if prop else None, "prop_in", "pervane (inç)")
-        chk(frame.get("wheelbase_mm") if frame else None, "wheelbase_mm", "dingil mesafesi (mm)")
-        chk(bats[0].get("cells") if bats else None, "cells", "hücre sayısı")
-        chk(motor.get("kv") if motor else None, "motor_kv", "motor KV")
-        chk(frame.get("auw_g") if frame else None, "auw_g", "kalkış ağırlığı (g)")
+                b.warnings.append(_("Drone type: {what} {val:g}, the typical range for '{name}' is {lo:g}-{hi:g}", what=what, val=val, name=name, lo=lo, hi=hi))
+        chk(prop.get("diameter_in") if prop else None, "prop_in", _("propeller (in)"))
+        chk(frame.get("wheelbase_mm") if frame else None, "wheelbase_mm", _("wheelbase (mm)"))
+        chk(bats[0].get("cells") if bats else None, "cells", _("cell count"))
+        chk(motor.get("kv") if motor else None, "motor_kv", _("motor KV"))
+        chk(frame.get("auw_g") if frame else None, "auw_g", _("takeoff weight (g)"))

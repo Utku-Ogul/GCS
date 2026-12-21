@@ -1,13 +1,14 @@
-// Geofence ve rally noktaları (Mission Planner Flight Plan: "Geo-Fence" ve "Rally Points").
-// Şekiller: izin/yasak çokgen, izin/yasak daire, fence dönüş noktası; rally noktaları (irtifalı).
-// Araçla MAVLink görev protokolünün FENCE (1) ve RALLY (2) türleriyle alışveriş yapılır.
+// Geofence and rally points (Mission Planner Flight Plan: "Geo-Fence" and "Rally Points").
+// Shapes: inclusion/exclusion polygon, inclusion/exclusion circle, fence return point; rally points (with altitude).
+// Exchanged with the vehicle through the FENCE (1) and RALLY (2) types of the MAVLink mission protocol.
+import { tt } from "./i18n.js";
 import { $, esc, loadJSON, saveJSON } from "./util.js";
 import { label as uLabel, fmtU, toSI, fmtDist } from "./units.js";
 
 const CMD = { RET: 5000, POLY_IN: 5001, POLY_OUT: 5002, CIRC_IN: 5003, CIRC_OUT: 5004, RALLY: 5100 };
 const num = (v) => Number.isFinite(Number(v));
 
-// Tarayıcıda saklanan veri kurcalanmış olabilir: yalnız beklenen biçimi al
+// Data stored in the browser may have been tampered with: accept only the expected shape
 function clean(v) {
   const out = { fence: [], rally: [] };
   if (!v || typeof v !== "object") return out;
@@ -61,7 +62,7 @@ export function initGeo(C) {
   const edit = () => C.isPlanView();
   const STYLE = { in: { color: "#3ecf8e", weight: 2, dashArray: "6 4", fillOpacity: 0.04 }, out: { color: "#ff6b6b", weight: 2, fillOpacity: 0.18 } };
 
-  // ---------------------------------------------------------------- çizim
+  // ---------------------------------------------------------------- drawing
   function render() {
     layer.clearLayers();
     G.fence.forEach((s, k) => {
@@ -69,7 +70,7 @@ export function initGeo(C) {
       if (s.type === "poly") {
         L.polygon(s.pts, { ...st, interactive: false }).addTo(layer);
         if (edit()) s.pts.forEach((p, j) => vertex(p, s.incl, (ll) => { s.pts[j] = ll; }, () => {
-          if (s.pts.length <= 3) return toast("Çokgen en az 3 köşe — şekli listeden silin", "err");
+          if (s.pts.length <= 3) return toast(tt("A polygon needs at least 3 corners — delete the shape from the list"), "err");
           s.pts.splice(j, 1); save(); render();
         }));
       }
@@ -78,13 +79,13 @@ export function initGeo(C) {
         if (edit()) vertex(s.c, s.incl, (ll) => { s.c = ll; }, null);
       }
       if (s.type === "return") {
-        const m = L.marker(s.c, { draggable: edit(), icon: L.divIcon({ className: "", html: `<div class="fret-icon" title="Fence dönüş noktası">⚑</div>`, iconSize: [18, 18] }) }).addTo(layer);
+        const m = L.marker(s.c, { draggable: edit(), icon: L.divIcon({ className: "", html: `<div class="fret-icon" title="${tt("Fence return point")}">⚑</div>`, iconSize: [18, 18] }) }).addTo(layer);
         m.on("dragend", (e) => { const q = e.target.getLatLng(); s.c = [q.lat, q.lng]; save(); render(); });
       }
     });
     G.rally.forEach((r, k) => {
       const m = L.marker([r.lat, r.lon], { draggable: edit(), icon: L.divIcon({ className: "", html: `<div class="rally-icon">R${k + 1}</div>`, iconSize: [20, 20] }) }).addTo(layer);
-      m.bindTooltip(`Rally ${k + 1} · ${fmtU("alt", r.alt, 0)} ${uLabel("alt")}`, { direction: "top" });
+      m.bindTooltip(tt("Rally {k} · {alt} {unit}", { k: k + 1, alt: fmtU("alt", r.alt, 0), unit: uLabel("alt") }), { direction: "top" });
       m.on("dragend", (e) => { const q = e.target.getLatLng(); r.lat = q.lat; r.lon = q.lng; save(); render(); });
       m.on("contextmenu", (e) => { L.DomEvent.stop(e); if (edit()) { G.rally.splice(k, 1); save(); render(); } });
     });
@@ -98,29 +99,29 @@ export function initGeo(C) {
   }
 
   function renderList() {
-    const name = (s) => s.type === "poly" ? `${s.incl ? "İzin" : "Yasak"} çokgen · ${s.pts.length} köşe`
-      : s.type === "circle" ? `${s.incl ? "İzin" : "Yasak"} daire` : "Dönüş noktası";
+    const name = (s) => s.type === "poly" ? `${s.incl ? tt("Allowed") : tt("Forbidden")} ${tt("polygon · {pts} corners", { pts: s.pts.length })}`
+      : s.type === "circle" ? `${s.incl ? tt("Allowed") : tt("Forbidden")} ${tt("circle")}` : tt("Return point");
     $("#geo-list").innerHTML = G.fence.map((s, k) => `<div class="gi" data-f="${k}">
         <span class="sw" style="background:${s.type === "return" ? "#f2b84b" : s.incl ? "#3ecf8e" : "#ff6b6b"}"></span>
         <span class="t">${name(s)}</span>
-        ${s.type === "circle" ? `<input type="number" min="1" data-r="${k}" value="${esc(+fmtU("dist", s.r, 0))}" title="Yarıçap (${uLabel("dist")})">` : ""}
-        <button class="ghost small" data-zoom="f${k}" title="Haritada göster">⌖</button><button class="ghost small danger" data-del="f${k}" title="Sil">✕</button></div>`).join("") +
-      G.rally.map((r, k) => `<div class="gi"><span class="sw" style="background:#c792ff"></span><span class="t">Rally ${k + 1}</span>
-        <input type="number" min="1" data-ralt="${k}" value="${esc(+fmtU("alt", r.alt, 0))}" title="İrtifa (${uLabel("alt")}, eve göre)">
+        ${s.type === "circle" ? `<input type="number" min="1" data-r="${k}" value="${esc(+fmtU("dist", s.r, 0))}" title="${tt("Radius ({unit})", { unit: uLabel("dist") })}">` : ""}
+        <button class="ghost small" data-zoom="f${k}" title="${tt("Show on map")}">⌖</button><button class="ghost small danger" data-del="f${k}" title="${tt("Delete")}">✕</button></div>`).join("") +
+      G.rally.map((r, k) => `<div class="gi"><span class="sw" style="background:#c792ff"></span><span class="t">${tt("Rally {k}", { k: k + 1 })}</span>
+        <input type="number" min="1" data-ralt="${k}" value="${esc(+fmtU("alt", r.alt, 0))}" title="${tt("Altitude ({unit}, relative to home)", { unit: uLabel("alt") })}">
         <button class="ghost small" data-zoom="r${k}">⌖</button><button class="ghost small danger" data-del="r${k}">✕</button></div>`).join("")
-      || `<div class="help">Fence ve rally yok. Yukarıdan bir araç seçip haritaya tıklayın.</div>`;
+      || `<div class="help">${tt("No fence or rally points. Choose a tool above and click the map.")}</div>`;
   }
 
-  // ---------------------------------------------------------------- çizim modları
+  // ---------------------------------------------------------------- drawing modes
   function startDraw(mode) {
     if (!edit()) document.querySelector('#tabs [data-view="plan"]').click();
     cancelDraw();
     G.draw = { mode, pts: [] };
     S.geoDraw = true;
     for (const b of document.querySelectorAll("[data-geo]")) b.classList.toggle("on", b.dataset.geo === mode);
-    const txt = { poly_in: "İzin alanının köşelerine tıklayın, sonra Bitir.", poly_out: "Yasak alanın köşelerine tıklayın, sonra Bitir.",
-      circle_in: "Dairenin merkezine, sonra kenarına tıklayın.", circle_out: "Dairenin merkezine, sonra kenarına tıklayın.",
-      rally: "Rally noktası için haritaya tıklayın (birden çok olabilir), sonra Bitir.", return: "Dönüş noktası için haritaya tıklayın." }[mode];
+    const txt = { poly_in: tt("Click the corners of the allowed area, then Finish."), poly_out: tt("Click the corners of the forbidden area, then Finish."),
+      circle_in: tt("Click the centre of the circle, then its edge."), circle_out: tt("Click the centre of the circle, then its edge."),
+      rally: tt("Click the map to place rally points (you can add several), then Finish."), return: tt("Click the map to place the return point.") }[mode];
     $("#geo-draw-text").textContent = txt;
     $("#geo-draw").classList.remove("hidden");
     $("#geo-finish").classList.toggle("hidden", !mode.startsWith("poly") && mode !== "rally");
@@ -144,13 +145,13 @@ export function initGeo(C) {
   map.on("click", (e) => {
     const d = G.draw; if (!d || !edit()) return;
     const ll = [e.latlng.lat, e.latlng.lng];
-    if (d.mode.startsWith("poly")) { d.pts.push(ll); drawPreview(); $("#geo-draw-text").textContent = `${d.pts.length} köşe — devam edin ya da Bitir (en az 3).`; return; }
+    if (d.mode.startsWith("poly")) { d.pts.push(ll); drawPreview(); $("#geo-draw-text").textContent = tt("{pts} corners — continue or Finish (at least 3).", { pts: d.pts.length }); return; }
     if (d.mode.startsWith("circle")) {
-      if (!d.pts.length) { d.pts.push(ll); drawPreview(); $("#geo-draw-text").textContent = "Şimdi dairenin kenarına tıklayın."; return; }
+      if (!d.pts.length) { d.pts.push(ll); drawPreview(); $("#geo-draw-text").textContent = tt("Now click the edge of the circle."); return; }
       const r = Math.round(map.distance(d.pts[0], ll));
-      if (r < 1) return toast("Yarıçap çok küçük", "err");
+      if (r < 1) return toast(tt("The radius is too small"), "err");
       G.fence.push({ type: "circle", incl: d.mode === "circle_in", c: d.pts[0], r });
-      save(); cancelDraw(); render(); toast(`Daire eklendi (yarıçap ${fmtDist(r)})`, "ok"); return;
+      save(); cancelDraw(); render(); toast(tt("Circle added (radius {r})", { r: fmtDist(r) }), "ok"); return;
     }
     if (d.mode === "rally") {
       const alt = toSI("alt", $("#def-alt").value) || 30;
@@ -164,7 +165,7 @@ export function initGeo(C) {
   $("#geo-finish").onclick = () => {
     const d = G.draw; if (!d) return;
     if (d.mode.startsWith("poly")) {
-      if (d.pts.length < 3) return toast("Çokgen için en az 3 köşe gerekli", "err");
+      if (d.pts.length < 3) return toast(tt("A polygon needs at least 3 corners"), "err");
       G.fence.push({ type: "poly", incl: d.mode === "poly_in", pts: d.pts }); save();
     }
     cancelDraw(); render();
@@ -185,41 +186,41 @@ export function initGeo(C) {
   $("#geo-list").addEventListener("change", (e) => {
     const r = e.target.dataset.r, ra = e.target.dataset.ralt;
     const v = toSI(r !== undefined ? "dist" : "alt", e.target.value);
-    if (!(v > 0)) { toast("Pozitif bir değer girin", "err"); return render(); }
+    if (!(v > 0)) { toast(tt("Enter a positive value"), "err"); return render(); }
     if (r !== undefined) G.fence[Number(r)].r = v;
     if (ra !== undefined) G.rally[Number(ra)].alt = v;
     save(); render();
   });
   $("#geo-clear").onclick = () => {
-    if ((G.fence.length || G.rally.length) && !confirm("Plandaki fence ve rally noktaları temizlensin mi? (Araçtakiler silinmez; silmek için sonra 'Araca yaz'.)")) return;
+    if ((G.fence.length || G.rally.length) && !confirm(tt("Clear the fence and rally points in the plan? (Those on the vehicle are not deleted; to delete them use 'Write to vehicle' afterwards.)"))) return;
     G.fence = []; G.rally = []; save(); render();
   };
 
-  // ---------------------------------------------------------------- araçla alışveriş
+  // ---------------------------------------------------------------- exchange with the vehicle
   $("#geo-read").onclick = () => act(async () => {
     const f = await api("/api/flight/fence", { timeout: 60000 });
     const r = await api("/api/flight/rally", { timeout: 60000 });
     G.fence = fromFenceItems(f.result.items); G.rally = r.result.items.map((x) => ({ lat: x.lat, lon: x.lon, alt: x.alt }));
     save(); render(); loadParams();
-    return `Araçtan okundu: ${G.fence.length} fence şekli, ${G.rally.length} rally noktası`;
+    return tt("Read from the vehicle: {fence} fence shapes, {rally} rally points", { fence: G.fence.length, rally: G.rally.length });
   });
   $("#geo-write").onclick = () => act(async () => {
     const fence = toFenceItems(G.fence), rally = G.rally.map((r) => ({ command: CMD.RALLY, lat: r.lat, lon: r.lon, alt: r.alt, p1: 0 }));
-    if (!confirm(`Araca yazılacak:\n• ${G.fence.length} fence şekli (${fence.length} öğe)\n• ${G.rally.length} rally noktası\n\nBoş olanlar araçta SİLİNİR. Devam edilsin mi?`)) return "İptal edildi";
+    if (!confirm(tt("To be written to the vehicle:\n• {fence} fence shapes ({fence2} items)\n• {rally} rally points\n\nEmpty lists are DELETED on the vehicle. Continue?", { fence: G.fence.length, fence2: fence.length, rally: G.rally.length }))) return tt("Cancelled");
     const a = await api("/api/flight/fence", { method: "POST", body: { items: fence }, timeout: 60000 });
     const b = await api("/api/flight/rally", { method: "POST", body: { items: rally }, timeout: 60000 });
-    if (a.verified === false || b.verified === false) throw new Error("Yazıldı ama araçtan geri okunan farklı — yeniden okuyup kontrol edin");
+    if (a.verified === false || b.verified === false) throw new Error(tt("Written, but what was read back from the vehicle is different — read again and check"));
     const warn = [...(a.warnings || []), ...(b.warnings || [])];
     const off = Number(P.params.FENCE_ENABLE ?? 1) === 0 && fence.length;
-    return `Fence ve rally araca yazıldı ve doğrulandı${warn.length ? ` — Uyarı: ${warn.join(" · ")}` : ""}${off ? " — DİKKAT: FENCE_ENABLE kapalı, fence etkin değil" : ""}`;
+    return `${tt("Fence and rally written to the vehicle and verified")}${warn.length ? ` ${tt("— Warning:")} ${warn.join(" · ")}` : ""}${off ? tt(" — ATTENTION: FENCE_ENABLE is off, the fence is not active") : ""}`;
   });
 
-  // ---------------------------------------------------------------- fence parametreleri
+  // ---------------------------------------------------------------- fence parameters
   const P = { params: {}, meta: {} };
   const FP = ["FENCE_ENABLE", "FENCE_TYPE", "FENCE_ACTION", "FENCE_RADIUS", "FENCE_ALT_MAX", "FENCE_ALT_MIN", "FENCE_MARGIN"];
-  const TYPE_BITS = [[1, "Max irtifa"], [2, "Daire (ev merkezli)"], [4, "Çokgen/daireler"], [8, "Min irtifa"]];
+  const TYPE_BITS = [[1, tt("Max altitude")], [2, tt("Circle (around home)")], [4, tt("Polygons/circles")], [8, tt("Min altitude")]];
   async function loadParams() {
-    if (!S.st?.connected || !S.st?.params_complete) { $("#geo-params").innerHTML = `<div class="help">Araç bağlı değil / parametreler okunuyor.</div>`; return; }
+    if (!S.st?.connected || !S.st?.params_complete) { $("#geo-params").innerHTML = `<div class="help">${tt("Vehicle not connected / parameters are being read.")}</div>`; return; }
     try {
       const list = await api("/api/vehicle/params", { timeout: 20000 });
       for (const p of list) if (FP.includes(p.name)) { P.params[p.name] = p.value; P.meta[p.name] = p; }
@@ -228,15 +229,15 @@ export function initGeo(C) {
   }
   function renderParams() {
     const p = P.params;
-    if (!("FENCE_ENABLE" in p)) { $("#geo-params").innerHTML = `<div class="help">Bu araçta fence parametreleri yok.</div>`; return; }
+    if (!("FENCE_ENABLE" in p)) { $("#geo-params").innerHTML = `<div class="help">${tt("This vehicle has no fence parameters.")}</div>`; return; }
     const act = P.meta.FENCE_ACTION?.v || {};
     const field = (n, kind, lab) => n in p ? `<label class="row">${lab} (<span>${uLabel(kind)}</span>) <input type="number" data-fp="${n}" data-kind="${kind}" value="${esc(+fmtU(kind, p[n], 1))}"></label>` : "";
     $("#geo-params").innerHTML = `
-      <label class="row chk"><input type="checkbox" data-fp="FENCE_ENABLE" ${p.FENCE_ENABLE ? "checked" : ""}> Fence etkin (FENCE_ENABLE)</label>
+      <label class="row chk"><input type="checkbox" data-fp="FENCE_ENABLE" ${p.FENCE_ENABLE ? "checked" : ""}> ${tt("Fence enabled (FENCE_ENABLE)")}</label>
       <div class="bits">${TYPE_BITS.map(([b, l]) => `<label class="chk"><input type="checkbox" data-bit="${b}" ${(p.FENCE_TYPE & b) ? "checked" : ""}> ${l}</label>`).join("")}</div>
-      <label class="row">İhlalde <select data-fp="FENCE_ACTION">${Object.entries(act).map(([k, v]) => `<option value="${esc(k)}" ${Number(k) === p.FENCE_ACTION ? "selected" : ""}>${esc(v)}</option>`).join("")}</select></label>
-      ${field("FENCE_RADIUS", "dist", "Daire yarıçapı")}${field("FENCE_ALT_MAX", "alt", "Max irtifa")}${field("FENCE_ALT_MIN", "alt", "Min irtifa")}${field("FENCE_MARGIN", "dist", "Pay")}
-      <button class="primary small wide" id="geo-params-write">Fence ayarlarını yaz</button>`;
+      <label class="row">${tt("On breach")} <select data-fp="FENCE_ACTION">${Object.entries(act).map(([k, v]) => `<option value="${esc(k)}" ${Number(k) === p.FENCE_ACTION ? "selected" : ""}>${esc(v)}</option>`).join("")}</select></label>
+      ${field("FENCE_RADIUS", "dist", tt("Circle radius"))}${field("FENCE_ALT_MAX", "alt", tt("Max altitude"))}${field("FENCE_ALT_MIN", "alt", tt("Min altitude"))}${field("FENCE_MARGIN", "dist", tt("Margin"))}
+      <button class="primary small wide" id="geo-params-write">${tt("Write fence settings")}</button>`;
   }
   $("#geo-params").addEventListener("click", (e) => {
     if (e.target.id !== "geo-params-write") return;
@@ -246,14 +247,14 @@ export function initGeo(C) {
     if (box.querySelector('[data-fp="FENCE_ACTION"]')) want.FENCE_ACTION = Number(box.querySelector('[data-fp="FENCE_ACTION"]').value);
     for (const el of box.querySelectorAll("input[data-kind]")) want[el.dataset.fp] = toSI(el.dataset.kind, el.value);
     const changes = Object.entries(want).filter(([n, v]) => n in P.params && Number.isFinite(v) && Math.abs(v - P.params[n]) > 1e-6);
-    if (!changes.length) return toast("Değişiklik yok", "ok");
+    if (!changes.length) return toast(tt("No changes"), "ok");
     if (want.FENCE_ENABLE && (want.FENCE_TYPE & 4) && !G.fence.some((s) => s.type !== "return"))
-      toast("Uyarı: çokgen/daire fence türü açık ama araca yazılmış şekil yoksa yalnız diğer türler çalışır", "err");
-    if (!confirm(`Fence ayarları yazılacak:\n\n${changes.map(([n, v]) => `${n}: ${+P.params[n].toFixed(2)} → ${+v.toFixed(2)}`).join("\n")}\n\nOnaylıyor musunuz?`)) return;
+      toast(tt("Warning: the polygon/circle fence type is on, but if no shape is written to the vehicle only the other types work"), "err");
+    if (!confirm(`${tt("Fence settings to be written:\n\n")}${changes.map(([n, v]) => `${n}: ${+P.params[n].toFixed(2)} → ${+v.toFixed(2)}`).join("\n")}${tt("\n\nDo you confirm?")}`)) return;
     act(async () => {
       for (const [name, value] of changes) { const r = await api("/api/vehicle/param", { method: "POST", body: { name, value } }); P.params[name] = r.value; }
       renderParams();
-      return `${changes.length} fence parametresi yazıldı`;
+      return tt("{changes} fence parameters written", { changes: changes.length });
     });
   });
   document.querySelector(".geo-params").addEventListener("toggle", (e) => { if (e.target.open) loadParams(); });

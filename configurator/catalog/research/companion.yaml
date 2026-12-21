@@ -7,7 +7,7 @@ presets:
     values: {port: TELEM2, protocol: 2, baud: 921}
     sources:
       - https://ardupilot.org/dev/docs/raspberry-pi-via-mavlink.html
-    notes: "raspi-config: seri konsol kapalı, seri donanım açık. SERIAL2_PROTOCOL=2, SERIAL2_BAUD=921 (ArduPilot belgesi)."
+    notes: "raspi-config: serial console off, serial hardware on. SERIAL2_PROTOCOL=2, SERIAL2_BAUD=921 (ArduPilot documentation)."
 
   - id: raspberry_pi_5
     name: Raspberry Pi 5 (UART)
@@ -17,18 +17,18 @@ presets:
     verify: true
     sources:
       - https://ardupilot.org/dev/docs/raspberry-pi-via-mavlink.html
-    notes: "ArduPilot sayfası Pi 5'e özel not içermiyor; Pi 4 ayarları varsayıldı. UART cihaz adını doğrula."
+    notes: "The ArduPilot page has no note specific to the Pi 5; Pi 4 settings assumed. Verify the UART device name."
 
   - id: jetson_orin_nano
     name: NVIDIA Jetson Orin Nano (UART)
     vendor: NVIDIA
-    specs: {uart: "/dev/ttyTHS* (carrier'a göre)"}
+    specs: {uart: "/dev/ttyTHS* (depends on the carrier)"}
     values: {port: TELEM2, protocol: 2, baud: 921}
     verify: true
     sources:
       - https://ardupilot.org/dev/docs/companion-computer-nvidia-tx2.html
       - https://ardupilot.org/dev/docs/raspberry-pi-via-mavlink.html
-    notes: "ArduPilot TX2 sayfası SERIAL2_BAUD=1500 (1.5M) kullanır; Orin için 921600 güvenli seçim. 1.5M isteniyorsa baud=1500 ve iki tarafta aynı."
+    notes: "The ArduPilot TX2 page uses SERIAL2_BAUD=1500 (1.5M); 921600 is a safe choice for Orin. For 1.5M set baud=1500 and the same on both sides."
 
   - id: jetson_orin_nx
     name: NVIDIA Jetson Orin NX (UART)
@@ -37,17 +37,17 @@ presets:
     verify: true
     sources:
       - https://ardupilot.org/dev/docs/companion-computer-nvidia-tx2.html
-    notes: "Orin Nano ile aynı; TX2 belgesi 1500 önerir."
+    notes: "Same as Orin Nano; the TX2 documentation recommends 1500."
 
   - id: holybro_pixhawk_rpi_cm4_baseboard
     name: Holybro Pixhawk RPi CM4 Baseboard
     vendor: Holybro
-    specs: {link: "TELEM2 dahili olarak CM4 UART'ına bağlı (GPIO14/15, CTS/RTS GPIO16/17)", alt: Ethernet}
+    specs: {link: "TELEM2 is internally wired to the CM4 UART (GPIO14/15, CTS/RTS GPIO16/17)", alt: Ethernet}
     values: {port: TELEM2, protocol: 2, baud: 921}
     verify: true
     sources:
       - https://docs.px4.io/main/en/companion_computer/holybro_pixhawk_rpi_cm4_baseboard.html
-    notes: "Kaynak PX4 belgesi (921600, /dev/serial0). ArduPilot için SERIAL2_PROTOCOL=2, SERIAL2_BAUD=921. Alternatif: Ethernet kablosu."
+    notes: "Source is the PX4 documentation (921600, /dev/serial0). For ArduPilot SERIAL2_PROTOCOL=2, SERIAL2_BAUD=921. Alternative: Ethernet cable."
 
   - id: ark_jetson_carrier
     name: ARK Jetson PAB Carrier
@@ -57,7 +57,7 @@ presets:
     verify: true
     sources:
       - https://docs.arkelectron.com/flight-controller/ark-jetson-pab-carrier
-    notes: "FC-Jetson iç bağlantısı (UART/USB/Ethernet) ve hangi TELEM portu olduğu doğrulanamadı; carrier belgesine bak."
+    notes: "The internal FC-Jetson link (UART/USB/Ethernet) and which TELEM port it uses could not be verified; check the carrier documentation."
 
   - id: khadas_vim
     name: Khadas VIM (UART)
@@ -66,7 +66,7 @@ presets:
     verify: true
     sources:
       - https://ardupilot.org/dev/docs/raspberry-pi-via-mavlink.html
-    notes: "Genel Linux SBC; ArduPilot'a özel sayfa yok. RPi ayarları örnek alındı."
+    notes: "Generic Linux SBC; no dedicated ArduPilot page. Based on the RPi settings."
 
   - id: radxa_rock
     name: Radxa ROCK / Zero (UART)
@@ -75,14 +75,14 @@ presets:
     verify: true
     sources:
       - https://ardupilot.org/dev/docs/raspberry-pi-via-mavlink.html
-    notes: "Genel Linux SBC; ArduPilot'a özel sayfa yok."
+    notes: "Generic Linux SBC; no dedicated ArduPilot page."
 
   - id: ros2_dds_serial
-    name: ROS 2 (DDS XRCE, seri)
-    vendor: Genel
+    name: "ROS 2 (DDS XRCE, serial)"
+    vendor: "Generic"
     values: {port: TELEM2, protocol: 45}
     need_input: [baud]
     verify: true
     sources:
       - https://ardupilot.org/dev/docs/ros2.html
-    notes: "SERIALn_PROTOCOL=45, DDS_ENABLE=1; baud micro-ROS agent ile aynı olmalı. DDS desteği her firmware derlemesinde olmayabilir (custom build gerekebilir)."
+    notes: "SERIALn_PROTOCOL=45, DDS_ENABLE=1; the baud rate must match the micro-ROS agent. DDS support may not be in every firmware build (a custom build may be needed)."

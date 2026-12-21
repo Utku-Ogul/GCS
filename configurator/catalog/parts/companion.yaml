@@ -1,18 +1,18 @@
 id: companion
-title: Görev Bilgisayarı
+title: "Companion Computer"
 required: false
 max_instances: 1
 fields:
-  - {id: port, label: Seri port, type: port, default: TELEM2}
-  - {id: protocol, label: Protokol, type: select, default: 2, options: [
+  - {id: port, label: "Serial port", type: port, default: TELEM2}
+  - {id: protocol, label: "Protocol", type: select, default: 2, options: [
       {value: 2, label: MAVLink2 (MAVROS / pymavlink)}, {value: 45, label: DDS XRCE (ROS 2)}]}
   - {id: baud, label: Baud, type: select, default: 921, options: [
       {value: 115, label: "115200"}, {value: 460, label: "460800"}, {value: 921, label: "921600"}, {value: 1500, label: "1.5M"}]}
-  # --- gelişmiş
-  - {id: ser_options, label: "Port seçenekleri", type: bitmask, default: null, advanced: true, param: "SERIAL{s}_OPTIONS", bits: [
-      {bit: 0, label: "RX ters"}, {bit: 1, label: "TX ters"}, {bit: 2, label: "Yarı çift yönlü"}, {bit: 3, label: "TX/RX takas"},
-      {bit: 8, label: "RX DMA kapalı"}, {bit: 9, label: "TX DMA kapalı"}]}
-  - {id: dds_enable, label: "DDS (ROS 2) etkin", type: select, default: null, advanced: true, param: DDS_ENABLE, show_if: {protocol: 45}, options: [
-      {value: 0, label: Kapalı}, {value: 1, label: Açık}]}
+  # --- advanced
+  - {id: ser_options, label: "Port options", type: bitmask, default: null, advanced: true, param: "SERIAL{s}_OPTIONS", bits: [
+      {bit: 0, label: "RX inverted"}, {bit: 1, label: "TX inverted"}, {bit: 2, label: "Half duplex"}, {bit: 3, label: "TX/RX swap"},
+      {bit: 8, label: "RX DMA off"}, {bit: 9, label: "TX DMA off"}]}
+  - {id: dds_enable, label: "DDS (ROS 2) enabled", type: select, default: null, advanced: true, param: DDS_ENABLE, show_if: {protocol: 45}, options: [
+      {value: 0, label: "Off"}, {value: 1, label: "On"}]}
 presets:
   - {id: jetson, name: NVIDIA Jetson (UART), values: {port: TELEM2, protocol: 2, baud: 921}, sources: []}

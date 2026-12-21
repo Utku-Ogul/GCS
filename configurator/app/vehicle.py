@@ -1,9 +1,9 @@
-"""MAVLink üzerinden araç bağlantısı: parametre okuma, doğrulamalı yazma, yeniden başlatma.
+"""Vehicle link over MAVLink: reading parameters, verified writing, rebooting.
 
-Bağlantı adresi örnekleri (pymavlink formatı):
-    udpin:0.0.0.0:14551        SITL / mavlink-router çıkışı (QGC 14550'yi kullanırken)
-    tcp:127.0.0.1:5762         SITL ikinci seri port
-    /dev/ttyACM0               USB (baud ayrıca verilir)
+Example connection addresses (pymavlink format):
+    udpin:0.0.0.0:14551        SITL / mavlink-router output (while QGC uses 14550)
+    tcp:127.0.0.1:5762         SITL second serial port
+    /dev/ttyACM0               USB (baud is given separately)
 """
 from __future__ import annotations
 
@@ -21,21 +21,22 @@ os.environ.setdefault("MAVLINK20", "1")
 from pymavlink import mavutil  # noqa: E402
 
 from . import paramfile, versions  # noqa: E402
+from .i18n import _, start_thread
 
 _CTRL = {i: " " for i in range(32)} | {127: " "}
 
 
 def clean_text(t) -> str:
-    """Araçtan gelen metin: NUL dolgusunu at, kontrol karakterlerini (satır sonu dahil) boşluk yap."""
+    """Text from the vehicle: strip the NUL padding, turn control characters (including line ends) into spaces."""
     if isinstance(t, (bytes, bytearray)):
         t = bytes(t).decode("utf-8", "replace")
     return str(t).rstrip("\x00").translate(_CTRL).strip()
 
 
-# MAVLink2 imzalama anahtarları: proje dışında, yalnız sahibine okunur dosyada (araç sysid -> 32 bayt hex)
+# MAVLink2 signing keys: outside the project, in a file readable only by the owner (vehicle sysid -> 32 byte hex)
 SIGNING_FILE = Path(os.environ.get("GCS_SIGNING_FILE",
                                    Path.home() / ".config" / "gcs-configurator" / "signing_keys.json"))
-UNSIGNED_OK = {mavutil.mavlink.MAVLINK_MSG_ID_RADIO_STATUS}   # SiK telemetri radyosu kendi paketini imzalayamaz
+UNSIGNED_OK = {mavutil.mavlink.MAVLINK_MSG_ID_RADIO_STATUS}   # a SiK telemetry radio cannot sign its own packets
 
 
 def load_signing_keys() -> dict[str, str]:
@@ -55,21 +56,21 @@ def save_signing_keys(keys: dict[str, str]) -> None:
 
 
 def signing_timestamp() -> int:
-    """MAVLink imza zaman damgası: 1 Ocak 2015'ten beri 10 µs birimi."""
+    """MAVLink signing timestamp: units of 10 µs since 1 January 2015."""
     return int((max(time.time(), 1420070400) - 1420070400) * 100_000)
 
 
 def packet_signed(msg) -> bool:
-    """Anahtarsız da çalışır: MAVLink2 başlığındaki 'imzalı' bayrağı."""
+    """Works without a key: the 'signed' flag in the MAVLink2 header."""
     buf = getattr(msg, "_msgbuf", None)
     return bool(getattr(msg, "_signed", False)) or bool(buf and len(buf) > 2 and buf[0] == 0xFD and buf[2] & 0x01)
 
 
-SOURCE_SYSTEM = 254          # QGC 255 kullanır; çakışmasın
+SOURCE_SYSTEM = 254          # QGC uses 255; avoid a clash
 SOURCE_COMPONENT = 190       # MAV_COMP_ID_MISSIONPLANNER
 BACKUP_DIR = Path(__file__).resolve().parent.parent / "backups"
 
-# Önce yazılırsa alt parametreleri görünür hale getiren "anahtar" parametreler
+# "Switch" parameters that make their sub-parameters visible when written first
 ENABLERS = ("BATT_MONITOR", "CAN_P1_DRIVER", "CAN_D1_PROTOCOL", "INS_HNTCH_ENABLE",
             "RNGFND1_TYPE", "GPS1_TYPE", "GPS_TYPE", "FENCE_ENABLE", "FRAME_CLASS")
 
@@ -91,7 +92,7 @@ class WriteJob:
     id: str
     total: int
     state: str = "running"          # running | done | failed
-    phase: str = "başlıyor"
+    phase: str = field(default_factory=lambda: _("starting"))
     done: int = 0
     results: list[dict] = field(default_factory=list)
     backup: str | None = None
@@ -109,13 +110,13 @@ class Vehicle:
         self._reader: threading.Thread | None = None
         self._stop = threading.Event()
         self._cv = threading.Condition()
-        self._op_lock = threading.Lock()      # aynı anda tek param işlemi
+        self._op_lock = threading.Lock()      # one parameter operation at a time
         self.reset_state()
         self.jobs: dict[str, WriteJob] = {}
         self.hooks: list = []
-        self.always_heartbeat = False         # operatörsüz betik/test kullanımı için (varsayılan kapalı)
+        self.always_heartbeat = False         # for scripts/tests without an operator (off by default)
 
-    # ------------------------------------------------------------------ durum
+    # ------------------------------------------------------------------ status
     def reset_state(self) -> None:
         self.target_system = 0
         self.target_component = 0
@@ -131,9 +132,9 @@ class Vehicle:
         self.param_seq: dict[str, int] = {}
         self._seq = 0
         self.statustext: list[str] = []
-        self.other_gcs: dict[int, float] = {}      # bağlantıda görülen başka GCS'ler (sysid -> son görülme)
-        self.signing_active = False                  # giden paketleri imzalıyor ve imzasızı reddediyoruz
-        self.vehicle_signed = False                  # aracın son heartbeat'i imzalı mıydı
+        self.other_gcs: dict[int, float] = {}      # other GCSs seen on the link (sysid -> last seen)
+        self.signing_active = False                  # we sign outgoing packets and reject unsigned ones
+        self.vehicle_signed = False                  # was the vehicle's last heartbeat signed
         self.signing_key_stored = False
 
     @property
@@ -141,7 +142,7 @@ class Vehicle:
         return self.conn is not None and time.monotonic() - self.last_heartbeat < 5
 
     def link_age(self) -> float | None:
-        """Araçtan son heartbeat'ten bu yana geçen süre (monotonik saat; sistem saati atlamalarından etkilenmez)."""
+        """Time since the last heartbeat from the vehicle (monotonic clock; not affected by system clock jumps)."""
         return None if not self.last_heartbeat else round(time.monotonic() - self.last_heartbeat, 2)
 
     def other_gcs_ids(self) -> list[int]:
@@ -164,7 +165,7 @@ class Vehicle:
             "signing": self.signing_status(),
         }
 
-    # ------------------------------------------------------------- MAVLink2 imzalama
+    # ------------------------------------------------------------- MAVLink2 signing
     def signing_status(self) -> dict:
         sig = getattr(getattr(self.conn, "mav", None), "signing", None)
         return {
@@ -179,7 +180,7 @@ class Vehicle:
         return msg_id in UNSIGNED_OK
 
     def _apply_signing(self) -> None:
-        """Bu araç için kayıtlı anahtar varsa: giden paketleri imzala, gelen imzasız paketleri reddet."""
+        """If a key is stored for this vehicle: sign outgoing packets and reject unsigned incoming ones."""
         key = load_signing_keys().get(str(self.target_system))
         self.signing_key_stored = bool(key)
         if key and self.conn:
@@ -189,14 +190,14 @@ class Vehicle:
             self.signing_active = True
 
     def enable_signing(self, timeout: float = 6.0) -> None:
-        """Yeni anahtar üret, araca SETUP_SIGNING ile gönder, yerelde etkinleştir, araçtan imzalı paket gelince doğrula.
-        ArduPilot anahtarı yalnız güvenli kanaldan (USB / zaten imzalı bağlantı) kabul eder."""
+        """Creates a new key, sends it to the vehicle with SETUP_SIGNING, enables it locally and verifies that signed packets arrive.
+        ArduPilot accepts the key only over a secure channel (USB / an already signed link)."""
         if not self.connected:
-            raise VehicleError("Araç bağlı değil")
+            raise VehicleError(_("Vehicle not connected"))
         if self.armed:
-            raise VehicleError("Araç ARM durumda: imzalama yalnız yerde ayarlanır")
+            raise VehicleError(_("The vehicle is ARMED: signing can only be set up on the ground"))
         if not hasattr(self.conn, "setup_signing"):
-            raise VehicleError("Bu bağlantı türü MAVLink2 imzalamayı desteklemiyor")
+            raise VehicleError(_("This connection type does not support MAVLink2 signing"))
         key = secrets.token_bytes(32)
         ts = signing_timestamp()
         self.conn.mav.setup_signing_send(self.target_system, self.target_component, key, ts)
@@ -211,7 +212,7 @@ class Vehicle:
         with self._cv:
             self.vehicle_signed = False
         if not self._wait(lambda: self.vehicle_signed and self.conn.mav.signing.goodsig_count > 0, timeout):
-            # araç anahtarı almadı: geri al ki kendimizi kilitlemeyelim
+            # the vehicle did not take the key: roll back so we do not lock ourselves out
             if old:
                 keys[str(self.target_system)] = old
             else:
@@ -222,23 +223,24 @@ class Vehicle:
             self.signing_key_stored = bool(old)
             if old:
                 self._apply_signing()
-            raise VehicleError("Araç imzalı paket göndermedi — anahtarı kabul etmedi. İlk kurulumu USB ile yapın.")
+            raise VehicleError(_("The vehicle did not send a signed packet — it did not accept the key. Do the first setup "
+                                 "over USB."))
 
     def disable_signing(self, timeout: float = 6.0) -> None:
-        """Araçtaki anahtarı sıfırla (tamamı sıfır anahtar = imzalama kapalı), sonra yerel anahtarı sil."""
+        """Resets the key on the vehicle (an all-zero key = signing off), then deletes the local key."""
         if not self.connected:
-            raise VehicleError("Araç bağlı değil")
+            raise VehicleError(_("Vehicle not connected"))
         if self.armed:
-            raise VehicleError("Araç ARM durumda: imzalama yalnız yerde değiştirilir")
+            raise VehicleError(_("The vehicle is ARMED: signing can only be changed on the ground"))
         if not hasattr(self.conn, "setup_signing"):
-            raise VehicleError("Bu bağlantı türü MAVLink2 imzalamayı desteklemiyor")
+            raise VehicleError(_("This connection type does not support MAVLink2 signing"))
         sig = self.conn.mav.signing
-        sig.allow_unsigned_callback = lambda mav, msg_id: True    # araç imzayı bırakınca bağlantı kopmasın
-        self.conn.mav.setup_signing_send(self.target_system, self.target_component, bytes(32), 0)   # imzalı gider
+        sig.allow_unsigned_callback = lambda mav, msg_id: True    # keep the link up when the vehicle stops signing
+        self.conn.mav.setup_signing_send(self.target_system, self.target_component, bytes(32), 0)   # this one is sent signed
         ok = self._wait(lambda: not self.vehicle_signed, timeout)
         if not ok:
             sig.allow_unsigned_callback = self._allow_unsigned
-            raise VehicleError("Araç imzalamayı kapatmadı — anahtar yerelde korunuyor")
+            raise VehicleError(_("The vehicle did not turn signing off — the local key is kept"))
         self.conn.disable_signing()
         self.signing_active = False
         keys = load_signing_keys()
@@ -246,7 +248,7 @@ class Vehicle:
         save_signing_keys(keys)
         self.signing_key_stored = False
 
-    # ------------------------------------------------------------- bağlantı
+    # ------------------------------------------------------------- connection
     def connect(self, url: str, baud: int = 115200, timeout: float = 10.0) -> None:
         self.disconnect()
         self.reset_state()
@@ -259,7 +261,7 @@ class Vehicle:
         self._reader.start()
         if not self._wait(lambda: self.target_system != 0, timeout):
             self.disconnect()
-            raise VehicleError(f"{url}: {timeout:.0f} sn içinde otopilot heartbeat'i gelmedi")
+            raise VehicleError(_("{url}: no autopilot heartbeat within {timeout:.0f} s", url=url, timeout=timeout))
         self._apply_signing()
         self._request_version()
 
@@ -290,8 +292,8 @@ class Vehicle:
         last_hb_sent = 0.0
         while not self._stop.is_set():
             now = time.monotonic()
-            # GCS heartbeat'i yalnız bir operatör ekranı izlerken gönderilir. Tarayıcı kapanır/ağ koparsa
-            # heartbeat kesilir ve araçtaki GCS failsafe'i (FS_GCS_ENABLE) devreye girebilir.
+            # The GCS heartbeat is sent only while an operator screen is watching. If the browser closes or the network drops
+            # the heartbeat stops and the GCS failsafe on the vehicle (FS_GCS_ENABLE) can act.
             if now - last_hb_sent > 1.0 and (PRESENCE.active() or self.always_heartbeat):
                 try:
                     self.conn.mav.heartbeat_send(mavutil.mavlink.MAV_TYPE_GCS,
@@ -348,7 +350,7 @@ class Vehicle:
                 for hook in self.hooks:
                     try:
                         hook(msg)
-                    except Exception:   # telemetri ayrıştırma hatası bağlantıyı düşürmemeli
+                    except Exception:   # a telemetry parsing error must not drop the link
                         pass
             self._cv.notify_all()
 
@@ -361,11 +363,11 @@ class Vehicle:
 
     def _require(self, allow_armed: bool = False) -> None:
         if not self.connected:
-            raise VehicleError("Araç bağlı değil")
+            raise VehicleError(_("Vehicle not connected"))
         if self.armed and not allow_armed:
-            raise VehicleError("Araç ARM durumda: parametre yazma ve yeniden başlatma engellendi")
+            raise VehicleError(_("The vehicle is ARMED: writing parameters and rebooting are blocked"))
 
-    # ------------------------------------------------------------ parametreler
+    # ------------------------------------------------------------ parameters
     def fetch_params(self, timeout: float = 60.0) -> int:
         self._require(allow_armed=True)
         with self._op_lock:
@@ -379,7 +381,7 @@ class Vehicle:
                 self.conn.mav.param_request_list_send(self.target_system, self.target_component)
                 end = time.monotonic() + timeout
                 for _attempt in range(4):
-                    # Akış durana kadar bekle (1.5 sn yeni mesaj gelmezse)
+                    # Wait until the stream stops (no new message for 1.5 s)
                     while time.monotonic() < end:
                         before = self._seq
                         self._wait(lambda b=before: self._seq != b, 1.5)
@@ -396,15 +398,15 @@ class Vehicle:
                             self.target_system, self.target_component, b"", i)
                 missing = self.param_count - len(self.param_indexes)
                 if not self.param_count or missing > 0:
-                    raise VehicleError(f"Parametre listesi eksik indi ({len(self.params)}/{self.param_count})")
+                    raise VehicleError(_("The parameter list arrived incomplete ({params}/{param_count})", params=len(self.params), param_count=self.param_count))
                 return len(self.params)
             finally:
                 self.params_loading = False
 
     def set_param(self, name: str, value: float, retries: int = 3, timeout: float = 1.5) -> float:
-        """Parametreyi yazar ve araçtan dönen değerle doğrular. Doğrulanan değeri döner."""
+        """Writes the parameter and verifies it against the value the vehicle reports. Returns the verified value."""
         ptype = self.param_types.get(name, mavutil.mavlink.MAV_PARAM_TYPE_REAL32)
-        for _ in range(retries):
+        for _i in range(retries):
             seq0 = self.param_seq.get(name, 0)
             self.conn.mav.param_set_send(self.target_system, self.target_component,
                                          name.encode(), float(value), ptype)
@@ -412,9 +414,9 @@ class Vehicle:
                 got = self.params[name]
                 if same_value(got, value):
                     return got
-                # ArduPilot değeri reddetti/yuvarladı: tekrar denemenin anlamı yok
-                raise VehicleError(f"{name}: {value:g} yazıldı, araç {got:g} döndürdü")
-        raise VehicleError(f"{name}: araçtan onay gelmedi")
+                # ArduPilot rejected/rounded the value: retrying makes no sense
+                raise VehicleError(_("{name}: wrote {v:g}, the vehicle returned {got:g}", name=name, v=value, got=got))
+        raise VehicleError(_("{name}: no confirmation from the vehicle", name=name))
 
     def reboot(self) -> None:
         self._require()
@@ -424,31 +426,31 @@ class Vehicle:
         with self._cv:
             self.params.clear()
             self.param_count = 0
-            self.last_heartbeat = 0  # heartbeat yeniden gelene kadar "bağlı değil"
+            self.last_heartbeat = 0  # "not connected" until the heartbeat returns
 
     def backup(self) -> Path:
         BACKUP_DIR.mkdir(parents=True, exist_ok=True)
         path = BACKUP_DIR / f"{time.strftime('%Y%m%d-%H%M%S')}_sys{self.target_system}.param"
-        header = f"Yedek: sistem {self.target_system}, ArduCopter {self.fw_version or '?'}"
+        header = f"Backup: system {self.target_system}, ArduCopter {self.fw_version or '?'}"
         path.write_text(paramfile.dumps(self.params, header), encoding="utf-8")
-        path.chmod(0o600)                    # yedek parametre dosyası yalnız sahibine açık
+        path.chmod(0o600)                    # the backup parameter file is readable only by the owner
         return path
 
-    # ------------------------------------------------------------ toplu yazma
+    # ------------------------------------------------------------ bulk write
     def start_write(self, wanted: list[dict]) -> WriteJob:
-        """wanted: [{"name", "value", "bits"?}]  -> arka planda yazma işi başlatır."""
+        """wanted: [{"name", "value", "bits"?}]  -> starts a write job in the background."""
         self._require()
         job = WriteJob(id=uuid.uuid4().hex[:8], total=len(wanted))
         self.jobs[job.id] = job
-        threading.Thread(target=self._run_write, args=(job, wanted), daemon=True).start()
+        start_thread(self._run_write, job, wanted)
         return job
 
     def _run_write(self, job: WriteJob, wanted: list[dict]) -> None:
         try:
             if not self.params or len(self.params) < self.param_count:
-                job.phase = "parametreler okunuyor"
+                job.phase = _("reading parameters")
                 self.fetch_params()
-            job.phase = "yedek alınıyor"
+            job.phase = _("making a backup")
             job.backup = str(self.backup())
 
             meta_ver = versions.closest_version(self.fw_version)
@@ -457,12 +459,12 @@ class Vehicle:
             results: dict[str, dict] = {}
 
             for round_no in range(2):
-                job.phase = "yazılıyor" if round_no == 0 else "yeni görünen parametreler yazılıyor"
+                job.phase = _("writing") if round_no == 0 else _("writing newly visible parameters")
                 still_missing = []
                 for p in pending:
                     name = p["name"]
                     if self.armed:
-                        raise VehicleError("Yazma sırasında araç ARM edildi, durduruldu")
+                        raise VehicleError(_("The vehicle was ARMED during writing, stopped"))
                     if name not in self.params:
                         still_missing.append(p)
                         continue
@@ -486,8 +488,8 @@ class Vehicle:
                 pending = still_missing
                 if not pending:
                     break
-                # Etkinleştirilen grupların alt parametreleri (ör. INS_HNTCH_*) listeye girmiş olabilir
-                job.phase = "parametre listesi tazeleniyor"
+                # Sub-parameters of the enabled groups (e.g. INS_HNTCH_*) may have joined the list
+                job.phase = _("refreshing the parameter list")
                 self.fetch_params()
 
             for p in pending:
@@ -496,11 +498,11 @@ class Vehicle:
             job.results = [results[p["name"]] for p in wanted if p["name"] in results]
             job.done = len(job.results)
             job.state = "done"
-            job.phase = "tamamlandı"
+            job.phase = _("finished")
         except Exception as e:  # noqa: BLE001
             job.state = "failed"
             job.error = str(e)
-            job.phase = "hata"
+            job.phase = _("error")
 
 
 VEHICLE = Vehicle()

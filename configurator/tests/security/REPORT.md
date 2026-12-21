@@ -1,59 +1,59 @@
-# GCS güvenlik değerlendirmesi — 2026-12-13
+# GCS security assessment — 2026-12-13
 
-Kaynaklar:
-- kırmızı takım ajanı (Claude Opus, kodu okuyup yerel sunucuya + SITL'e saldırdı);
-- Codex saldırı kataloğu (`attacks.yaml`, kodu görmeden, 39 saldırı);
-- Codex ArduPilot entegrasyon tuzakları (`../integration/pitfalls.yaml`, kodu görmeden, 35 madde);
+Sources:
+- red team agent (Claude Opus; read the code and attacked the local server + SITL);
+- Codex attack catalog (`attacks.yaml`, without seeing the code, 39 attacks);
+- Codex ArduPilot integration pitfalls (`../integration/pitfalls.yaml`, without seeing the code, 35 items);
 - Schemathesis API fuzzing (`tests/test_fuzz_api.py`);
-- Bandit (kod) ve pip-audit (bağımlılık CVE'leri);
-- SITL uçtan uca testleri.
+- Bandit (code) and pip-audit (dependency CVEs);
+- SITL end-to-end tests.
 
-Bulguların hepsi testle korunur: düzeltme geri alınırsa ilgili test kırmızıya döner.
+Fixed findings are protected by tests: if a fix is reverted, the matching test turns red.
 
-## Bulgular
+## Findings
 
-| id | seviye | bulgu | kaynak | durum | test |
+| id | severity | finding | source | status | test |
 |---|---|---|---|---|---|
-| RT-01 | kritik | `/api/flight/command` bütün uçuş korumalarını atlatıyordu. Buradan ARM, kalkış 9999 m, 111 km reposition, uçuş sonlandırma (185), paraşüt (208), motor testi (209) ve motor çıkışına servo gönderilebiliyordu | kırmızı takım | düzeltildi: izin listesi, motor çıkışı servo yasağı, bayat görüntü ve param yükleme korumaları | `redteam/test_redteam_command_endpoint.py` |
-| GF-01 | kritik | GCS failsafe hiç çalışmıyordu. Araç yalnız `SYSID_MYGCS`/`MAV_GCS_SYSID` (255) heartbeat'ini izliyor, bu GCS 254 ile konuşuyor. Yapılandırıcı da `FS_GCS_ENABLE`'ı açmıyordu | SITL testi | düzeltildi: yapılandırıcı `FS_GCS_ENABLE=1` ve `MAV_GCS_SYSID=254` yazıyor, uçuş ekranı uyumsuzlukta uyarıyor | `test_fault_scenarios.py` (SITL dahil) |
-| RT-02 | orta | Bayat görüntü koruması başlık gönderilmeyince atlanıyordu | kırmızı takım | düzeltildi: başlık yoksa bayat sayılır (güvenli modlar hariç) | `redteam/test_redteam_presence_and_view.py` |
-| RT-03 | orta | Başka sitedeki `<img>`/no-cors GET operatör varlığını tazeleyip heartbeat'i canlı tutabiliyordu | kırmızı takım | düzeltildi: yalnız `X-GCS-Request` taşıyan istek varlık sayılır | aynı dosya |
-| RT-04 | orta | Leaflet ve hls.js CDN'den SRI olmadan yükleniyordu (tedarik zinciri) | kırmızı takım + katalog | düzeltildi: SHA-384 SRI ve sabit sürüm (hls.js 1.7.5) | `redteam/test_redteam_static_web.py` |
-| RT-05 | orta | Tarayıcıda saklanan plan alanları HTML'e kaçışsız yazılıyordu (DOM XSS) | kırmızı takım | düzeltildi: `cleanPlan` ile sayısal alanlar ve `esc()` | aynı dosya |
-| FZ-01 | orta | Geçersiz sürüm metni sunucuda 500 hatası veriyordu | Schemathesis | düzeltildi | `test_fuzz_api.py` |
-| FZ-02 | orta | Güvenlik bayrakları gevşek dönüşüyordu: `{"arm":0}`, `{"confirm":1}`, `{"seq":true}` | Schemathesis | düzeltildi: bütün istek modelleri katı (strict), parametre adı deseni zorunlu | `test_fuzz_api.py` |
-| AC-01 | orta | İstek gövdesinde boyut sınırı yoktu (5 MB tamamen okunuyordu), parçalı gövde kabul ediliyordu | katalog `body_limit` | düzeltildi: 2 MB sınırı, 413/411 | `test_attack_catalog.py` |
-| AC-02 | düşük | Araç metnindeki satır sonu sahte kayıt satırı uydurabiliyordu | katalog `log_forgery` | düzeltildi: kontrol karakterleri temizleniyor | `test_attack_catalog.py` |
-| AC-03 | düşük | Kamera adresinde şema denetimi yoktu (`javascript:`, aynı köken iframe) | katalog `camera_url` | düzeltildi: yalnız http/https, kendi kökenine iframe yok | `test_attack_catalog.py` |
-| AC-04 | düşük | Yapı ve yedek dosyaları herkese okunur oluşuyordu (644) | katalog `backup_access` | düzeltildi: 0600 | `test_attack_catalog.py` |
-| IP-01 | orta | Bir komut için `IN_PROGRESS` ACK'i "tamamlandı" sayılıyordu | Codex tuzak `command_ack_state_machine` | düzeltildi: son ACK bekleniyor, gelmezse "sürüyor" | `integration/test_pitfalls.py` |
-| IP-02 | orta | Mod değişimi yalnız ACK ile başarılı sayılıyordu | Codex tuzak `vehicle_specific_modes_and_ack` | düzeltildi: HEARTBEAT'te modun değiştiği bekleniyor (SITL'de doğrulandı) | aynı |
-| IP-03 | orta | Araçta arazi verisi ve mesafe sensörü yokken arazi irtifalı (frame 10) görev kabul ediliyordu | Codex tuzak `terrain_data_availability_and_rtl` | düzeltildi: 422 | aynı |
-| IP-04 | düşük | 4.7 yeniden adlandırmaları dönüşüm tablosunda eksikti: `SYSID_THISMAV`, `RTL_ALT(_FINAL)` cm→m, `WPNAV_SPEED`→`WP_SPD`, `SRn_*`→`MAV(n+1)_*`. Kullanıcının eklediği eski adlar 4.7'de var olmayan parametreye yazılıyordu | Codex tuzak | düzeltildi: tablo ve metadata eşleşiyor, iki yönlü çeviri yapılıyor | aynı |
-| IP-05 | düşük | ACK zamanı sistem saatine bağlıydı | Codex tuzak `timesync_clock_domains` | düzeltildi: monotonik saat | aynı |
-| SG-01 | yüksek | MAVLink imzalama yoktu: yerel ağdan aynı sysid ile gönderilen imzasız paket (ör. sahte `PARAM_VALUE`) önbelleği zehirliyordu (RT-06, `udp_injection`, `link_replay`) | kırmızı takım + katalog | düzeltildi: MAVLink2 imzalama aç/kapat (araca `SETUP_SIGNING`), imzasız ve yanlış imzalı paket reddi, tekrar oynatma reddi, anahtar `~/.config/gcs-configurator` (0600), araç anahtarı kabul etmezse geri alma, uyuşmazlık uyarıları. SITL'de kanıtlandı: imzasızken sahte paket giriyor, imzalıyken reddediliyor | `security/test_signing.py` (SITL dahil) |
-| B-01 | düşük | `vehicle.py` içinde 3 yerde hata sessizce yutuluyor (`except: pass`) | Bandit | bilinçli (bağlantı döngüsü düşmesin), izleniyor | — |
+| RT-01 | critical | `/api/flight/command` bypassed all flight protections. It could send ARM, a 9999 m takeoff, a 111 km reposition, flight termination (185), parachute (208), motor test (209) and servo commands to a motor output | red team | fixed: allow list, no servo command on motor outputs, stale view and parameter loading guards | `redteam/test_redteam_command_endpoint.py` |
+| GF-01 | critical | The GCS failsafe never worked. The vehicle only watches the heartbeat of `SYSID_MYGCS`/`MAV_GCS_SYSID` (255) while this GCS talks as 254. The configurator did not enable `FS_GCS_ENABLE` either | SITL test | fixed: the configurator writes `FS_GCS_ENABLE=1` and `MAV_GCS_SYSID=254`, the flight screen warns about a mismatch | `test_fault_scenarios.py` (including SITL) |
+| RT-02 | medium | The stale view guard was skipped when the header was missing | red team | fixed: no header counts as stale (except for safe modes) | `redteam/test_redteam_presence_and_view.py` |
+| RT-03 | medium | An `<img>`/no-cors GET on another site could refresh operator presence and keep the heartbeat alive | red team | fixed: only requests with `X-GCS-Request` count as presence | same file |
+| RT-04 | medium | Leaflet and hls.js were loaded from a CDN without SRI (supply chain) | red team + catalog | fixed: SHA-384 SRI and pinned versions (hls.js 1.7.5) | `redteam/test_redteam_static_web.py` |
+| RT-05 | medium | Plan fields stored in the browser were written to HTML unescaped (DOM XSS) | red team | fixed: numeric fields through `cleanPlan`, and `esc()` | same file |
+| FZ-01 | medium | An invalid version string caused a 500 error on the server | Schemathesis | fixed | `test_fuzz_api.py` |
+| FZ-02 | medium | Safety flags were converted loosely: `{"arm":0}`, `{"confirm":1}`, `{"seq":true}` | Schemathesis | fixed: all request models are strict, a parameter name pattern is required | `test_fuzz_api.py` |
+| AC-01 | medium | There was no size limit on request bodies (5 MB was read completely) and chunked bodies were accepted | catalog `body_limit` | fixed: 2 MB limit, 413/411 | `test_attack_catalog.py` |
+| AC-02 | low | A line end in vehicle text could forge a log line | catalog `log_forgery` | fixed: control characters are cleaned | `test_attack_catalog.py` |
+| AC-03 | low | The camera address had no scheme check (`javascript:`, same-origin iframe) | catalog `camera_url` | fixed: http/https only, no iframe to our own origin | `test_attack_catalog.py` |
+| AC-04 | low | Build and backup files were created world-readable (644) | catalog `backup_access` | fixed: 0600 | `test_attack_catalog.py` |
+| IP-01 | medium | An `IN_PROGRESS` ACK for a command was counted as done | Codex pitfall `command_ack_state_machine` | fixed: waits for the final ACK, otherwise reports "in progress" | `integration/test_pitfalls.py` |
+| IP-02 | medium | A mode change was counted as successful on the ACK alone | Codex pitfall `vehicle_specific_modes_and_ack` | fixed: waits until the mode changes in HEARTBEAT (verified in SITL) | same |
+| IP-03 | medium | A mission with terrain altitude (frame 10) was accepted when the vehicle had no terrain data and no distance sensor | Codex pitfall `terrain_data_availability_and_rtl` | fixed: 422 | same |
+| IP-04 | low | 4.7 renames were missing from the translation table: `SYSID_THISMAV`, `RTL_ALT(_FINAL)` cm→m, `WPNAV_SPEED`→`WP_SPD`, `SRn_*`→`MAV(n+1)_*`. Old names added by the user were written to parameters that do not exist in 4.7 | Codex pitfall | fixed: the table matches the metadata and translates both ways | same |
+| IP-05 | low | The ACK time depended on the system clock | Codex pitfall `timesync_clock_domains` | fixed: monotonic clock | same |
+| SG-01 | high | There was no MAVLink signing: an unsigned packet sent from the local network with the same sysid (e.g. a fake `PARAM_VALUE`) poisoned the cache (RT-06, `udp_injection`, `link_replay`) | red team + catalog | fixed: MAVLink2 signing on/off (`SETUP_SIGNING` to the vehicle), unsigned and wrongly signed packets rejected, replays rejected, key in `~/.config/gcs-configurator` (0600), rollback if the vehicle does not accept the key, mismatch warnings. Proven in SITL: the fake packet gets in without signing and is rejected with it | `security/test_signing.py` (including SITL) |
+| B-01 | low | Errors are silently swallowed in 3 places in `vehicle.py` (`except: pass`) | Bandit | deliberate (so the link loop does not stop), being watched | — |
 
-## Bilinen riskler (henüz çözülmedi)
-- **İki istemci yarışı** (`client_race`): son yazan kazanır. Kontrol kilidi (lease) ve revizyon numarası yapılacaklarda.
-- **UDP seli** (`link_flood`): kaba hız sınırı yok.
+## Known risks (not solved yet)
+- **Race between two clients** (`client_race`): the last writer wins. A control lock (lease) and a revision number are on the to-do list.
+- **UDP flood** (`link_flood`): no crude rate limit.
 
-## Doğru savunulan saldırılar
-Aşağıdaki saldırılar denendi ve doğru savunuldu:
-- CSRF: başlıksız, yabancı/null Origin, text/plain ve form gövdeleri.
-- DNS rebinding ve Host varyantları: büyük harf, sonda nokta, IPv6.
-- LAN erişimi token istiyor; X-Forwarded-* başlıklarına güvenilmiyor.
-- Yapı adında klasör dışına çıkma (path traversal).
-- NaN/Inf değerler.
-- Zorlamalı disarm/reboot sihirli sayıları.
-- ARM durumunda reboot ve kalibrasyon.
-- Görev doğrulaması.
-- Başka sysid'li otopilot heartbeat'i hedefi ya da önbelleği değiştirmiyor.
-- Araç metinleri arayüzde kaçışlı gösteriliyor.
-- CORS izni verilmiyor.
+## Attacks that were defended correctly
+These attacks were tried and defended correctly:
+- CSRF: no header, foreign/null Origin, text/plain and form bodies.
+- DNS rebinding and Host variants: upper case, trailing dot, IPv6.
+- LAN access requires a token; X-Forwarded-* headers are not trusted.
+- Leaving the folder through a build name (path traversal).
+- NaN/Inf values.
+- Magic numbers for forced disarm/reboot.
+- Reboot and calibration while ARMED.
+- Mission validation.
+- A heartbeat from an autopilot with another sysid changes neither the target nor the cache.
+- Vehicle texts are shown escaped in the UI.
+- No CORS permission is given.
 
-## Çalıştırma
+## Running
 ```bash
-.venv/bin/python -m pytest -q                      # hepsi (SITL hariç)
-GCS_SITL=1 .venv/bin/python -m pytest -q -k sitl   # çalışan SITL + sunucu ile uçtan uca (failsafe + imzalama)
+.venv/bin/python -m pytest -q                      # everything (except SITL)
+GCS_SITL=1 .venv/bin/python -m pytest -q -k sitl   # end to end with a running SITL + server (failsafe + signing)
 ```

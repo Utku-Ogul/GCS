@@ -1,12 +1,13 @@
-// Görüntü birimleri (Ayarlar > Birimler). İçeride her şey SI (m, m/s) kalır ve araca SI gider;
-// dönüşüm yalnız ekranda gösterirken ve kullanıcının yazdığı kutudan okurken yapılır.
+// Display units (Settings > Units). Everything stays in SI (m, m/s) internally and SI is sent to the vehicle;
+// the conversion happens only when showing a value and when reading a box the user typed in.
+import { tt } from "./i18n.js";
 import { loadJSON, saveJSON } from "./util.js";
 
 export const UNIT_OPTS = {
-  alt: { label: "İrtifa", opts: { m: ["m", 1], ft: ["ft", 3.280839895] } },
-  dist: { label: "Mesafe", opts: { m: ["m", 1], ft: ["ft", 3.280839895] } },
-  speed: { label: "Hız", opts: { ms: ["m/s", 1], kmh: ["km/sa", 3.6], kn: ["knot", 1.943844492], mph: ["mph", 2.236936292] } },
-  vs: { label: "Dikey hız", opts: { ms: ["m/s", 1], fpm: ["ft/dk", 196.8503937] } },
+  alt: { label: tt("Altitude"), opts: { m: ["m", 1], ft: ["ft", 3.280839895] } },
+  dist: { label: tt("Distance"), opts: { m: ["m", 1], ft: ["ft", 3.280839895] } },
+  speed: { label: tt("Speed"), opts: { ms: ["m/s", 1], kmh: [tt("km/h"), 3.6], kn: ["knot", 1.943844492], mph: ["mph", 2.236936292] } },
+  vs: { label: tt("Vertical speed"), opts: { ms: ["m/s", 1], fpm: [tt("ft/min"), 196.8503937] } },
 };
 const DEF = { alt: "m", dist: "m", speed: "ms", vs: "ms" };
 const saved = loadJSON("gcs-units", {});
@@ -17,23 +18,23 @@ const f = (kind) => UNIT_OPTS[kind].opts[U[kind]][1];
 export const label = (kind) => UNIT_OPTS[kind].opts[U[kind]][0];
 export const toDisp = (kind, si) => (si === null || si === undefined || !Number.isFinite(Number(si)) ? null : Number(si) * f(kind));
 export const toSI = (kind, v) => Number(v) / f(kind);
-/** Sayı + birim yok: "12.3" (değer yoksa "—") */
+/** Number without unit: "12.3" ("—" if there is no value) */
 export const fmtU = (kind, si, d = 1) => { const v = toDisp(kind, si); return v === null ? "—" : v.toFixed(d); };
-/** Uzun mesafeler km / mi */
+/** Long distances in km / mi */
 export function fmtDist(si, d = 0) {
   if (si === null || si === undefined || !Number.isFinite(Number(si))) return "—";
   if (U.dist === "ft") return si >= 1609.344 ? `${(si / 1609.344).toFixed(2)} mi` : `${(si * 3.280839895).toFixed(d)} ft`;
   return si >= 1000 ? `${(si / 1000).toFixed(2)} km` : `${Number(si).toFixed(d)} m`;
 }
-/** data-u="alt|dist|speed|vs" kutusundan SI değer */
+/** SI value from a data-u="alt|dist|speed|vs" box */
 export const readSI = (el) => toSI(el.dataset.u, el.value);
 
-/** Birim etiketlerini (data-ul) güncelle */
+/** Update the unit labels (data-ul) */
 export function applyLabels(root = document) {
   for (const el of root.querySelectorAll("[data-ul]")) el.textContent = label(el.dataset.ul);
 }
 
-/** Birim değiştir: data-u kutularındaki değerleri yeni birime çevir, kaydet, haber ver */
+/** Change a unit: convert the values in the data-u boxes, save, notify */
 export function setUnits(patch) {
   const inputs = [...document.querySelectorAll("input[data-u]")].map((el) => [el, el.value === "" ? null : toSI(el.dataset.u, el.value)]);
   for (const [k, v] of Object.entries(patch)) if (UNIT_OPTS[k]?.opts[v]) U[k] = v;
@@ -43,7 +44,7 @@ export function setUnits(patch) {
   window.dispatchEvent(new CustomEvent("gcs-units"));
 }
 
-/** Açılışta: HTML'deki varsayılan değerler SI yazılmıştır → seçili birime çevir, etiketleri yaz */
+/** At start-up: the default values in the HTML are SI → convert to the selected unit and write the labels */
 export function initUnits() {
   for (const el of document.querySelectorAll("input[data-u]")) {
     if (el.value !== "") el.value = +toDisp(el.dataset.u, Number(el.value)).toFixed(2);

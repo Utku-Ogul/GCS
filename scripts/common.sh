@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Tüm scriptlerin ortak değişkenleri
+# Variables shared by all scripts
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck source=../config/versions.env
 source "$ROOT_DIR/config/versions.env"
-[[ -f "$ROOT_DIR/config/local.env" ]] && source "$ROOT_DIR/config/local.env"   # kişisel override (git'e girmez)
+[[ -f "$ROOT_DIR/config/local.env" ]] && source "$ROOT_DIR/config/local.env"   # personal overrides (not in git)
 
 EXTERNAL_DIR="$ROOT_DIR/external"
 QGC_DIR="$EXTERNAL_DIR/qgroundcontrol"

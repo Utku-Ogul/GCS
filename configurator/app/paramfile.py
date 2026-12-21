@@ -1,4 +1,4 @@
-"""Mission Planner / MAVProxy uyumlu .param dosyası (NAME,VALUE)."""
+"""Mission Planner / MAVProxy compatible .param file (NAME,VALUE)."""
 from __future__ import annotations
 
 

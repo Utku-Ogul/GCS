@@ -1,4 +1,5 @@
-// GCS uçuş ekranı: pencere sistemi + HUD + harita + göstergeler + eylemler
+// GCS flight screen: window system + HUD + map + gauges + actions
+import { langSwitch, translateDom, tt } from "./i18n.js";
 import { showVersion } from "./version.js";
 import { $, esc, api, setViewState, loadJSON, saveJSON } from "./util.js";
 import { Workspace, PRESETS } from "./widgets.js";
@@ -10,15 +11,17 @@ import { initParams } from "./params.js";
 import { initRc } from "./rc.js";
 import { initLogs } from "./logs.js";
 import { U, label as uLabel, fmtU, fmtDist, readSI, toDisp, initUnits } from "./units.js";
+translateDom();          // before the panels and units read the page texts
+langSwitch($("#lang"));
 initUnits();
 
 export const fmtN = (v, d = 1) => (v === null || v === undefined || Number.isNaN(Number(v)) ? "—" : Number(v).toFixed(d));
 
 const S = { view: "data", st: null, trail: [], following: true, status: {}, lastOk: 0 };
-// Sunucuya operatörün gördüğü mod + telemetri yaşı gönderilir; bayat görüntüyle verilen komut reddedilir
+// The mode the operator sees and the telemetry age are sent to the server; commands given on a stale view are rejected
 setViewState(() => ({ mode: S.st?.mode, ageMs: S.lastOk ? performance.now() - S.lastOk : null }));
 
-// ======================================================================= yardımcılar
+// ======================================================================= helpers
 function toast(text, cls = "") {
   const el = $("#toast");
   el.textContent = text; el.className = `toast ${cls}`;
@@ -27,14 +30,14 @@ function toast(text, cls = "") {
 async function act(fn, okText) {
   try {
     const r = await fn();
-    toast(typeof r === "string" ? r : okText || "Tamam", "ok");
+    toast(typeof r === "string" ? r : okText || tt("OK"), "ok");
     return r;
   } catch (e) { toast(e.message, "err"); }
 }
 const command = (cmd, params = [], okText) =>
   act(() => api("/api/flight/command", { method: "POST", body: { command: cmd, params } }), okText);
 
-// ======================================================================= pencereler
+// ======================================================================= windows
 const defs = {};
 for (const el of document.querySelectorAll("#panel-src > [data-panel]")) {
   defs[el.dataset.panel] = { title: el.dataset.title, el };
@@ -55,7 +58,7 @@ function drawHUD(t = {}, st = {}) {
   if (hud.width !== Math.round(W * dpr) || hud.height !== Math.round(H * dpr)) { hud.width = W * dpr; hud.height = H * dpr; }
   g.setTransform(dpr, 0, 0, dpr, 0, 0);
   g.clearRect(0, 0, W, H);
-  const clear = !!ws.cfg("hud").clear;          // kamera üstünde bindirme modu: gök/yer boyanmaz
+  const clear = !!ws.cfg("hud").clear;          // overlay mode on top of the camera: sky/ground are not painted
   const cx = W / 2, cy = H / 2;
   const roll = (t.roll || 0) * Math.PI / 180, pitch = t.pitch || 0;
   const ppd = H / 45;
@@ -63,7 +66,7 @@ function drawHUD(t = {}, st = {}) {
   g.save();
   g.translate(cx, cy); g.rotate(-roll); g.translate(0, pitch * ppd);
   if (!clear) {
-    g.globalAlpha = ws.cfg("hud").op ?? 1;       // pencere saydamlığı gök/yer boyasına da uygulanır
+    g.globalAlpha = ws.cfg("hud").op ?? 1;       // window transparency also applies to the sky/ground paint
     g.fillStyle = "#2f7fd6"; g.fillRect(-W * 2, -H * 3, W * 4, H * 3);
     g.fillStyle = "#7a5a2e"; g.fillRect(-W * 2, 0, W * 4, H * 3);
     g.globalAlpha = 1;
@@ -111,7 +114,7 @@ function drawHUD(t = {}, st = {}) {
   g.restore();
   g.fillStyle = "#000"; g.fillRect(cx - 22, 26, 44, 18); g.fillStyle = "#fff"; g.font = "bold 13px system-ui";
   g.textAlign = "center"; g.fillText(String(Math.round(hdg)).padStart(3, "0"), cx, 36);
-  // hedef WP yönü
+  // target WP direction
   if (t.target_bearing != null && st.mode === "AUTO") {
     const x = cx + (((t.target_bearing - hdg + 540) % 360) - 180) * pph;
     g.fillStyle = "#3ecf8e"; g.beginPath(); g.moveTo(x, 26); g.lineTo(x - 5, 18); g.lineTo(x + 5, 18); g.fill();
@@ -124,23 +127,23 @@ function drawHUD(t = {}, st = {}) {
     g.fillStyle = "#fff"; g.font = "bold 18px system-ui"; g.fillText(val, tx, cy + 4);
     g.fillStyle = "#bbb"; g.font = "10px system-ui"; g.fillText(unit, tx, cy + 17);
   };
-  box(6, "YER HIZI", fmtU("speed", t.groundspeed), uLabel("speed"), "left");
-  box(W - 84, "İRTİFA", fmtU("alt", t.alt), uLabel("alt"), "right");
+  box(6, tt("GND SPEED"), fmtU("speed", t.groundspeed), uLabel("speed"), "left");
+  box(W - 84, tt("ALTITUDE"), fmtU("alt", t.alt), uLabel("alt"), "right");
   g.fillStyle = "#fff"; g.font = "12px system-ui"; g.textAlign = "right";
   g.fillText(`↕ ${fmtU("vs", t.climb, U.vs === "fpm" ? 0 : 1)} ${uLabel("vs")}`, W - 8, cy + 38);
   if (st.mode === "AUTO" && t.wp_dist != null) { g.textAlign = "left"; g.fillText(`WP${t.wp_current ?? ""} ${fmtDist(t.wp_dist)}`, 8, cy + 38); }
 
   const warns = [];
   if (st.connected) {
-    if (t.ekf_ok === false) warns.push("EKF HATASI");
-    if ((t.fix ?? 0) < 3 && t.fix != null) warns.push("GPS YOK");
-    if (t.battery != null && t.battery < 20) warns.push("DÜŞÜK BATARYA");
-    if (st.link_age_s > 2) warns.push("TELEMETRİ GECİKİYOR");
+    if (t.ekf_ok === false) warns.push(tt("EKF ERROR"));
+    if ((t.fix ?? 0) < 3 && t.fix != null) warns.push(tt("NO GPS"));
+    if (t.battery != null && t.battery < 20) warns.push(tt("LOW BATTERY"));
+    if (st.link_age_s > 2) warns.push(tt("TELEMETRY DELAYED"));
   }
   if (warns.length) {
     g.font = "bold 15px system-ui"; g.textAlign = "center";
     const txt = warns.join(" · "), tw = g.measureText(txt).width + 16;
-    if (Math.floor(performance.now() / 600) % 2 === 0) {          // MP gibi yanıp söner
+    if (Math.floor(performance.now() / 600) % 2 === 0) {          // blinks like MP
       g.fillStyle = "rgba(198,40,40,.85)"; g.fillRect(cx - tw / 2, cy + 48, tw, 22);
       g.fillStyle = "#fff"; g.fillText(txt, cx, cy + 64);
     }
@@ -148,23 +151,23 @@ function drawHUD(t = {}, st = {}) {
   if (!clear) { g.fillStyle = "rgba(0,0,0,.55)"; g.fillRect(0, H - 40, W, 40); }
   g.textAlign = "left"; g.font = "bold 16px system-ui";
   g.fillStyle = st.armed ? "#ff6b6b" : "#3ecf8e";
-  g.fillText(st.connected ? (st.armed ? "ARMED" : "DISARMED") : "BAĞLANTI YOK", 8, H - 26);
+  g.fillText(st.connected ? (st.armed ? "ARMED" : "DISARMED") : tt("NO CONNECTION"), 8, H - 26);
   g.fillStyle = "#fff"; g.fillText(st.mode || "—", 8, H - 9);
   g.textAlign = "right"; g.font = "13px system-ui";
-  const bat = t.voltage != null ? `${fmtN(t.voltage, 2)} V  ${fmtN(t.current, 1)} A  ${t.battery ?? "—"}%` : "Batarya —";
+  const bat = t.voltage != null ? `${fmtN(t.voltage, 2)} V  ${fmtN(t.current, 1)} A  ${t.battery ?? "—"}%` : tt("Battery —");
   g.fillStyle = t.battery != null && t.battery < 25 ? "#ff6b6b" : "#fff"; g.fillText(bat, W - 8, H - 26);
-  const fixName = ["Yok", "Yok", "2D", "3D", "DGPS", "RTK Float", "RTK Fixed"][t.fix ?? 0] || "?";
+  const fixName = [tt("None"), tt("None"), "2D", "3D", "DGPS", "RTK Float", "RTK Fixed"][t.fix ?? 0] || "?";
   g.fillStyle = (t.fix ?? 0) >= 3 ? "#fff" : "#f2b84b";
-  g.fillText(`GPS ${fixName}  ${t.sats ?? "—"} uydu  HDOP ${fmtN(t.hdop, 1)}`, W - 8, H - 9);
+  g.fillText(tt("GPS {fixName}  {sats} sats  HDOP {hdop}", { fixName, sats: t.sats ?? "—", hdop: fmtN(t.hdop, 1) }), W - 8, H - 9);
   g.shadowBlur = 0;
 }
 
-// ======================================================================= harita
+// ======================================================================= map
 const map = L.map("map", { zoomControl: true }).setView([39.925, 32.837], 16);
 const sat = L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
   { maxZoom: 21, maxNativeZoom: 19, attribution: "Esri World Imagery" }).addTo(map);
 const osm = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 21, maxNativeZoom: 19, attribution: "© OpenStreetMap" });
-L.control.layers({ "Uydu": sat, "Harita": osm }, {}, { position: "topright" }).addTo(map);
+L.control.layers({ [tt("Satellite")]: sat, [tt("Map")]: osm }, {}, { position: "topright" }).addTo(map);
 L.control.scale({ imperial: false }).addTo(map);
 hooks.resize.map = () => map.invalidateSize();
 new ResizeObserver(() => map.invalidateSize()).observe($("#map"));
@@ -200,18 +203,18 @@ function updateMap() {
   }
   const h = S.st?.home;
   if (h && h.lat) { homeMarker.setLatLng([h.lat, h.lon]); if (!map.hasLayer(homeMarker)) homeMarker.addTo(map); }
-  else if (map.hasLayer(homeMarker)) homeMarker.remove();          // başka araca bağlanınca eski ev kalmasın (#13)
+  else if (map.hasLayer(homeMarker)) homeMarker.remove();          // drop the old home when connecting to another vehicle (#13)
   $("#map-overlay").innerHTML = t.lat != null ? `
     <span class="chip">${fmtN(t.lat, 7)}, ${fmtN(t.lon, 7)}</span>
-    ${t.home_dist != null ? `<span class="chip">Eve ${fmtDist(t.home_dist)}</span>` : ""}
+    ${t.home_dist != null ? `<span class="chip">${tt("Home {home_dist}", { home_dist: fmtDist(t.home_dist) })}</span>` : ""}
     <span class="chip">${fmtU("alt", t.alt)} ${uLabel("alt")} · ${fmtU("speed", t.groundspeed)} ${uLabel("speed")}</span>
-    ${!S.following ? `<span class="chip" style="pointer-events:auto;cursor:pointer" id="follow">⌖ Aracı takip et</span>` : ""}` : "";
+    ${!S.following ? `<span class="chip" style="pointer-events:auto;cursor:pointer" id="follow">${tt("⌖ Follow vehicle")}</span>` : ""}` : "";
   const f = $("#follow"); if (f) f.onclick = () => { S.following = true; updateMap(); };
 }
 
-// sağ tık menüsü
+// right-click menu
 const ctx = $("#ctx");
-function placeCtx(p) {          // menü harita alanından taşmasın (altta tablo, sağda kutu)
+function placeCtx(p) {          // keep the menu inside the map area (table below, box on the right)
   const mc = map.getContainer(), W = mc.clientWidth, H = mc.clientHeight;
   const w = ctx.offsetWidth, h = ctx.offsetHeight;
   ctx.style.left = `${Math.max(4, Math.min(p.x, W - w - 4))}px`;
@@ -229,14 +232,14 @@ map.on("contextmenu", (e) => {
     return;
   }
   ctx.innerHTML = `<div class="h">${e.latlng.lat.toFixed(7)}, ${e.latlng.lng.toFixed(7)}</div>
-    <button data-a="goto">✈ Buraya uç (Guided)</button>
-    <button data-a="gotoalt">✈ Buraya uç — irtifa seç…</button>
-    <button data-a="wp">＋ Görev noktası ekle</button>
-    <button data-a="roi">◎ Buraya bak (ROI)</button>
-    <button data-a="home">⌂ Evi buraya ayarla</button>
-    <button data-a="copy">⧉ Koordinatı kopyala</button>
-    <button data-a="measure">📏 Mesafe ölç (buradan)</button>
-    <button data-a="cleartrail">⌫ Uçuş izini temizle</button>`;
+    <button data-a="goto">${tt("✈ Fly here (Guided)")}</button>
+    <button data-a="gotoalt">${tt("✈ Fly here — choose altitude…")}</button>
+    <button data-a="wp">${tt("＋ Add mission point")}</button>
+    <button data-a="roi">${tt("◎ Point here (ROI)")}</button>
+    <button data-a="home">${tt("⌂ Set home here")}</button>
+    <button data-a="copy">${tt("⧉ Copy coordinates")}</button>
+    <button data-a="measure">${tt("📏 Measure distance (from here)")}</button>
+    <button data-a="cleartrail">${tt("⌫ Clear flight trail")}</button>`;
   ctx.classList.remove("hidden"); placeCtx(p);
   ctx.onclick = async (ev) => {
     const a = ev.target.dataset.a; ctx.classList.add("hidden");
@@ -245,30 +248,30 @@ map.on("contextmenu", (e) => {
       const cur = Number(S.st?.telemetry?.alt);
       let alt = cur > 2 ? cur : readSI($("#to-alt"));
       if (a === "gotoalt") {
-        const v = Number(prompt(`Hedef irtifa (${uLabel("alt")}, eve göre):`, toDisp("alt", alt).toFixed(0)));
+        const v = Number(prompt(tt("Target altitude ({unit}, relative to home):", { unit: uLabel("alt") }), toDisp("alt", alt).toFixed(0)));
         alt = v / (toDisp("alt", 1) || 1);
-        if (!(alt > 0 && alt <= 1000)) return toast("Geçersiz irtifa", "err");
+        if (!(alt > 0 && alt <= 1000)) return toast(tt("Invalid altitude"), "err");
       }
       const tl = S.st?.telemetry;
-      if (tl?.lat == null || tl?.lon == null) return toast("Aracın konumu yok — önce GPS konumu gelmeli", "err");   // (#14)
+      if (tl?.lat == null || tl?.lon == null) return toast(tt("Vehicle position unknown — a GPS position is needed first"), "err");   // (#14)
       targetLine.setLatLngs([[tl.lat, tl.lon], [lat, lng]]);
-      act(() => api("/api/flight/goto", { method: "POST", body: { lat, lon: lng, alt } }), `Hedefe gidiliyor (${fmtU("alt", alt, 0)} ${uLabel("alt")})`);
+      act(() => api("/api/flight/goto", { method: "POST", body: { lat, lon: lng, alt } }), tt("Flying to target ({alt} {unit})", { alt: fmtU("alt", alt, 0), unit: uLabel("alt") }));
     }
     if (a === "wp") plan.addAt(e.latlng);
-    if (a === "roi") command(195, [0, 0, 0, 0, lat, lng, 0], "ROI ayarlandı");      // DO_SET_ROI_LOCATION
-    if (a === "home" && confirm("Ev (RTL) konumu buraya ayarlansın mı?")) command(179, [0, 0, 0, 0, lat, lng, S.st?.home?.alt ?? 0], "Ev konumu ayarlandı");
+    if (a === "roi") command(195, [0, 0, 0, 0, lat, lng, 0], tt("ROI set"));      // DO_SET_ROI_LOCATION
+    if (a === "home" && confirm(tt("Set the home (RTL) position here?"))) command(179, [0, 0, 0, 0, lat, lng, S.st?.home?.alt ?? 0], tt("Home position set"));
     if (a === "copy") navigator.clipboard?.writeText(`${lat.toFixed(7)}, ${lng.toFixed(7)}`);
     if (a === "measure") measureFrom(e.latlng);
     if (a === "cleartrail") clearTrail();
   };
 });
 map.on("click", () => {
-  // menüyü kapatan tık plan ekranında nokta eklemesin (#4)
+  // the click that closes the menu must not add a point on the plan screen (#4)
   if (!ctx.classList.contains("hidden")) { S.ctxClosed = true; setTimeout(() => { S.ctxClosed = false; }); }
   ctx.classList.add("hidden");
 });
 
-// Mesafe ölçme (MP "Measure Distance"): başlangıçtan imlece canlı çizgi, tıklayınca sabitlenir; Esc / tekrar tık siler
+// Distance measurement (MP "Measure Distance"): live line from the start to the cursor, a click fixes it; Esc / another click clears it
 const measure = { line: L.polyline([], { color: "#3aa0ff", weight: 2, dashArray: "6 6" }), tip: null };
 function measureText(a, b) {
   const d = map.distance(a, b), r = Math.PI / 180;
@@ -292,26 +295,26 @@ function measureFrom(ll) {
   measure.line.setLatLngs([ll, ll]).addTo(map);
   measure.tip = L.tooltip({ permanent: true, direction: "right", className: "measure-tip", offset: [12, 0] }).setLatLng(ll).setContent("0 m").addTo(map);
   map.on("mousemove", measureMove); map.getContainer().style.cursor = "crosshair";
-  toast("Ölçmek için hedefe tıklayın (Esc: iptal)", "ok");
+  toast(tt("Click the target to measure (Esc: cancel)"), "ok");
 }
 map.on("click", (e) => {
   if (!S.measure) return;
   if (S.measure.active) { measureMove(e); S.measure.active = false; map.off("mousemove", measureMove); }
-  else { measureEnd(); S.measure = { done: true }; setTimeout(() => { S.measure = null; }); }   // bu tık nokta eklemesin
+  else { measureEnd(); S.measure = { done: true }; setTimeout(() => { S.measure = null; }); }   // this click must not add a point
 });
 document.addEventListener("keydown", (e) => { if (e.key === "Escape" && S.measure) measureEnd(); });
-function clearTrail() { S.trail = []; trailLine.setLatLngs([]); toast("Uçuş izi temizlendi", "ok"); }
+function clearTrail() { S.trail = []; trailLine.setLatLngs([]); toast(tt("Flight trail cleared"), "ok"); }
 
-// ======================================================================= hızlı göstergeler
+// ======================================================================= quick gauges
 const QUICK_DEFAULT = ["alt", "groundspeed", "climb", "yaw", "home_dist", "wp_dist", "voltage", "current", "battery", "sats", "hdop", "throttle"];
 const QUICK_META = {
-  alt: ["İrtifa", "m", 1], groundspeed: ["Yer hızı", "m/s", 1], airspeed: ["Hava hızı", "m/s", 1], climb: ["Dikey hız", "m/s", 1],
-  yaw: ["Yön", "°", 0], home_dist: ["Eve mesafe", "m", 0], wp_dist: ["WP mesafe", "m", 0], wp_current: ["Hedef WP", "", 0],
-  voltage: ["Gerilim", "V", 2], current: ["Akım", "A", 1], battery: ["Batarya", "%", 0], sats: ["Uydu", "", 0],
-  hdop: ["HDOP", "", 2], throttle: ["Gaz", "%", 0], roll: ["Roll", "°", 1], pitch: ["Pitch", "°", 1], alt_amsl: ["İrtifa (MSL)", "m", 1],
-  rssi: ["RSSI", "", 0],
+  alt: [tt("Altitude"), "m", 1], groundspeed: [tt("Ground speed"), "m/s", 1], airspeed: [tt("Airspeed"), "m/s", 1], climb: [tt("Climb rate"), "m/s", 1],
+  yaw: [tt("Heading"), "°", 0], home_dist: [tt("Dist. to home"), "m", 0], wp_dist: [tt("WP distance"), "m", 0], wp_current: [tt("Target WP"), "", 0],
+  voltage: [tt("Voltage"), "V", 2], current: [tt("Current"), "A", 1], battery: [tt("Battery"), "%", 0], sats: [tt("Satellites"), "", 0],
+  hdop: [tt("HDOP"), "", 2], throttle: [tt("Throttle"), "%", 0], roll: [tt("Roll"), "°", 1], pitch: [tt("Pitch"), "°", 1], alt_amsl: [tt("Altitude (MSL)"), "m", 1],
+  rssi: [tt("RSSI"), "", 0],
 };
-// bozuk kayıt ekranı çökertmesin (#8)
+// a corrupt saved value must not crash the screen (#8)
 let quickFields = (() => { const q = loadJSON("gcs-quick", null); return Array.isArray(q) && q.every((x) => typeof x === "string") ? q : [...QUICK_DEFAULT]; })();
 
 function quickValue(key) {
@@ -330,23 +333,23 @@ function renderQuick() {
     if (k === "battery" && t.battery != null) cls = t.battery < 20 ? "err" : t.battery < 35 ? "warn" : "ok";
     if (k === "sats") cls = (t.fix ?? 0) >= 3 ? "ok" : "warn";
     if (k === "hdop" && t.hdop > 2) cls = "warn";
-    return `<div class="q ${cls}" data-i="${i}" title="Çift tık: değiştir"><div class="l">${esc(q.label)}</div><div class="v">${q.val}<span class="u">${q.unit}</span></div></div>`;
+    return `<div class="q ${cls}" data-i="${i}" title="${tt("Double-click: change")}"><div class="l">${esc(q.label)}</div><div class="v">${q.val}<span class="u">${q.unit}</span></div></div>`;
   }).join("");
 }
 $("#quick").addEventListener("dblclick", (e) => {
   const i = e.target.closest(".q")?.dataset.i; if (i === undefined) return;
   const options = [...Object.keys(QUICK_META), ...Object.keys(S.status)];
   const cur = quickFields[+i];
-  const v = prompt(`Gösterilecek değer (ör. ${Object.keys(QUICK_META).slice(0, 6).join(", ")} veya VIBRATION.vibration_x). Silmek için boş bırakın:`, cur);
+  const v = prompt(`${tt("Value to show (e.g.")} ${Object.keys(QUICK_META).slice(0, 6).join(", ")} ${tt("or VIBRATION.vibration_x). Leave empty to remove:")}`, cur);
   if (v === null) return;
   if (!v.trim()) quickFields.splice(+i, 1);
   else if (options.includes(v.trim())) quickFields[+i] = v.trim();
-  else return toast(`Bilinmeyen değer: ${v}`, "err");
+  else return toast(tt("Unknown value: {v}", { v }), "err");
   localStorage.setItem("gcs-quick", JSON.stringify(quickFields));
   renderQuick();
 });
 
-// ======================================================================= mesajlar, durum
+// ======================================================================= messages, status
 function renderMsgs() {
   const m = S.st?.messages || [];
   $("#msgs").innerHTML = m.slice().reverse().map((x) =>
@@ -357,9 +360,9 @@ let lastModes = "";
 function renderStatus() {
   const st = S.st || {};
   const pill = $("#veh-pill");
-  if (st.connected) { pill.className = `pill ${st.armed ? "armed" : "on"}`; pill.textContent = `${st.armed ? "ARM" : "Bağlı"} · ${st.mode || "?"} · ArduCopter ${st.firmware || ""}`; }
-  else { pill.className = "pill off"; pill.textContent = "Bağlı değil"; }
-  $("#btn-connect").textContent = st.connected ? "Kes" : "Bağlan";
+  if (st.connected) { pill.className = `pill ${st.armed ? "armed" : "on"}`; pill.textContent = `${st.armed ? "ARM" : tt("Connected")} · ${st.mode || "?"} · ArduCopter ${st.firmware || ""}`; }
+  else { pill.className = "pill off"; pill.textContent = tt("Not connected"); }
+  $("#btn-connect").textContent = st.connected ? tt("Disconnect") : tt("Connect");
   for (const id of ["#conn-type", "#conn-port", "#conn-refresh", "#conn-baud", "#conn-host", "#conn-url"]) $(id).disabled = !!st.connected;
   const modes = (st.modes || []).join(",");
   if (modes !== lastModes) {
@@ -372,46 +375,47 @@ function renderStatus() {
   arm.classList.toggle("armed", !!st.armed);
 }
 
-// ======================================================================= eylemler
-const setMode = (mode) => act(() => api("/api/flight/mode", { method: "POST", body: { mode } }), `Mod: ${mode}`);
+// ======================================================================= actions
+const setMode = (mode) => act(() => api("/api/flight/mode", { method: "POST", body: { mode } }), tt("Mode: {mode}", { mode }));
 document.querySelectorAll("[data-mode]").forEach((b) => { b.onclick = () => setMode(b.dataset.mode); });
 $("#btn-mode").onclick = () => setMode($("#mode-select").value);
 $("#btn-arm").onclick = () => {
   const arm = !S.st?.armed;
-  if (!arm && (S.st?.telemetry?.alt ?? 0) > 1 && !confirm("Araç havada görünüyor. DISARM denensin mi?\n(Uçuştaysa araç reddeder; motorları zorla durdurmak için ayrı ACİL DURDUR düğmesini kullanın.)")) return;
-  act(() => api("/api/flight/arm", { method: "POST", body: { arm } }), arm ? "ARM edildi" : "DISARM edildi");
+  if (!arm && (S.st?.telemetry?.alt ?? 0) > 1 && !confirm(tt("The vehicle seems to be in the air. Try to DISARM?\n(If it is flying the vehicle refuses; use the separate EMERGENCY STOP button to force the motors off.)"))) return;
+  act(() => api("/api/flight/arm", { method: "POST", body: { arm } }), arm ? tt("ARMED") : tt("DISARMED"));
 };
-// Zorlamalı disarm: araç düşer. İki adım: onay + ifadeyi aynen yazma. Normal DISARM asla buna yükseltilmez.
+// Forced disarm: the vehicle falls. Two steps: confirmation + typing the phrase exactly. A normal DISARM is never escalated to this.
 $("#btn-estop").onclick = () => {
-  if (!confirm("ACİL DURDUR: motorlar HAVADA DA durur ve araç düşer. Devam?")) return;
-  const phrase = prompt("Onaylamak için aynen yazın: MOTORLARI DURDUR");
+  if (!confirm(tt("EMERGENCY STOP: the motors stop EVEN IN THE AIR and the vehicle falls. Continue?"))) return;
+  const PHRASE = "STOP MOTORS";          // the server expects this exact phrase in every language
+  const phrase = prompt(tt("To confirm, type exactly: {phrase}", { phrase: PHRASE }));
   if (phrase === null) return;
-  act(() => api("/api/flight/emergency-stop", { method: "POST", body: { confirm: phrase.trim() } }), "Motorlar durduruldu");
+  act(() => api("/api/flight/emergency-stop", { method: "POST", body: { confirm: phrase.trim() } }), tt("Motors stopped"));
 };
 $("#btn-takeoff").onclick = () => act(() => api("/api/flight/takeoff", { method: "POST", body: { alt: readSI($("#to-alt")) } }),
-  `Kalkış: ${$("#to-alt").value} ${uLabel("alt")}`);
-$("#btn-mission-start").onclick = () => act(() => api("/api/flight/mission/start", { method: "POST" }), "Görev başlatıldı (AUTO)");
-$("#btn-mission-restart").onclick = () => act(() => api("/api/flight/mission/current", { method: "POST", body: { seq: 1 } }), "Görev 1. noktadan");
+  tt("Takeoff: {alt} {unit}", { alt: $("#to-alt").value, unit: uLabel("alt") }));
+$("#btn-mission-start").onclick = () => act(() => api("/api/flight/mission/start", { method: "POST" }), tt("Mission started (AUTO)"));
+$("#btn-mission-restart").onclick = () => act(() => api("/api/flight/mission/current", { method: "POST", body: { seq: 1 } }), tt("Mission restarted from point 1"));
 $("#btn-set-wp").onclick = () => act(() => {
   const seq = Number($("#act-wp").value);
-  if (!(seq >= 1)) throw new Error("Önce görev planını araçtan okuyun / bir nokta seçin");   // (#12)
+  if (!(seq >= 1)) throw new Error(tt("Read the mission from the vehicle / select a point first"));   // (#12)
   return api("/api/flight/mission/current", { method: "POST", body: { seq } });
 },
-  `Hedef WP ${$("#act-wp").value}`);
+  tt("Target WP {wp}", { wp: $("#act-wp").value }));
 $("#btn-chg-alt").onclick = () => {
   const t = S.st?.telemetry || {};
-  if (S.st?.mode !== "GUIDED") return toast("İrtifa değiştirme Guided modda yapılır", "err");
-  act(() => api("/api/flight/goto", { method: "POST", body: { lat: t.lat, lon: t.lon, alt: readSI($("#chg-alt")) } }), "İrtifa değişiyor");
+  if (S.st?.mode !== "GUIDED") return toast(tt("Altitude can only be changed in Guided mode"), "err");
+  act(() => api("/api/flight/goto", { method: "POST", body: { lat: t.lat, lon: t.lon, alt: readSI($("#chg-alt")) } }), tt("Changing altitude"));
 };
-$("#btn-chg-spd").onclick = () => command(178, [1, readSI($("#chg-spd")), -1, 0], `Hız ${$("#chg-spd").value} ${uLabel("speed")}`);
+$("#btn-chg-spd").onclick = () => command(178, [1, readSI($("#chg-spd")), -1, 0], tt("Speed {spd} {unit}", { spd: $("#chg-spd").value, unit: uLabel("speed") }));
 $("#btn-clear-trail").onclick = () => clearTrail();
-$("#btn-home-here").onclick = () => { if (confirm("Ev konumu aracın şu anki konumu yapılsın mı?")) command(179, [1], "Ev konumu güncellendi"); };
+$("#btn-home-here").onclick = () => { if (confirm(tt("Set the home position to the vehicle's current position?"))) command(179, [1], tt("Home position updated")); };
 $("#btn-reboot").onclick = () => {
-  if (S.st?.armed) return toast("ARM iken yeniden başlatılamaz", "err");
-  if (confirm("Otopilot yeniden başlatılsın mı?")) act(() => api("/api/vehicle/reboot", { method: "POST" }), "Yeniden başlatılıyor");
+  if (S.st?.armed) return toast(tt("Cannot reboot while ARMED"), "err");
+  if (confirm(tt("Reboot the autopilot?"))) act(() => api("/api/vehicle/reboot", { method: "POST" }), tt("Rebooting"));
 };
 
-// ======================================================================= üst menüler
+// ======================================================================= top menus
 const dd = $("#dropdown");
 function dropdown(btn, html, onClick) {
   const r = btn.getBoundingClientRect();
@@ -423,9 +427,9 @@ document.addEventListener("pointerdown", (e) => {
   if (!e.target.closest("#dropdown, #btn-panels, #btn-layouts")) dd.classList.add("hidden");
 });
 $("#btn-panels").onclick = (e) => {
-  const render = () => `<div class="h">Paneller (aç / kapa)</div>` + Object.entries(defs).map(([id, d]) =>
+  const render = () => `<div class="h">${tt("Panels (show / hide)")}</div>` + Object.entries(defs).map(([id, d]) =>
     `<label><input type="checkbox" data-p="${id}" ${ws.isVisible(id) ? "checked" : ""}> ${esc(d.title)}</label>`).join("") +
-    `<div class="sep"></div><div class="h">Arka plana al</div>` + Object.entries(defs).map(([id, d]) =>
+    `<div class="sep"></div><div class="h">${tt("Send to background")}</div>` + Object.entries(defs).map(([id, d]) =>
     `<button data-bg="${id}">⛶ ${esc(d.title)}</button>`).join("");
   dropdown(e.currentTarget, render(), (ev) => {
     const p = ev.target.dataset.p, bg = ev.target.dataset.bg;
@@ -435,11 +439,11 @@ $("#btn-panels").onclick = (e) => {
 };
 $("#btn-layouts").onclick = (e) => {
   const btn = e.currentTarget;
-  if (S.view === "plan") {          // plan sekmesinde: plan düzeni profilleri
+  if (S.view === "plan") {          // on the plan tab: plan layout profiles
     const { names, active } = settings.planProfiles();
-    dropdown(btn, `<div class="h">Plan düzeni</div>` +
-      names.map((n) => `<button data-l="${esc(n)}">${n === active ? "✓ " : ""}${esc(n)}</button>`).join("") +
-      `<div class="sep"></div><button data-l="__settings">⚙ Özelleştir…</button>`,
+    dropdown(btn, `<div class="h">${tt("Plan layout")}</div>` +
+      names.map((n) => `<button data-l="${esc(n)}">${n === active ? "✓ " : ""}${esc(tt(n))}</button>`).join("") +
+      `<div class="sep"></div><button data-l="__settings">${tt("⚙ Customise…")}</button>`,
     (ev) => {
       const l = ev.target.dataset.l; if (!l) return;
       dd.classList.add("hidden");
@@ -448,9 +452,9 @@ $("#btn-layouts").onclick = (e) => {
     return;
   }
   const active = settings.dataActive();
-  dropdown(btn, `<div class="h">Hazır düzenler</div>` +
-    [...Object.keys(PRESETS), ...settings.dataCustom()].map((n) => `<button data-l="${esc(n)}">${n === active ? "✓ " : ""}${esc(n)}</button>`).join("") +
-    `<div class="sep"></div><button data-l="__settings">⚙ Profilleri yönet…</button><button data-l="__save">Düzeni dosyaya kaydet</button><button data-l="__load">Düzeni dosyadan yükle</button>`,
+  dropdown(btn, `<div class="h">${tt("Preset layouts")}</div>` +
+    [...Object.keys(PRESETS), ...settings.dataCustom()].map((n) => `<button data-l="${esc(n)}">${n === active ? "✓ " : ""}${esc(tt(n))}</button>`).join("") +
+    `<div class="sep"></div><button data-l="__settings">${tt("⚙ Manage profiles…")}</button><button data-l="__save">${tt("Save layout to file")}</button><button data-l="__load">${tt("Load layout from file")}</button>`,
   (ev) => {
     const l = ev.target.dataset.l; if (!l) return;
     dd.classList.add("hidden");
@@ -458,7 +462,7 @@ $("#btn-layouts").onclick = (e) => {
     else if (l === "__save") {
       const a = document.createElement("a");
       a.href = URL.createObjectURL(new Blob([JSON.stringify(ws.layout, null, 1)], { type: "application/json" }));
-      a.download = "gcs-duzen.json"; a.click();
+      a.download = "gcs-layout.json"; a.click();
     } else if (l === "__load") {
       const inp = document.createElement("input"); inp.type = "file"; inp.accept = ".json";
       inp.onchange = async () => {
@@ -468,7 +472,7 @@ $("#btn-layouts").onclick = (e) => {
             && ["x", "y", "w", "h"].every((k) => c[k] === undefined || Number.isFinite(c[k])));
           if (!ok) throw new Error();
           ws.layout = { ...ws.layout, ...lay }; ws.apply(); ws.save();
-        } catch { toast("Düzen dosyası geçersiz", "err"); }
+        } catch { toast(tt("Invalid layout file"), "err"); }
       };
       inp.click();
     } else settings.useData(l);
@@ -482,7 +486,7 @@ $("#tabs").onclick = (e) => {
 function setView(v) {
   S.view = v;
   for (const b of $("#tabs").querySelectorAll("button")) b.classList.toggle("on", b.dataset.view === v);
-  // Plan sekmesi: yalnız harita + sağ işlem kutusu + alt WP tablosu (diğer pencereler gizli, düzenleri korunur)
+  // Plan tab: only the map + right action box + WP table below (other windows are hidden, their layout is kept)
   $("#ws").classList.toggle("plan-mode", v === "plan");
   $("#ws").classList.toggle("params-mode", v === "params");
   $("#ws").classList.toggle("rc-mode", v === "rc");
@@ -496,10 +500,10 @@ function setView(v) {
   history.replaceState(null, "", v === "data" ? location.pathname : `#${v}`);
   map.getContainer().style.cursor = v === "plan" ? "crosshair" : "";
   plan.render();
-  hooks.view?.();          // geofence/rally katmanı (düzenleme yalnız plan ekranında)
+  hooks.view?.();          // geofence/rally layer (editable only on the plan screen)
 }
 
-// Bağlantı kutusu (Mission Planner gibi): tür + port/adres + baud
+// Connection box (like Mission Planner): type + port/address + baud
 const CONN_DEF = { type: "udpin", port: "", baud: 57600, host: { udpin: "0.0.0.0:14551", udpout: "127.0.0.1:14550", tcp: "127.0.0.1:5760" }, url: "udpin:0.0.0.0:14551" };
 const savedConn = loadJSON("gcs-conn", {});
 let conn = { ...CONN_DEF, ...(savedConn && typeof savedConn === "object" && !Array.isArray(savedConn) ? savedConn : {}) };
@@ -515,11 +519,11 @@ function connUi() {
 function connTarget() {
   const t = $("#conn-type").value, host = $("#conn-host").value.trim();
   if (t === "serial") {
-    if (!$("#conn-port").value) throw new Error("Seri port seçin (otopilotu USB ile takın ya da ⟳ ile yeniden tarayın)");
+    if (!$("#conn-port").value) throw new Error(tt("Select a serial port (plug in the autopilot over USB or rescan with ⟳)"));
     return { url: $("#conn-port").value, baud: Number($("#conn-baud").value) };
   }
   if (t === "url") return { url: $("#conn-url").value.trim(), baud: Number($("#conn-baud").value) };
-  if (!/^[\w.\-]+:\d{1,5}$/.test(host)) throw new Error("Adres:port biçiminde girin (ör. 0.0.0.0:14550)");
+  if (!/^[\w.\-]+:\d{1,5}$/.test(host)) throw new Error(tt("Enter as address:port (e.g. 0.0.0.0:14550)"));
   return { url: `${t}:${host}`, baud: 115200 };
 }
 function saveConn() {
@@ -532,8 +536,8 @@ async function scanPorts() {
   let ports = [];
   try { ports = await api("/api/vehicle/ports"); } catch {}
   $("#conn-port").innerHTML = ports.length
-    ? ports.map((p) => `<option value="${esc(p.device)}" ${p.device === conn.port ? "selected" : ""}>${esc(p.device)}${p.hint ? ` · ${esc(p.hint)}` : ""} — ${esc(p.description)}</option>`).join("")
-    : `<option value="">Port bulunamadı</option>`;
+    ? ports.map((p) => `<option value="${esc(p.device)}" data-hint="${esc(p.hint || "")}" ${p.device === conn.port ? "selected" : ""}>${esc(p.device)}${p.hint ? ` · ${esc({ autopilot: tt("autopilot"), telemetry: tt("telemetry") }[p.hint] ?? p.hint)}` : ""} — ${esc(p.description)}</option>`).join("")
+    : `<option value="">${tt("No port found")}</option>`;
 }
 function loadConn() {
   const legacy = localStorage.getItem("gcs-conn-url");
@@ -545,26 +549,26 @@ function loadConn() {
 }
 $("#conn-type").onchange = () => { connUi(); if ($("#conn-type").value === "serial") scanPorts(); };
 $("#conn-refresh").onclick = () => scanPorts();
-$("#conn-port").onchange = () => {    // MP gibi: tipik baud önerisi
-  const txt = $("#conn-port").selectedOptions[0]?.textContent || "";
-  if (/otopilot/.test(txt)) $("#conn-baud").value = "115200"; else if (/telemetri/.test(txt)) $("#conn-baud").value = "57600";
+$("#conn-port").onchange = () => {    // like MP: suggest the typical baud rate
+  const p = $("#conn-port").selectedOptions[0]?.dataset.hint || "";
+  if (p.includes("autopilot")) $("#conn-baud").value = "115200"; else if (p.includes("telemetry")) $("#conn-baud").value = "57600";
 };
 
 $("#btn-connect").onclick = async () => {
   const btn = $("#btn-connect");
   if (S.st?.connected) { await api("/api/vehicle/disconnect", { method: "POST" }); return; }
-  btn.disabled = true; btn.textContent = "Bağlanıyor…";
+  btn.disabled = true; btn.textContent = tt("Connecting…");
   try {
     const c = connTarget();
     await api("/api/vehicle/connect", { method: "POST", body: c, timeout: 30000 });
     saveConn();
     S.trail = []; trailLine.setLatLngs([]); centered = false;
-    toast("Bağlandı", "ok");
+    toast(tt("Connected"), "ok");
   } catch (e) { toast(e.message, "err"); }
   btn.disabled = false;
 };
 
-// ======================================================================= modüller
+// ======================================================================= modules
 const ctxObj = { S, map, ws, api, act, toast, command, hooks, fmtN, isPlanView: () => S.view === "plan", measureFrom: (ll) => measureFrom(ll) };
 const plan = initPlan(ctxObj);
 const geo = initGeo(ctxObj);
@@ -575,14 +579,14 @@ const rc = initRc(ctxObj);
 const logs = initLogs(ctxObj);
 const panels = initPanels(ctxObj);
 
-// ======================================================================= döngü
+// ======================================================================= loop
 let tick = 0;
 let polling = false;
 async function poll() {
-  if (polling) return;            // istekler üst üste binmesin (yavaş sunucu/askıdaki PC)
+  if (polling) return;            // requests must not overlap (slow server / suspended PC)
   polling = true;
   try { S.st = await api("/api/flight", { timeout: 1000 }); S.lastOk = performance.now(); }
-  catch { /* son veriyi bayat olarak göster, komut verme */ }
+  catch { /* show the last data as stale, do not allow commands */ }
   finally { polling = false; }
   renderLink();
   renderStatus();
@@ -592,7 +596,7 @@ async function poll() {
   if (ws.isVisible("msgs")) renderMsgs();
   plan.onTelemetry();
   if (S.view === "params") params.onTelemetry();
-  if (++tick % (S.view === "rc" ? 1 : 3) === 0 && !S.statusBusy) {      // kumanda ekranında kanallar her turda
+  if (++tick % (S.view === "rc" ? 1 : 3) === 0 && !S.statusBusy) {      // on the radio screen, channels every round
     S.statusBusy = true;
     try { S.status = await api("/api/flight/status", { timeout: 2000 }); } catch {} finally { S.statusBusy = false; }
     panels.onStatus();
@@ -601,59 +605,59 @@ async function poll() {
   }
 }
 
-// Bağlantı/bayatlık bandı: sunucuya ulaşılamıyor, araç bağlantısı koptu ya da ekran bayat
+// Connection/staleness banner: server unreachable, vehicle link lost or stale view
 function renderLink() {
   const age = S.lastOk ? (performance.now() - S.lastOk) / 1000 : Infinity;
   const st = S.st || {};
   let msg = "", cls = "warn";
-  if (age > 1.5) { msg = `GCS SUNUCUSUNA ULAŞILAMIYOR — veriler ${isFinite(age) ? age.toFixed(0) + " sn" : ""} eski. Komutlar kapalı.`; cls = "crit"; }
-  else if (st.connected === false && st.link_age_s != null) { msg = `ARAÇ BAĞLANTISI KOPTU — son veri ${st.link_age_s.toFixed(0)} sn önce`; cls = "crit"; }
+  if (age > 1.5) { msg = `${tt("GCS SERVER UNREACHABLE — the data is")} ${isFinite(age) ? age.toFixed(0) + " " + tt("s") : ""} ${tt("old. Commands are disabled.")}`; cls = "crit"; }
+  else if (st.connected === false && st.link_age_s != null) { msg = tt("VEHICLE LINK LOST — last data {link_age_s} s ago", { link_age_s: st.link_age_s.toFixed(0) }); cls = "crit"; }
   else if (st.connected && st.signing?.vehicle_signed && !st.signing?.key_stored) {
-    msg = "Araç MAVLink imzalı ama bu bilgisayarda anahtarı yok: komutlarınız (USB dışı bağlantıda) reddedilir"; cls = "crit"; }
+    msg = tt("The vehicle uses MAVLink signing but this computer has no key for it: your commands (except over USB) are rejected"); cls = "crit"; }
   else if (st.connected && st.signing?.active && !st.signing?.vehicle_signed)
-    msg = "İmza anahtarı var ama araç imzasız gönderiyor — araçta imzalama kapatılmış olabilir";
+    msg = tt("A signing key exists but the vehicle sends unsigned packets — signing may have been turned off on the vehicle");
   else if (st.connected && st.signing?.bad_signatures > 0)
-    msg = `Hatalı imzalı ${st.signing.bad_signatures} paket reddedildi — bağlantıda sahte/yanlış anahtarlı gönderici var`;
-  else if (st.other_gcs?.length) msg = `Bağlantıda başka bir GCS var (sysid ${st.other_gcs.join(", ")}) — komutlar çakışabilir`;
-  else if (st.connected && st.params_complete === false) msg = "Parametreler yükleniyor — ARM/kalkış/yazma bekletiliyor";
+    msg = tt("{bad_signatures} packets with a bad signature rejected — a sender on the link is fake or uses the wrong key", { bad_signatures: st.signing.bad_signatures });
+  else if (st.other_gcs?.length) msg = `${tt("Another GCS is on the link (sysid")} ${st.other_gcs.join(", ")}${tt(") — commands may conflict")}`;
+  else if (st.connected && st.params_complete === false) msg = tt("Loading parameters — ARM/takeoff/writing are on hold");
   else if (st.connected && st.gcs_failsafe && !st.gcs_failsafe.enabled)
-    msg = "Araçta GCS failsafe KAPALI (FS_GCS_ENABLE=0): bu ekran/bağlantı koparsa araç tepki vermez";
+    msg = tt("GCS failsafe is OFF on the vehicle (FS_GCS_ENABLE=0): the vehicle does not react if this screen/link is lost");
   else if (st.connected && st.gcs_failsafe && !st.gcs_failsafe.watches_us)
-    msg = `GCS failsafe ${st.gcs_failsafe.watched_sysid} kimlikli istasyonu izliyor, bu GCS ${st.gcs_failsafe.our_sysid}: bu ekran kapanınca araç fark etmez`;
+    msg = tt("GCS failsafe watches the station with ID {watched_sysid}, this GCS is {our_sysid}: the vehicle will not notice if this screen closes", { watched_sysid: st.gcs_failsafe.watched_sysid, our_sysid: st.gcs_failsafe.our_sysid });
   const el = $("#link-banner");
   el.textContent = msg; el.className = `link-banner ${cls}`; el.hidden = !msg;
   document.body.classList.toggle("stale", age > 1.5);
 }
 
-// MAVLink2 imzalama durumu: rozet + tıklayınca aç/kapat
+// MAVLink2 signing state: badge + click to turn on/off
 function renderSigning() {
   const sg = S.st?.connected ? S.st.signing : null;
   const b = $("#sig-pill");
   b.hidden = !sg;
   if (!sg) return;
-  if (sg.active && sg.vehicle_signed) { b.className = "pill on"; b.textContent = "🔒 İmzalı"; }
-  else if (sg.vehicle_signed && !sg.key_stored) { b.className = "pill armed"; b.textContent = "🔒 Anahtar yok"; }
-  else if (sg.active && !sg.vehicle_signed) { b.className = "pill busy"; b.textContent = "🔓 Araç imzasız"; }
-  else { b.className = "pill off"; b.textContent = "🔓 İmzasız"; }
-  b.title = `MAVLink2 imzalama · reddedilen imzasız paket: ${sg.rejected} · hatalı imza: ${sg.bad_signatures}`;
+  if (sg.active && sg.vehicle_signed) { b.className = "pill on"; b.textContent = tt("🔒 Signed"); }
+  else if (sg.vehicle_signed && !sg.key_stored) { b.className = "pill armed"; b.textContent = tt("🔒 No key"); }
+  else if (sg.active && !sg.vehicle_signed) { b.className = "pill busy"; b.textContent = tt("🔓 Vehicle unsigned"); }
+  else { b.className = "pill off"; b.textContent = tt("🔓 Unsigned"); }
+  b.title = tt("MAVLink2 signing · unsigned packets rejected: {rejected} · bad signatures: {bad_signatures}", { rejected: sg.rejected, bad_signatures: sg.bad_signatures });
 }
 $("#sig-pill").onclick = async () => {
   const sg = S.st?.signing || {};
-  if (S.st?.armed) return toast("İmzalama yalnız yerde (DISARM) değiştirilir", "err");
+  if (S.st?.armed) return toast(tt("Signing can only be changed on the ground (DISARMED)"), "err");
   if (!sg.active) {
-    if (!confirm("MAVLink2 imzalama açılsın mı?\n\n• Araca yeni bir gizli anahtar gönderilir; araç bundan sonra (USB dışında) yalnız bu anahtarla imzalı komutları kabul eder.\n• Anahtar bu bilgisayarda saklanır (~/.config/gcs-configurator/signing_keys.json). Kaybederseniz araca yalnız USB ile bağlanıp imzalamayı kapatabilirsiniz.\n• İlk kurulumu USB ile yapın; telemetri radyosundan araç anahtarı kabul etmeyebilir.")) return;
-    act(() => api("/api/vehicle/signing", { method: "POST", body: { enable: true, confirm: true } }), "İmzalama açıldı: araç imzalı paket gönderiyor");
+    if (!confirm(tt("Turn on MAVLink2 signing?\n\n• A new secret key is sent to the vehicle; from then on (except over USB) it only accepts commands signed with this key.\n• The key is stored on this computer (~/.config/gcs-configurator/signing_keys.json). If you lose it, you can only connect over USB to turn signing off.\n• Do the first setup over USB; the vehicle may not accept the key over a telemetry radio."))) return;
+    act(() => api("/api/vehicle/signing", { method: "POST", body: { enable: true, confirm: true } }), tt("Signing turned on: the vehicle sends signed packets"));
   } else {
-    if (!confirm("İmzalama kapatılsın mı? Araçtaki anahtar sıfırlanır ve bağlantı yeniden sahte paketlere açık olur.")) return;
-    act(() => api("/api/vehicle/signing", { method: "POST", body: { enable: false, confirm: true } }), "İmzalama kapatıldı");
+    if (!confirm(tt("Turn off signing? The key on the vehicle is reset and the link is open to fake packets again."))) return;
+    act(() => api("/api/vehicle/signing", { method: "POST", body: { enable: false, confirm: true } }), tt("Signing turned off"));
   }
 };
 
-// Araç ARM iken sekme/tarayıcı kapanırsa uyar (kapanınca heartbeat ~3 sn içinde kesilir → araçta GCS failsafe)
+// Warn if the tab/browser is closed while the vehicle is ARMED (heartbeat stops within ~3 s of closing → GCS failsafe on the vehicle)
 window.addEventListener("beforeunload", (e) => {
-  if (S.st?.armed || params.pendingCount()) { e.preventDefault(); e.returnValue = ""; }   // ARM ya da yazılmamış parametre
+  if (S.st?.armed || params.pendingCount()) { e.preventDefault(); e.returnValue = ""; }   // ARMED or unwritten parameters
 });
-// Sekme arka plandan dönünce hemen tazele; tazelenene kadar görüntü bayat sayılır
+// Refresh at once when the tab comes back from the background; until then the view counts as stale
 document.addEventListener("visibilitychange", () => { if (!document.hidden) poll(); });
 
 function frame() {
@@ -671,7 +675,7 @@ function frame() {
   requestAnimationFrame(frame);
 })();
 
-// birim değişince yeniden çiz
+// redraw when the unit changes
 window.addEventListener("gcs-units", () => { renderQuick(); plan.render(); geo.render(); updateMap(); });
 
 showVersion();

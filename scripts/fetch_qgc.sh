@@ -1,36 +1,36 @@
 #!/usr/bin/env bash
-# QGroundControl kaynağını sabit sürümde indirir ve custom overlay'i bağlar.
+# Downloads the QGroundControl source at a pinned version and links the custom overlay.
 source "$(dirname "$0")/common.sh"
 
 mkdir -p "$EXTERNAL_DIR"
 if [[ ! -d "$QGC_DIR/.git" ]]; then
-    log "QGroundControl $QGC_TAG indiriliyor..."
+    log "QGroundControl $QGC_TAG: downloading..."
     git clone --depth 1 --branch "$QGC_TAG" --recurse-submodules --shallow-submodules \
         "$QGC_REPO" "$QGC_DIR"
 else
     current="$(git -C "$QGC_DIR" describe --tags --exact-match 2>/dev/null || echo '?')"
     if [[ "$current" != "$QGC_TAG" ]]; then
-        log "QGC $current -> $QGC_TAG güncelleniyor..."
+        log "Updating QGC $current -> $QGC_TAG..."
         git -C "$QGC_DIR" fetch --depth 1 origin tag "$QGC_TAG"
         git -C "$QGC_DIR" checkout -q "$QGC_TAG"
         git -C "$QGC_DIR" submodule update --init --recursive --depth 1
     else
-        log "QGroundControl zaten $QGC_TAG"
+        log "QGroundControl is already at $QGC_TAG"
     fi
 fi
 
-# Overlay: QGC, kaynak kökünde "custom/" dizini görürse custom build yapar.
+# Overlay: QGC makes a custom build when it finds a "custom/" directory in its source root.
 link="$QGC_DIR/custom"
 if [[ -e "$link" && ! -L "$link" ]]; then
-    die "$link gerçek bir dizin; elle kaldırın (bizim overlay gcs-custom/ altında)."
+    die "$link is a real directory; remove it by hand (our overlay lives in gcs-custom/)."
 fi
 ln -sfn "$CUSTOM_DIR" "$link"
-log "custom/ -> gcs-custom/ bağlandı"
+log "Linked custom/ -> gcs-custom/"
 
-# QGC derlemesi kaynak kökünde pip içeren bir .venv ister (MAVLink kod üreteci).
-# python3-venv kurulu değilse CMake bunu oluşturamaz; uv varsa burada hazırla.
+# The QGC build needs a .venv with pip in the source root (MAVLink code generator).
+# Without python3-venv CMake cannot create it; if uv is available prepare it here.
 if [[ ! -x "$QGC_DIR/.venv/bin/python" ]] && command -v uv >/dev/null; then
-    log "QGC Python ortamı hazırlanıyor (.venv)"
+    log "Preparing the QGC Python environment (.venv)"
     uv venv -q --seed "$QGC_DIR/.venv"
     UV_PYTHON="$QGC_DIR/.venv/bin/python" "$QGC_DIR/.venv/bin/python" "$QGC_DIR/tools/setup/install_python.py" scripts
 fi

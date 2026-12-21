@@ -1,4 +1,4 @@
-"""DataFlash kayıt indirme (MAVLink LOG protokolü) — sahte araçla; kayıp parçalar ve güvenlik kuralları."""
+"""DataFlash log download (MAVLink LOG protocol) with a fake vehicle; lost chunks and safety rules."""
 import time
 from types import SimpleNamespace
 
@@ -19,7 +19,7 @@ def msg(kind, **kw):
 
 
 class LogMav:
-    """Araç tarafı: iki kayıt; ilk tam istekte bazı parçaları 'kaybeder'."""
+    """Vehicle side: two logs; 'loses' some chunks on the first full request."""
     def __init__(self, data: dict[int, bytes], drop=frozenset(), erase_works=True):
         self.data, self.drop, self.erase_works = data, set(drop), erase_works
         self.sent = []
@@ -44,7 +44,7 @@ class LogMav:
                 end = min(len(b), ofs + count)
                 for o in range(ofs, end, 90):
                     if o in self.drop:
-                        self.drop.discard(o)          # yalnız bir kez kaybolur
+                        self.drop.discard(o)          # lost only once
                         continue
                     chunk = b[o:o + 90]
                     self._feed(msg("LOG_DATA", id=lid, ofs=o, count=len(chunk), data=list(chunk) + [0] * (90 - len(chunk))))
@@ -75,7 +75,7 @@ def wait_job(job, t=10):
 
 def test_list_and_download_with_lost_chunks(logdir):
     data = {1: bytes(range(256)) * 40, 2: b"\xa3\x95" * 1000}           # 10240 ve 2000 bayt
-    mav = LogMav(data, drop={90, 900, 5040, 10170})                    # son parça dahil
+    mav = LogMav(data, drop={90, 900, 5040, 10170})                    # including the last chunk
     def go():
         lst = LOGS.list()
         assert [e["id"] for e in lst] == [1, 2] and lst[0]["size"] == 10240
@@ -83,10 +83,10 @@ def test_list_and_download_with_lost_chunks(logdir):
         return job
     job = run(mav, go)
     assert job.state == "done", job.error
-    assert (logdir / job.file).read_bytes() == data[1]                  # bayt bayt aynı
-    assert (logdir / job.file).stat().st_mode & 0o077 == 0              # yalnız sahibine açık
+    assert (logdir / job.file).read_bytes() == data[1]                  # identical byte for byte
+    assert (logdir / job.file).stat().st_mode & 0o077 == 0              # readable only by the owner
     rerequests = [a for n, a in mav.sent if n == "log_request_data_send" and a[3] != 0]
-    assert rerequests, "kayıp parçalar yeniden istenmeli"
+    assert rerequests, "lost chunks must be requested again"
 
 
 def test_empty_log_list(logdir):
@@ -103,7 +103,7 @@ def test_unknown_log_id_rejected(logdir):
     def go():
         LOGS.list()
         LOGS.start_download(99)
-    with pytest.raises(VehicleError, match="listede yok"):
+    with pytest.raises(VehicleError, match="is not in the list"):
         run(LogMav({1: b"x" * 100}), go)
 
 
@@ -120,7 +120,7 @@ def test_erase_needs_confirm_and_verifies(logdir):
 def test_log_file_endpoint_blocks_traversal(logdir):
     logdir.mkdir()
     (logdir / "20260101-000000_log3.bin").write_bytes(b"abc")
-    (logdir.parent / "secret.txt").write_text("gizli")
+    (logdir.parent / "secret.txt").write_text("secret")
     c = TestClient(app, base_url="http://127.0.0.1:8080")
     assert c.get("/api/logs/files/20260101-000000_log3.bin").content == b"abc"
     assert [f["name"] for f in c.get("/api/logs/files").json()] == ["20260101-000000_log3.bin"]

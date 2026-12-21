@@ -1,5 +1,5 @@
-# uv.lock dosyasından üretildi — elle değiştirmeyin; `make lock` ile yenileyin.
-# Testler için (uv yoksa):  .venv/bin/pip install -r requirements-dev.txt
+# Generated from uv.lock — do not edit by hand; refresh with `make lock`.
+# For the tests (without uv):  .venv/bin/pip install -r requirements-dev.txt
 -r requirements.txt
 anyio==4.16.0
     # via

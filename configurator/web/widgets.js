@@ -1,13 +1,14 @@
-// Sürükle-bırak pencere alanı: her pencere taşınabilir, boyutlandırılabilir, saydam yapılabilir,
-// köşeye sabitlenebilir veya arka plana (tam ekran) alınabilir. Düzen localStorage'da saklanır.
+// Drag-and-drop window area: every window can be moved, resized, made transparent,
+// pinned to a corner or sent to the background (full screen). The layout is stored in localStorage.
+import { N_, tt } from "./i18n.js";
 import { esc, loadJSON, saveJSON } from "./util.js";
 
 const KEY = "gcs-fly-layout-v1";
-const SNAP = 16;          // kenara yapışma mesafesi (px)
+const SNAP = 16;          // edge snapping distance (px)
 const MIN_W = 160, MIN_H = 90;
 
 export const PRESETS = {
-  "Harita ana": {
+  [N_("Main map")]: {
     map: { mode: "bg" },
     hud: { x: .01, y: .02, w: .28, h: .36, op: 1 },
     quick: { x: .01, y: .40, w: .28, h: .30, op: .92 },
@@ -15,7 +16,7 @@ export const PRESETS = {
     camera: { x: .70, y: .02, w: .29, h: .30, op: 1 },
     msgs: { x: .70, y: .74, w: .29, h: .24, op: .85, hidden: true },
   },
-  "Kamera ana": {
+  [N_("Main camera")]: {
     camera: { mode: "bg" },
     hud: { x: .30, y: .15, w: .40, h: .55, op: 1, clear: true },
     map: { x: .74, y: .66, w: .25, h: .32, op: .95 },
@@ -23,7 +24,7 @@ export const PRESETS = {
     actions: { x: .01, y: .72, w: .28, h: .26, op: .85 },
     msgs: { x: .01, y: .30, w: .26, h: .20, op: .7, clear: true, hidden: true },
   },
-  "Yan yana": {
+  [N_("Side by side")]: {
     map: { x: .30, y: 0, w: .70, h: 1, op: 1 },
     hud: { x: 0, y: 0, w: .30, h: .42, op: 1 },
     quick: { x: 0, y: .42, w: .30, h: .30, op: 1 },
@@ -34,7 +35,7 @@ export const PRESETS = {
 };
 
 export class Workspace {
-  /** host: pencere alanı; defs: {id: {title, el}}; onChange(id) yeniden boyutlanınca */
+  /** host: window area; defs: {id: {title, el}}; onChange(id) after a resize */
   constructor(host, defs, onChange) {
     this.host = host;
     this.defs = defs;
@@ -53,13 +54,13 @@ export class Workspace {
   load() {
     try {
       const saved = loadJSON(KEY, null);
-      if (saved && typeof saved === "object" && !Array.isArray(saved)) {          // yalnız geçerli pencere kayıtları (#8)
+      if (saved && typeof saved === "object" && !Array.isArray(saved)) {          // only valid window entries (#8)
         const good = Object.fromEntries(Object.entries(saved).filter(([, c]) => c && typeof c === "object" && !Array.isArray(c)
           && ["x", "y", "w", "h", "op"].every((k) => c[k] === undefined || Number.isFinite(c[k]))));
-        return { ...structuredClone(PRESETS["Harita ana"]), ...good };
+        return { ...structuredClone(PRESETS["Main map"]), ...good };
       }
     } catch {}
-    return structuredClone(PRESETS["Harita ana"]);
+    return structuredClone(PRESETS["Main map"]);
   }
 
   save() { saveJSON(KEY, this.layout); }
@@ -67,13 +68,13 @@ export class Workspace {
   preset(name) {
     const keep = this.layout;
     this.layout = structuredClone(PRESETS[name]);
-    for (const id of Object.keys(this.wins)) {     // presette olmayan paneller açık/kapalı durumunu korur
+    for (const id of Object.keys(this.wins)) {     // panels that are not in the preset keep their shown/hidden state
       if (!this.layout[id] && keep[id]) this.layout[id] = keep[id];
     }
     this.save(); this.apply();
   }
 
-  // -------------------------------------------------------------- pencere iskeleti
+  // -------------------------------------------------------------- window skeleton
   build(id, d) {
     const w = document.createElement("div");
     w.className = "win";
@@ -81,13 +82,13 @@ export class Workspace {
     w.innerHTML = `<div class="whead">
         <span class="wtitle">${esc(d.title)}</span>
         <span class="wtools">
-          <button data-wact="clear" title="Arka planı saydam yap (bindirme)">◐</button>
-          <input type="range" min="0.15" max="1" step="0.05" title="Opaklık" data-wact="op">
-          <button data-wmenu title="Yerleşim">⋮</button>
-          <button data-wact="hide" title="Kapat">✕</button>
+          <button data-wact="clear" title="${tt("Make the background transparent (overlay)")}">◐</button>
+          <input type="range" min="0.15" max="1" step="0.05" title="${tt("Opacity")}" data-wact="op">
+          <button data-wmenu title="${tt("Placement")}">⋮</button>
+          <button data-wact="hide" title="${tt("Close")}">✕</button>
         </span></div>
       <div class="wbody"></div>
-      <div class="wresize" title="Boyutlandır"></div>`;
+      <div class="wresize" title="${tt("Resize")}"></div>`;
     w.querySelector(".wbody").appendChild(d.el);
     this.host.appendChild(w);
     this.wins[id] = w;
@@ -115,11 +116,11 @@ export class Workspace {
     this.wins[id].style.zIndex = ++this.z;
   }
 
-  // -------------------------------------------------------------- yerleşim uygula
+  // -------------------------------------------------------------- apply the layout
   apply() {
     const W = this.host.clientWidth, H = this.host.clientHeight;
     if (!W) return;
-    // tek bir arka plan penceresi olabilir
+    // there can be only one background window
     const bgs = Object.keys(this.wins).filter((id) => this.cfg(id).mode === "bg" && !this.cfg(id).hidden);
     for (const id of bgs.slice(1)) this.cfg(id).mode = "float";
     for (const id of Object.keys(this.wins)) {
@@ -150,22 +151,22 @@ export class Workspace {
   }
 
   setVisible(id, on) {
-    if (!on && this.cfg(id).mode !== "bg") this.cfg(id).placed = true;   // kapatılan yer boş yuva olur
+    if (!on && this.cfg(id).mode !== "bg") this.cfg(id).placed = true;   // a closed window leaves an empty slot
     this.cfg(id).hidden = !on;
     if (on) this.front(id);
     this.save(); this.apply();
     this.host.dispatchEvent(new CustomEvent("layout"));
   }
 
-  // plan ekranında "ayrıca göster" seçilen pencere, normal düzende kapalı olsa da çizilmeli
+  // a window chosen in "also show" on the plan screen must be drawn even if it is closed in the normal layout
   isVisible(id) { return !this.cfg(id).hidden || !!this.wins[id]?.classList.contains("plan-keep"); }
 
-  // -------------------------------------------------------------- sürükle / boyutlandır
+  // -------------------------------------------------------------- drag / resize
   drag(e, id, kind) {
     const c = this.cfg(id);
     const W = this.host.clientWidth, H = this.host.clientHeight;
     const w = this.wins[id];
-    if (c.mode === "bg") {          // arka plandan sürüklenirse serbest pencereye dönüşür
+    if (c.mode === "bg") {          // dragging the background window turns it into a free window
       if (kind !== "move") return;
       Object.assign(c, { mode: "float", x: .25, y: .2, w: .5, h: .5 });
       this.apply();
@@ -180,7 +181,7 @@ export class Workspace {
     const move = (ev) => {
       const dx = ev.clientX - start.x, dy = ev.clientY - start.y;
       if (kind === "move") {
-        // boş yuva üstünde mi? (kapatılan pencerenin bıraktığı yer) → bırakınca o yerin boyutunu alır
+        // over an empty slot (left by a closed window)? → dropping it takes the size of that slot
         const px = (ev.clientX - hr.left) / W, py = (ev.clientY - hr.top) / H;
         slot = slots.find((r) => px >= r.x && px <= r.x + r.w && py >= r.y && py <= r.y + r.h) || null;
         this.showSlot(slot);
@@ -211,8 +212,8 @@ export class Workspace {
     w.addEventListener("pointerup", up);
   }
 
-  // -------------------------------------------------------------- boş yuvalar
-  /** Kapalı pencerelerin son yerleri; açık pencerelerle (sürüklenen hariç) çakışmayanlar yuva sayılır. */
+  // -------------------------------------------------------------- empty slots
+  /** Last places of closed windows; those that do not overlap open windows (except the dragged one) count as slots. */
   freeSlots(dragId) {
     const ov = (a, b) => Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)) *
                          Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y));
@@ -231,11 +232,11 @@ export class Workspace {
   showSlot(r) {
     let el = this.host.querySelector(".slot-hint");
     if (!r) { el?.remove(); return; }
-    if (!el) { el = document.createElement("div"); el.className = "slot-hint"; el.innerHTML = "<span>Buraya yerleştir</span>"; this.host.appendChild(el); }
+    if (!el) { el = document.createElement("div"); el.className = "slot-hint"; el.innerHTML = `<span>${tt("Place here")}</span>`; this.host.appendChild(el); }
     Object.assign(el.style, { left: `${r.x * 100}%`, top: `${r.y * 100}%`, width: `${r.w * 100}%`, height: `${r.h * 100}%` });
   }
 
-  // -------------------------------------------------------------- yerleşim menüsü
+  // -------------------------------------------------------------- placement menu
   dock(id, where) {
     const c = this.cfg(id);
     const size = { w: .26, h: .30 };
@@ -256,8 +257,8 @@ export class Workspace {
     this.host.querySelectorAll(".wmenu").forEach((m) => m.remove());
     const m = document.createElement("div");
     m.className = "wmenu";
-    m.innerHTML = [["bg", "⛶ Arka plana al (tam ekran)"], ["tl", "◸ Sol üst köşe"], ["tr", "◹ Sağ üst köşe"],
-      ["bl", "◺ Sol alt köşe"], ["br", "◿ Sağ alt köşe"], ["left", "▌ Sol kenar"], ["right", "▐ Sağ kenar"]]
+    m.innerHTML = [["bg", tt("⛶ Send to background (full screen)")], ["tl", tt("◸ Top left corner")], ["tr", tt("◹ Top right corner")],
+      ["bl", tt("◺ Bottom left corner")], ["br", tt("◿ Bottom right corner")], ["left", tt("▌ Left edge")], ["right", tt("▐ Right edge")]]
       .map(([k, l]) => `<button data-dock="${k}">${l}</button>`).join("");
     const r = e.target.getBoundingClientRect(), hr = this.host.getBoundingClientRect();
     m.style.left = `${Math.min(r.left - hr.left, hr.width - 220)}px`;

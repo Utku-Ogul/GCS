@@ -1,6 +1,6 @@
-"""GCS Parça Yapılandırıcı — web API + arayüz.
+"""GCS Parts Configurator — web API + user interface.
 
-Çalıştırma:  scripts/configurator.sh   (veya: uvicorn app.main:app --port 8080)
+Run:  scripts/configurator.sh   (or: uvicorn app.main:app --port 8080)
 """
 from __future__ import annotations
 
@@ -21,39 +21,41 @@ from .vehicle import SOURCE_SYSTEM
 from .flight import FLIGHT, MISSION_COMMANDS
 from .logs import LOGS, summarize as summarize_log
 from .version import VERSION, version_info
+from .i18n import LANG, _, lang_from_header
 from .vehicle import VEHICLE, VehicleError
 
 ROOT = Path(__file__).resolve().parent.parent
 BUILDS_DIR = ROOT / "builds"
 WEB_DIR = ROOT / "web"
 
-app = FastAPI(title="GCS Parça Yapılandırıcı", version=VERSION)
+app = FastAPI(title="GCS Parts Configurator", version=VERSION)
 
-# Sunucunun durum sorgusu sayılan uçları: tarayıcı bunları sorguladıkça "operatör var" kabul edilir
+# Endpoints that count as a status query: while the browser polls them "an operator is present"
 PRESENCE_PATHS = ("/api/flight", "/api/vehicle")
 
 
 @app.middleware("http")
 async def guard(request: Request, call_next):
-    """DNS rebinding / CSRF / ağ erişimi koruması + güvenlik başlıkları + operatör varlığı."""
+    """DNS rebinding / CSRF / network access protection + security headers + operator presence."""
+    LANG.set(lang_from_header(request.headers.get("x-gcs-lang")))     # language of server messages
     client = request.client.host if request.client else None
     deny = safety.check_request(request.method, request.url.path, {k.lower(): v for k, v in request.headers.items()}, client)
     if deny:
         return JSONResponse({"detail": deny[1]}, status_code=deny[0])
-    # Gövde boyut sınırı (DoS): en büyük meşru istek 700 öğelik görev / parça listesi, 2 MB'ın çok altında
+    # Request body size limit (DoS): the largest legitimate request is a 700-item mission / part list, far below 2 MB
     if request.method in ("POST", "PUT", "PATCH"):
         try:
             size = int(request.headers.get("content-length", "0"))
         except ValueError:
             size = -1
         if size < 0 or size > safety.MAX_BODY_BYTES:
-            return JSONResponse({"detail": f"İstek gövdesi çok büyük (sınır {safety.MAX_BODY_BYTES // 1024} KiB)"},
+            return JSONResponse({"detail": _("Request body too large (limit {MAX_BODY_BYTES} KiB)", MAX_BODY_BYTES=safety.MAX_BODY_BYTES // 1024)},
                                 status_code=413)
         if "content-length" not in request.headers and request.headers.get("transfer-encoding"):
-            return JSONResponse({"detail": "Parçalı (chunked) istek gövdesi kabul edilmez"}, status_code=411)
-    # ?observer=1: izleme araçları/testler durumu okur ama "operatör ekranı" sayılmaz (heartbeat'i canlı tutmaz)
-    # Yalnız uygulamanın kendi istekleri (X-GCS-Request) operatör sayılır: başka sitedeki <img>/no-cors GET'i
-    # heartbeat'i canlı tutamaz (RT-03).
+            return JSONResponse({"detail": _("A chunked request body is not accepted")}, status_code=411)
+    # ?observer=1: monitoring tools/tests read the status but do not count as an "operator screen" (do not keep the heartbeat alive)
+    # Only the application's own requests (X-GCS-Request) count as the operator: an <img>/no-cors GET on another site
+    # cannot keep the heartbeat alive (RT-03).
     if (request.method == "GET" and request.url.path in PRESENCE_PATHS and request.query_params.get("observer") != "1"
             and request.headers.get(safety.CSRF_HEADER) == "1"):
         PRESENCE.seen()
@@ -63,7 +65,7 @@ async def guard(request: Request, call_next):
     resp.headers["X-Frame-Options"] = "DENY"
     resp.headers["Referrer-Policy"] = "no-referrer"
     if not request.url.path.startswith("/api/"):
-        # arayüz dosyaları: güncellemeden sonra tarayıcı eski JS/CSS ile (yarım yeni sürüm) çalışmasın
+        # UI files: after an update the browser must not run old JS/CSS (half a new version)
         resp.headers["Cache-Control"] = "no-cache"
     return resp
 
@@ -93,14 +95,14 @@ def _params_complete() -> bool:
 
 
 class StrictModel(BaseModel):
-    """İstek gövdeleri katı doğrulanır: true/false sayı yerine, "1" bool yerine geçmez (güvenlik bayrakları)."""
+    """Request bodies are validated strictly: true/false does not pass as a number, nor "1" as a bool (safety flags)."""
     model_config = ConfigDict(strict=True)
 
 class Build(StrictModel):
-    """Bir dronun parça listesi + özellikleri."""
-    firmware: str | None = Field(None, pattern=r"^\d{1,2}\.\d{1,2}(\.\d{1,3})?$")   # None -> bağlı araçtan / varsayılan
+    """The part list of a drone + its properties."""
+    firmware: str | None = Field(None, pattern=r"^\d{1,2}\.\d{1,2}(\.\d{1,3})?$")   # None -> from the connected vehicle / default
     name: str = Field("", max_length=80)
-    components: dict[str, list[dict] | dict | None] = Field(default_factory=dict)   # kategori -> örnek listesi
+    components: dict[str, list[dict] | dict | None] = Field(default_factory=dict)   # category -> instance list
     options: dict = Field(default_factory=dict)
 
 
@@ -115,11 +117,11 @@ class ConnectReq(StrictModel):
     @classmethod
     def _baud(cls, v):
         if v not in BAUDS:
-            raise ValueError(f"desteklenmeyen baud: {v}")
+            raise ValueError(_("unsupported baud rate: {v}", v=v))
         return v
 
 
-PARAM_NAME = r"^[A-Za-z][A-Za-z0-9_]{0,15}$"     # ArduPilot parametre adı: en çok 16 karakter
+PARAM_NAME = r"^[A-Za-z][A-Za-z0-9_]{0,15}$"     # ArduPilot parameter name: at most 16 characters
 
 
 class WriteItem(StrictModel):
@@ -136,7 +138,7 @@ def _err(e: Exception, code: int = 400):
     raise HTTPException(status_code=code, detail=str(e))
 
 
-# ----------------------------------------------------------------- katalog
+# ----------------------------------------------------------------- catalog
 @app.get("/api/catalog")
 def get_catalog():
     cat = catalog.load_catalog()
@@ -145,7 +147,7 @@ def get_catalog():
 
 @app.get("/api/param-names/{version}")
 def param_names(version: str):
-    """Özel parametre alanında otomatik tamamlama için: [[ad, başlık], ...]"""
+    """For auto-completion in the custom parameter field: [[name, title], ...]"""
     try:
         meta = versions.metadata(versions.closest_version(version))
     except ValueError as e:
@@ -153,7 +155,7 @@ def param_names(version: str):
     return [[k, v.get("h", "")] for k, v in sorted(meta.items())]
 
 
-# ----------------------------------------------------------------- üretim
+# ----------------------------------------------------------------- generation
 @app.post("/api/generate")
 def generate(build: Build):
     fw = build.firmware or (VEHICLE.fw_version if VEHICLE.connected else None)
@@ -181,19 +183,19 @@ def export(build: Build):
     result = generate(build)
     if result["errors"]:
         _err(ValueError("; ".join(result["errors"])))
-    header = (f"GCS Parça Yapılandırıcı — {build.name or 'adsız yapı'}\n"
-              f"Hedef: ArduCopter {result['version']}\n"
-              "Mission Planner / MAVProxy / QGC 'Load from file' ile yüklenebilir")
+    header = (f"GCS Parts Configurator — {build.name or 'unnamed build'}\n"
+              f"Target: ArduCopter {result['version']}\n"
+              "Mission Planner / MAVProxy / QGC can load it with 'Load from file'")
     text = paramfile.dumps({p["name"]: p["value"] for p in result["params"]}, header)
     fname = re.sub(r"[^\w.-]+", "_", build.name or "gcs") + ".param"
     return PlainTextResponse(text, headers={"Content-Disposition": f'attachment; filename="{fname}"'})
 
 
-# ----------------------------------------------------------------- kayıtlı yapılar
+# ----------------------------------------------------------------- saved builds
 def _build_path(name: str) -> Path:
     safe = re.sub(r"[^\w.-]+", "_", name).strip("_")
     if not safe:
-        _err(ValueError("Geçersiz yapı adı"))
+        _err(ValueError(_("Invalid build name")))
     return BUILDS_DIR / f"{safe}.json"
 
 
@@ -217,7 +219,7 @@ def save_build(name: str, build: Build):
     build.name = name
     p = _build_path(name)
     p.write_text(build.model_dump_json(indent=2), encoding="utf-8")
-    p.chmod(0o600)                       # yapı dosyası yalnız sahibine açık (çok kullanıcılı PC)
+    p.chmod(0o600)                       # the build file is readable only by the owner (multi-user PC)
     return {"ok": True}
 
 
@@ -227,7 +229,7 @@ def delete_build(name: str):
     return {"ok": True}
 
 
-# ----------------------------------------------------------------- araç
+# ----------------------------------------------------------------- vehicle
 @app.get("/api/vehicle")
 def vehicle_status():
     return VEHICLE.status()
@@ -253,19 +255,19 @@ def api_version():
 
 @app.get("/api/vehicle/ports")
 def vehicle_ports():
-    """Seri portlar (USB otopilot, SiK/RFD telemetri radyosu). Mission Planner'daki port listesi gibi."""
+    """Serial ports (USB autopilot, SiK/RFD telemetry radio). Like the port list in Mission Planner."""
     try:
         from serial.tools import list_ports
     except ImportError:
         return []
     out = []
     for p in list_ports.comports():
-        if (p.hwid or "n/a") == "n/a" and not p.vid:      # anakarttaki boş /dev/ttyS* gibi gerçek olmayan portlar
+        if (p.hwid or "n/a") == "n/a" and not p.vid:      # ports that are not real, such as empty /dev/ttyS* on the motherboard
             continue
         desc = " ".join(x for x in (p.description, p.manufacturer) if x and x != "n/a")
         out.append({"device": p.device, "description": desc or p.device,
-                    "hint": "otopilot" if any(k in (desc or "").lower() for k in ("ardupilot", "cube", "pixhawk", "px4", "fmu", "matek", "kakute", "speedybee"))
-                    else "telemetri" if any(k in (desc or "").lower() for k in ("ftdi", "cp210", "sik", "rfd", "ch340", "pl2303")) else ""})
+                    "hint": "autopilot" if any(k in (desc or "").lower() for k in ("ardupilot", "cube", "pixhawk", "px4", "fmu", "matek", "kakute", "speedybee"))
+                    else "telemetry" if any(k in (desc or "").lower() for k in ("ftdi", "cp210", "sik", "rfd", "ch340", "pl2303")) else ""})
     return sorted(out, key=lambda x: (x["hint"] == "", x["device"]))
 
 
@@ -289,9 +291,9 @@ def vehicle_refresh():
 def vehicle_write(req: WriteReq):
     try:
         if VEHICLE.params_loading:
-            raise VehicleError("Parametreler yükleniyor — tam liste gelmeden toplu yazma yapılmaz")
+            raise VehicleError(_("Loading parameters — no bulk write before the full list has arrived"))
         if not all(math.isfinite(p.value) for p in req.params):
-            raise VehicleError("Değerlerden biri sayı değil (NaN/Inf)")
+            raise VehicleError(_("One of the values is not a number (NaN/Inf)"))
         job = VEHICLE.start_write([p.model_dump() for p in req.params])
     except VehicleError as e:
         _err(e, 409)
@@ -323,8 +325,8 @@ def vehicle_backup(name: str):
     return FileResponse(path, filename=path.name)
 
 
-# ----------------------------------------------------------------- web arayüzü
-# ----------------------------------------------------------------- uçuş ekranı
+# ----------------------------------------------------------------- web interface
+# ----------------------------------------------------------------- flight screen
 class ModeReq(StrictModel):
     mode: str
 
@@ -399,15 +401,15 @@ def flight_status():
 
 @app.post("/api/flight/command")
 def flight_command(r: CommandReq, request: Request):
-    """Genel MAVLink COMMAND_LONG (servo, röle, kalibrasyon, gimbal, hız, ev konumu...)."""
+    """General MAVLink COMMAND_LONG (servo, relay, calibration, gimbal, speed, home position...)."""
     try:
         fn = (VEHICLE.params.get(f"SERVO{int(r.params[0])}_FUNCTION")
               if r.command == 183 and r.params and math.isfinite(r.params[0]) else None)
         safety.check_command(r.command, r.params[:7], VEHICLE.armed, fn)
-        if r.command not in (246, 241, 42424, 42425, 42426, 42429):   # bakım komutları zaten ARM'da yasak
+        if r.command not in (246, 241, 42424, 42425, 42426, 42429):   # maintenance commands are forbidden while ARMED anyway
             _view(request)
         if VEHICLE.params_loading:
-            raise SafetyError("Parametreler yükleniyor — komutlar tam liste gelince açılır")
+            raise SafetyError(_("Loading parameters — commands are enabled once the full list has arrived"))
         if r.command == safety.CMD_SET_HOME and (r.params[:1] or [0])[0] == 0 and len(r.params) >= 6:
             t = FLIGHT.t
             safety.check_far("home", (t["lat"], t["lon"]) if t.get("lat") is not None else None,
@@ -429,10 +431,10 @@ def vehicle_params():
 def vehicle_param(r: ParamReq):
     try:
         if not VEHICLE.connected:
-            raise VehicleError("Araç bağlı değil")
+            raise VehicleError(_("Vehicle not connected"))
         name = r.name.upper()
         if name not in VEHICLE.params:
-            raise SafetyError(f"{name}: araçta böyle bir parametre yok", 404)
+            raise SafetyError(_("{name}: the vehicle has no such parameter", name=name), 404)
         v = versions.closest_version(VEHICLE.fw_version) if VEHICLE.fw_version else versions.DEFAULT_VERSION
         safety.check_param_write(name, r.value, VEHICLE.armed, versions.metadata(v).get(name), r.confirm, _params_complete())
         return {"name": name, "value": VEHICLE.set_param(name, r.value)}
@@ -444,7 +446,7 @@ def vehicle_param(r: ParamReq):
 
 @app.get("/api/flight/commands")
 def flight_commands():
-    return {str(k): {"name": n, "params": p, "pos": pos} for k, (n, p, pos) in MISSION_COMMANDS.items()}
+    return {str(k): {"name": n, "params": {k2: _(x) for k2, x in p.items()}, "pos": pos} for k, (n, p, pos) in MISSION_COMMANDS.items()}
 
 
 class SeqReq(StrictModel):
@@ -457,7 +459,7 @@ def mission_current(r: SeqReq, request: Request):
         _view(request)
         total = (FLIGHT.raw.get("MISSION_CURRENT") or {}).get("total")
         if r.seq < 1 or (total and r.seq >= total):
-            raise SafetyError(f"WP {r.seq} görevde yok (1..{(total or 1) - 1})", 422)
+            raise SafetyError(_("WP {seq} is not in the mission (1..{last})", seq=r.seq, last=(total or 1) - 1), 422)
     except SafetyError as e:
         _safe(e)
     return _fly(FLIGHT.set_current, r.seq)
@@ -478,21 +480,21 @@ def flight_arm(r: ArmReq, request: Request):
         if r.arm:
             _view(request)
             if VEHICLE.params_loading:
-                raise SafetyError("Parametreler yükleniyor — tamamlanmadan ARM edilemez")
+                raise SafetyError(_("Loading parameters — cannot ARM until this is complete"))
     except SafetyError as e:
         _safe(e)
-    # DISARM düz gönderilir: araç uçuştaysa ArduPilot reddeder; asla otomatik zorlamaya yükseltilmez
+    # DISARM is sent plainly: if the vehicle is flying ArduPilot refuses; it is never escalated to a forced one
     return _fly(FLIGHT.arm, r.arm)
 
 
-EMERGENCY_PHRASE = "MOTORLARI DURDUR"
+EMERGENCY_PHRASE = "STOP MOTORS"
 
 
 @app.post("/api/flight/emergency-stop")
 def flight_emergency_stop(r: EmergencyReq):
-    """Zorlamalı disarm (21196): motorlar havada durur, araç düşer. Yalnız ifade aynen yazılırsa."""
+    """Forced disarm (21196): the motors stop in the air and the vehicle falls. Only if the phrase is typed exactly."""
     if r.confirm != EMERGENCY_PHRASE:
-        _safe(SafetyError(f"Acil durdurma için onay ifadesi gerekli: '{EMERGENCY_PHRASE}'", 422))
+        _safe(SafetyError(_("The emergency stop needs the confirmation phrase: '{EMERGENCY_PHRASE}'", EMERGENCY_PHRASE=EMERGENCY_PHRASE), 422))
     return _fly(FLIGHT.command, safety.CMD_ARM, 0, safety.FORCE_DISARM_MAGIC)
 
 
@@ -502,7 +504,7 @@ def flight_takeoff(r: AltReq, request: Request):
         _view(request)
         safety.check_takeoff_alt(r.alt, _alt_limit(), r.confirm)
         if VEHICLE.params_loading:
-            raise SafetyError("Parametreler yükleniyor — kalkış bekletildi")
+            raise SafetyError(_("Loading parameters — takeoff on hold"))
     except SafetyError as e:
         _safe(e)
     return _fly(FLIGHT.takeoff, r.alt)
@@ -515,7 +517,7 @@ def flight_goto(r: GotoReq, request: Request):
         t = FLIGHT.t
         safety.check_far("goto", (t["lat"], t["lon"]) if t.get("lat") is not None else None, (r.lat, r.lon), r.confirm)
         if not math.isfinite(r.alt) or r.alt < 1:
-            raise SafetyError("Hedef irtifa en az 1 m olmalı", 422)
+            raise SafetyError(_("The target altitude must be at least 1 m"), 422)
     except SafetyError as e:
         _safe(e)
     return _fly(FLIGHT.goto, r.lat, r.lon, r.alt)
@@ -551,15 +553,15 @@ def _items_equal(a: list[dict], b: list[dict]) -> bool:
 def mission_upload(r: MissionReq):
     try:
         if not VEHICLE.connected:
-            raise VehicleError("Araç bağlı değil")
+            raise VehicleError(_("Vehicle not connected"))
         nopos = {k for k, (_, _, pos) in MISSION_COMMANDS.items() if not pos}
         terrain_ok = (_param("TERRAIN_ENABLE") or 0) >= 1 or (_param("RNGFND1_TYPE") or 0) >= 1 \
             or "TERRAIN_ENABLE" not in VEHICLE.params
         warnings = safety.check_mission(r.items, FLIGHT.home, r.confirm, _alt_limit(), nopos or None, terrain_ok)
         if VEHICLE.armed and FLIGHT.mode == "AUTO" and not r.confirm:
-            raise SafetyError("Araç AUTO görevde uçuyor: görevi uçuşta değiştirmek için onaylayın", need_confirm=True)
+            raise SafetyError(_("The vehicle is flying an AUTO mission: confirm to change the mission in flight"), need_confirm=True)
         n = FLIGHT.upload_mission(r.items)
-        try:   # yükleme sonrası araçtan geri oku ve karşılaştır
+        try:   # after the upload read the mission back from the vehicle and compare
             back = FLIGHT.download_mission()["items"]
             verified = _items_equal(r.items, back)
         except VehicleError:
@@ -574,11 +576,11 @@ def mission_upload(r: MissionReq):
 @app.delete("/api/flight/mission")
 def mission_clear(confirm: bool = False):
     if VEHICLE.armed and FLIGHT.mode == "AUTO" and not confirm:
-        _safe(SafetyError("Araç AUTO görevde uçuyor: görevi silmek için onaylayın", need_confirm=True))
+        _safe(SafetyError(_("The vehicle is flying an AUTO mission: confirm to delete the mission"), need_confirm=True))
     return _fly(FLIGHT.clear_mission)
 
 
-# ---------------------------------------------------------------- geofence / rally (MAVLink görev türleri 1 ve 2)
+# ---------------------------------------------------------------- geofence / rally (MAVLink mission types 1 and 2)
 class GeoItem(StrictModel):
     command: StrictInt
     lat: float
@@ -601,11 +603,11 @@ def _geo_equal(a: list[dict], b: list[dict]) -> bool:
 def _geo_upload(r: GeoReq, mt: int, check):
     try:
         if not VEHICLE.connected:
-            raise VehicleError("Araç bağlı değil")
+            raise VehicleError(_("Vehicle not connected"))
         items = [i.model_dump() for i in r.items]
         warnings = check(items, FLIGHT.home)
         if VEHICLE.armed and not r.confirm:
-            raise SafetyError(("Geofence" if mt == 1 else "Rally noktaları") + " uçuşta değiştiriliyor — onaylayın",
+            raise SafetyError((_("Geofence") if mt == 1 else _("Rally points")) + _(" are being changed in flight — please confirm"),
                               need_confirm=True)
         if warnings and not r.confirm:
             raise SafetyError("; ".join(warnings), need_confirm=True)
@@ -633,7 +635,7 @@ def fence_download():
 
 @app.post("/api/flight/fence")
 def fence_upload(r: GeoReq):
-    """Boş liste = araçtaki geofence'i sil."""
+    """Empty list = delete the geofence on the vehicle."""
     return _geo_upload(r, 1, safety.check_fence)
 
 
@@ -647,7 +649,7 @@ def rally_upload(r: GeoReq):
     return _geo_upload(r, 2, safety.check_rally)
 
 
-# ---------------------------------------------------------------- DataFlash kayıtları
+# ---------------------------------------------------------------- DataFlash logs
 class LogDownloadReq(StrictModel):
     id: StrictInt = Field(ge=0, le=65535)
 
@@ -673,7 +675,7 @@ def logs_download(r: LogDownloadReq):
 def logs_job(job_id: str):
     j = LOGS.jobs.get(job_id)
     if not j:
-        raise HTTPException(404, "İş yok")
+        raise HTTPException(404, _("No such job"))
     return j.as_dict()
 
 
@@ -686,7 +688,7 @@ def logs_cancel():
 @app.post("/api/vehicle/logs/erase")
 def logs_erase(r: LogEraseReq):
     if not r.confirm:
-        _safe(SafetyError("Araçtaki TÜM kayıtlar kalıcı olarak silinecek — geri alınamaz", need_confirm=True))
+        _safe(SafetyError(_("ALL logs on the vehicle will be permanently erased — this cannot be undone"), need_confirm=True))
     return _fly(LOGS.erase_all)
 
 
@@ -712,8 +714,8 @@ def log_file_summary(name: str):
         raise HTTPException(404, str(e)) from None
     try:
         return summarize_log(p)
-    except Exception as e:      # noqa: BLE001 — bozuk dosya 500 değil, okunur hata
-        raise HTTPException(422, f"Kayıt okunamadı: {e}") from None
+    except Exception as e:      # noqa: BLE001 — a corrupt file gives a readable error, not a 500
+        raise HTTPException(422, _("The log could not be read: {e}", e=e)) from None
 
 
 class SigningReq(StrictModel):
@@ -728,10 +730,11 @@ def signing_status():
 
 @app.post("/api/vehicle/signing")
 def signing_set(r: SigningReq):
-    """MAVLink2 imzalamayı aç/kapat. Açınca araç yalnız bu anahtarla imzalı komutları kabul eder (USB hariç);
-    anahtar bu bilgisayarda ~/.config/gcs-configurator/signing_keys.json içinde saklanır."""
+    """Turns MAVLink2 signing on/off. When on, the vehicle only accepts commands signed with this key (except over USB);
+    the key is stored on this computer in ~/.config/gcs-configurator/signing_keys.json."""
     if not r.confirm:
-        _safe(SafetyError("İmzalama ayarı onay ister: anahtarı kaybederseniz araca yalnız USB ile erişebilirsiniz",
+        _safe(SafetyError(_("The signing setting needs confirmation: if you lose the key you can only reach the "
+                            "vehicle over USB"),
                           need_confirm=True))
     try:
         (VEHICLE.enable_signing if r.enable else VEHICLE.disable_signing)()
@@ -742,7 +745,7 @@ def signing_set(r: SigningReq):
 
 @app.get("/api/vehicle/jobs")
 def vehicle_jobs():
-    """Sayfa yenilense bile süren/biten işler sunucuda kalır."""
+    """Running/finished jobs stay on the server even if the page is reloaded."""
     return [j.as_dict() for j in VEHICLE.jobs.values()]
 
 

@@ -1,145 +1,151 @@
-# GCS — ArduPilot Yer Kontrol İstasyonu
+# GCS — ArduPilot Ground Control Station
 
-QGroundControl'ün (QGC) **custom build** mekanizması üzerine kurulu, Linux hedefli,
-yalnızca ArduPilot destekleyen yer kontrol istasyonu.
+A ground control station for Linux that supports ArduPilot only, built on the
+**custom build** mechanism of QGroundControl (QGC).
 
-QGC kaynağına dokunmuyoruz: QGC sabit bir sürümde `external/` altına indirilir,
-bizim kodumuz `gcs-custom/` dizininde durur ve QGC ağacına `custom/` olarak
-sembolik bağlanır. QGC yükseltmek = `config/versions.env` içinde tag değiştirmek.
+We do not touch the QGC source: a pinned version of QGC is downloaded into `external/`,
+our code lives in `gcs-custom/` and is symlinked into the QGC tree
+as `custom/`. Upgrading QGC = changing a tag in `config/versions.env`.
 
-İki parçadan oluşur:
+It has two parts:
 
-- **Masaüstü GCS** (C++/Qt, QGC custom build) — `gcs-custom/`, CMake ile derlenir.
-- **Web GCS / Parça Yapılandırıcı** (Python FastAPI + tarayıcı arayüzü) — `configurator/`: uçuş ekranı,
-  görev/geofence/rally planlama, parametreler, kumanda kalibrasyonu, DataFlash kayıtları, parça → parametre sihirbazı.
+- **Desktop GCS** (C++/Qt, QGC custom build) — `gcs-custom/`, built with CMake.
+- **Web GCS / Parts Configurator** (Python FastAPI + browser UI) — `configurator/`: flight screen,
+  mission/geofence/rally planning, parameters, RC calibration, DataFlash logs, part → parameter wizard.
+  The user interface is available in English and Turkish.
 
-## Hızlı başlangıç
+## Quick start
 
-Tüm işler kökteki `Makefile` üzerinden (`make help` hepsini listeler):
+Everything runs through the `Makefile` in the root (`make help` lists all targets):
 
 ```bash
-make setup        # web GCS Python ortamı (uv.lock'taki kesin sürümler)
-make test         # tüm testler
-make sitl         # ArduPilot SITL (ayrı terminalde)
+make setup        # web GCS Python environment (exact versions from uv.lock)
+make test         # all tests
+make sitl         # ArduPilot SITL (in a separate terminal)
 make run          # web GCS -> http://127.0.0.1:8080
-make qgc          # masaüstü GCS'yi derle (önce: ./scripts/setup_all.sh)
+make qgc          # build the desktop GCS (first: ./scripts/setup_all.sh)
 ```
 
-`uv` önerilir (`curl -LsSf https://astral.sh/uv/install.sh | sh`); yoksa `make setup` pip ile `requirements-dev.txt` kurar.
+`uv` is recommended (`curl -LsSf https://astral.sh/uv/install.sh | sh`); without it `make setup` installs `requirements-dev.txt` with pip.
 
-## Sürüm yönetimi
+## Versions and dependencies
 
-| Ne | Nerede sabit | Nasıl yükseltilir |
+The version of the project itself is in `VERSION` (`make version`); changes are listed in [CHANGELOG.md](CHANGELOG.md).
+`make release-patch` / `release-minor` / `release-major` raise the version, commit and tag it.
+
+| What | Pinned in | How to upgrade |
 |---|---|---|
-| QGC, Qt, ArduPilot | `config/versions.env` (tag'ler) | tag değiştir → `make qgc-clean` |
-| Masaüstü derleme | CMake (`gcs-custom/CMakeLists.txt`, QGC'nin CMake'i) | — |
-| Python bağımlılıkları (aralık) | `configurator/pyproject.toml` | aralığı düzenle |
-| Python bağımlılıkları (kesin sürüm + hash) | `configurator/uv.lock` | `make lock` → `make test` → commit |
-| pip kullananlar için | `configurator/requirements*.txt` | `uv.lock`'tan üretilir, elle düzenlenmez |
+| QGC, Qt, ArduPilot | `config/versions.env` (tags) | change the tag → `make qgc-clean` |
+| Desktop build | CMake (`gcs-custom/CMakeLists.txt`, QGC's CMake) | — |
+| Python dependencies (ranges) | `configurator/pyproject.toml` | edit the range |
+| Python dependencies (exact version + hash) | `configurator/uv.lock` | `make lock` → `make test` → commit |
+| For pip users | `configurator/requirements*.txt` | generated from `uv.lock`, not edited by hand |
 
-Her push'ta GitHub Actions (`.github/workflows/ci.yml`): kilit dosyası tutarlılığı, Python 3.11 / 3.13 / 3.14 ile
-tüm testler, bağımlılık açık taraması (pip-audit) ve kod güvenlik taraması (bandit).
+GitHub Actions runs on every push (`.github/workflows/ci.yml`): lock file consistency, all tests on
+Python 3.11 / 3.13 / 3.14, a dependency vulnerability scan (pip-audit) and a code security scan (bandit).
 
-## Dizin yapısı
+## Directory layout
 
 ```
 gcs/
-├── Makefile                  # tek komut noktası (make help)
-├── .github/workflows/ci.yml  # otomatik testler
+├── Makefile                  # single entry point (make help)
+├── VERSION  CHANGELOG.md     # project version and change history
+├── .github/workflows/        # ci.yml: automatic tests, release.yml: release on a version tag
 ├── config/
-│   ├── versions.env          # QGC / Qt / ArduPilot sürümleri (tek doğruluk kaynağı)
-│   └── local.env.example     # kişisel override şablonu
-├── gcs-custom/               # >>> BİZİM KODUMUZ (QGC'de custom/ olarak görünür)
-│   ├── CMakeLists.txt        # kaynak dosya listesi, CUSTOMCLASS tanımı
-│   ├── cmake/CustomOverrides.cmake  # uygulama adı, PX4 kapalı / APM açık
-│   ├── custom.qrc            # görseller, QML kaynakları
-│   ├── res/                  # ikonlar, QML
-│   └── src/GcsPlugin.{h,cc}  # QGCCorePlugin türevi — ana eklenti noktası
+│   ├── versions.env          # QGC / Qt / ArduPilot versions (single source of truth)
+│   └── local.env.example     # template for personal overrides
+├── gcs-custom/               # >>> OUR CODE (appears as custom/ in QGC)
+│   ├── CMakeLists.txt        # source file list, CUSTOMCLASS definition
+│   ├── cmake/CustomOverrides.cmake  # application name, PX4 off / APM on
+│   ├── custom.qrc            # images, QML resources
+│   ├── res/                  # icons, QML
+│   └── src/GcsPlugin.{h,cc}  # QGCCorePlugin subclass — the main extension point
 ├── scripts/
-│   ├── setup_all.sh          # sıfırdan tam kurulum
-│   ├── fetch_qgc.sh          # QGC indir + overlay bağla
-│   ├── install_deps.sh       # apt paketleri, GStreamer, dialout grubu (sudo)
-│   ├── install_qt.sh         # Qt 6.11 -> ~/Qt (aqtinstall, sudo yok)
-│   ├── build.sh              # derle  [--debug] [--clean]
-│   ├── run.sh                # çalıştır
-│   ├── setup_ardupilot.sh    # ArduPilot indir + SITL derle
-│   ├── sitl.sh               # SITL başlat (UDP 14550 + 14551)
-│   ├── router.sh             # gerçek araç: seri bağlantıyı QGC + yapılandırıcıya paylaştır
-│   └── configurator.sh       # Parça Yapılandırıcı (http://127.0.0.1:8080)
-├── configurator/             # >>> Web GCS + Parça Yapılandırıcı (Python)
-│   ├── pyproject.toml        # bağımlılık aralıkları  |  uv.lock: kesin sürümler
-│   ├── app/                  # FastAPI arka uç (MAVLink, güvenlik kuralları, görev/fence/kayıt protokolleri)
-│   ├── web/                  # tarayıcı arayüzü (fly.html: uçuş ekranı, index.html: sihirbaz)
-│   ├── catalog/  data/       # parça kataloğu, ArduPilot parametre metadata'sı
-│   ├── tools/                # metadata üretme araçları
-│   ├── docs/                 # araştırma notları
-│   └── tests/                # >>> TÜM TESTLER (golden, güvenlik, arıza, fuzz, SITL entegrasyon)
-├── external/                 # (git dışı) qgroundcontrol/, ardupilot/
-└── build/                    # (git dışı) derleme çıktısı
+│   ├── setup_all.sh          # full setup from scratch
+│   ├── fetch_qgc.sh          # download QGC + link the overlay
+│   ├── install_deps.sh       # apt packages, GStreamer, dialout group (sudo)
+│   ├── install_qt.sh         # Qt 6.11 -> ~/Qt (aqtinstall, no sudo)
+│   ├── build.sh              # build  [--debug] [--clean]
+│   ├── run.sh                # run
+│   ├── setup_ardupilot.sh    # download ArduPilot + build SITL
+│   ├── sitl.sh               # start SITL (UDP 14550 + 14551)
+│   ├── router.sh             # real vehicle: share the serial link between QGC and the configurator
+│   ├── configurator.sh       # Parts Configurator (http://127.0.0.1:8080)
+│   └── version.py            # version check and bump
+├── configurator/             # >>> Web GCS + Parts Configurator (Python)
+│   ├── pyproject.toml        # dependency ranges  |  uv.lock: exact versions
+│   ├── app/                  # FastAPI backend (MAVLink, safety rules, mission/fence/log protocols)
+│   ├── web/                  # browser UI (fly.html: flight screen, index.html: wizard)
+│   ├── catalog/  data/       # part catalog, ArduPilot parameter metadata
+│   ├── tools/                # metadata generation, translation check
+│   ├── docs/                 # research notes
+│   └── tests/                # >>> ALL TESTS (golden, security, faults, fuzz, SITL integration)
+├── external/                 # (not in git) qgroundcontrol/, ardupilot/
+└── build/                    # (not in git) build output
 ```
 
-## Masaüstü GCS kurulumu
+## Installing the desktop GCS
 
 ```bash
 ./scripts/setup_all.sh
 ```
 
-Adım adım yapmak isterseniz sırasıyla: `fetch_qgc.sh` → `install_deps.sh` →
+To do it step by step, in this order: `fetch_qgc.sh` → `install_deps.sh` →
 `install_qt.sh` → `build.sh`.
 
-> **Neden ayrı Qt?** QGC v5.1.x, Qt ≥ 6.11 ister. Ubuntu 26.04 deposundaki Qt 6.10
-> yetmediği ve birçok modül (Location, Multimedia, SerialPort…) eksik olduğu için
-> Qt, QGC'nin kendi aqtinstall aracıyla `~/Qt/6.11.1/gcc_64` altına kurulur.
+> **Why a separate Qt?** QGC v5.1.x needs Qt ≥ 6.11. Qt 6.10 in the Ubuntu 26.04 repository
+> is too old and lacks many modules (Location, Multimedia, SerialPort…), so
+> Qt is installed under `~/Qt/6.11.1/gcc_64` with QGC's own aqtinstall tool.
 
-## Çalıştırma
+## Running
 
 ```bash
 ./scripts/run.sh
-./scripts/run.sh --logging:GCS.Plugin     # eklenti loglarını aç
+./scripts/run.sh --logging:GCS.Plugin     # show the plugin logs
 ```
 
-## SITL ile test (donanımsız)
+## Testing with SITL (no hardware)
 
 ```bash
-./scripts/setup_ardupilot.sh copter        # ilk sefer: indir + derle
-./scripts/sitl.sh copter                   # simülasyonu başlat
-./scripts/run.sh                           # GCS aracı UDP 14550'den otomatik bulur
+./scripts/setup_ardupilot.sh copter        # first time: download + build
+./scripts/sitl.sh copter                   # start the simulation
+./scripts/run.sh                           # the GCS finds the vehicle on UDP 14550 automatically
 ```
 
-Ev konumu: `SITL_HOME=lat,lon,alt,heading ./scripts/sitl.sh plane`
+Home position: `SITL_HOME=lat,lon,alt,heading ./scripts/sitl.sh plane`
 
-Gerçek araç: USB telemetri/uçuş kontrolcüsü otomatik bağlanır (kullanıcının `dialout`
-grubunda olması gerekir — `install_deps.sh` ekler, ardından oturumu yeniden açın).
+Real vehicle: a USB telemetry radio/flight controller connects automatically (the user must be in the `dialout`
+group — `install_deps.sh` adds it, then log out and in again).
 
-## Parça Yapılandırıcı
+## Parts Configurator
 
-Drona takılan parçaların özelliklerini girip ArduPilot parametrelerini otomatik üreten ve
-araca yükleyen web modülü. Ayrıntılar: [configurator/README.md](configurator/README.md)
+A web module where you enter the properties of the parts fitted to a drone; it generates the ArduPilot parameters
+and writes them to the vehicle. Details: [configurator/README.md](configurator/README.md)
 
 ```bash
-./scripts/sitl.sh copter           # veya gerçek araç: ./scripts/router.sh /dev/ttyACM0
-./scripts/configurator.sh          # http://127.0.0.1:8080  ->  adres: udpin:0.0.0.0:14551
+./scripts/sitl.sh copter           # or a real vehicle: ./scripts/router.sh /dev/ttyACM0
+./scripts/configurator.sh          # http://127.0.0.1:8080  ->  address: udpin:0.0.0.0:14551
 ```
 
-## Geliştirme — nereye ne yazılır?
+## Development — what goes where?
 
-| İstenen | Yer |
+| Goal | Place |
 |---|---|
-| Uygulama adı, paket adı, ikon | `gcs-custom/cmake/CustomOverrides.cmake` |
-| Özel MAVLink mesajı işleme | `GcsPlugin::mavlinkMessage()` |
-| Ayar varsayılanları / gizleme | `GcsPlugin::adjustSettingMetaData()` |
-| Arayüz seçenekleri (paneller, butonlar) | `GcsOptions` / `GcsFlyViewOptions` (`QGCOptions.h`'daki sanal metodlar) |
-| Renk paleti | `paletteOverride()` override edin |
-| Yeni C++ dosyası | `gcs-custom/src/` + `gcs-custom/CMakeLists.txt` `CUSTOM_SOURCES` |
-| QML ekran değiştirme | QGC'nin `custom-example/` dizinindeki URL interceptor örneğine bakın |
+| Application name, package name, icon | `gcs-custom/cmake/CustomOverrides.cmake` |
+| Handling a custom MAVLink message | `GcsPlugin::mavlinkMessage()` |
+| Setting defaults / hiding settings | `GcsPlugin::adjustSettingMetaData()` |
+| UI options (panels, buttons) | `GcsOptions` / `GcsFlyViewOptions` (virtual methods in `QGCOptions.h`) |
+| Colour palette | override `paletteOverride()` |
+| New C++ file | `gcs-custom/src/` + `CUSTOM_SOURCES` in `gcs-custom/CMakeLists.txt` |
+| Replacing a QML screen | see the URL interceptor example in QGC's `custom-example/` directory |
 
-Override edilebilecek tüm kancalar: `external/qgroundcontrol/src/API/QGCCorePlugin.h`
-ve `QGCOptions.h`. Kapsamlı örnek: `external/qgroundcontrol/custom-example/`.
+All hooks that can be overridden: `external/qgroundcontrol/src/API/QGCCorePlugin.h`
+and `QGCOptions.h`. Full example: `external/qgroundcontrol/custom-example/`.
 
-CMake dosyası değiştiyse: `./scripts/build.sh --clean`.
+After changing a CMake file: `./scripts/build.sh --clean`.
 
-## QGC sürümünü yükseltme
+## Upgrading QGC
 
-1. `config/versions.env` → `QGC_TAG` (ve gerekirse `QT_VERSION`; QGC'nin
-   `.github/build-config.json` dosyasındaki `qt.version` ile eşleşmeli)
+1. `config/versions.env` → `QGC_TAG` (and `QT_VERSION` if needed; it must match
+   `qt.version` in QGC's `.github/build-config.json`)
 2. `./scripts/fetch_qgc.sh && ./scripts/install_qt.sh && ./scripts/build.sh --clean`

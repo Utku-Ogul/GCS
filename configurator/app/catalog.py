@@ -1,8 +1,8 @@
-"""Parça kataloğu (v2): catalog/parts/*.yaml alan şemaları + catalog/research/*.yaml şablonları.
+"""Part catalog (v2): field schemas in catalog/parts/*.yaml + templates in catalog/research/*.yaml.
 
-Bir yapı (build) içinde her kategori bir *örnek listesi* tutar (ör. 2 GPS, 2 batarya):
-    components = {"gps": [{...alanlar..., "_overrides": "GPS_SAVE_CFG=0"}, {...}], ...}
-Tek örnekli kategoriler için düz sözlük de kabul edilir.
+In a build every category holds an *instance list* (e.g. 2 GPS units, 2 batteries):
+    components = {"gps": [{...fields..., "_overrides": "GPS_SAVE_CFG=0"}, {...}], ...}
+A plain dict is also accepted for single-instance categories.
 """
 from __future__ import annotations
 
@@ -12,9 +12,11 @@ from typing import Any
 
 import yaml
 
+from .i18n import _, catalog_text
+
 CATALOG_DIR = Path(__file__).resolve().parent.parent / "catalog"
 
-# Kategorilerin arayüzdeki sırası
+# Order of the categories in the user interface
 ORDER = ["frame", "flight_controller", "esc", "motor", "propeller", "battery", "power_module",
          "gps", "rc_receiver", "telemetry", "companion", "rangefinder", "optical_flow"]
 
@@ -32,7 +34,7 @@ def load_catalog() -> dict:
         c["presets"] = c.get("presets") or []
         c.setdefault("max_instances", 1)
         cats[c["id"]] = c
-    # Araştırma şablonlarını ekle (aynı id varsa araştırma verisi kazanır)
+    # Add the research templates (research data wins if the id already exists)
     for p in sorted((CATALOG_DIR / "research").glob("*.yaml")):
         cat = cats.get(p.stem)
         if not cat:
@@ -56,8 +58,8 @@ def load_catalog() -> dict:
 
 
 def _drone_types(cats: dict) -> list[dict]:
-    """research/drone_types.yaml: drone sınıfları (5" FPV, 10" geliştirme, ağır yük ...).
-    apply içindeki şablon id'leri mevcut değilse atılır."""
+    """research/drone_types.yaml: drone classes (5" FPV, 10" development, heavy lift ...).
+    Template ids in apply that do not exist are dropped."""
     path = CATALOG_DIR / "research" / "drone_types.yaml"
     if not path.exists():
         return []
@@ -110,7 +112,7 @@ def _coerce(field: dict, value: Any) -> Any:
         return float(value)
     if t == "bool":
         if isinstance(value, str):
-            return value.lower() in ("1", "true", "yes", "on", "evet")
+            return value.lower() in ("1", "true", "yes", "on")
         return bool(value)
     if t == "bitmask":
         if isinstance(value, list):
@@ -120,7 +122,7 @@ def _coerce(field: dict, value: Any) -> Any:
         for opt in field["options"]:
             if str(opt["value"]) == str(value):
                 return opt["value"]
-        raise ValueError(f"'{field['label']}' için geçersiz seçenek: {value}")
+        raise ValueError(_("invalid option for '{field}': {v}", field=catalog_text(field["label"]), v=value))
     if t == "motors":
         return [_coerce_motor(m) for m in value]
     return str(value).strip()
@@ -129,17 +131,17 @@ def _coerce(field: dict, value: Any) -> Any:
 def _coerce_motor(m: dict) -> dict:
     d = str(m.get("dir", "ccw")).lower()
     if d not in ("cw", "ccw"):
-        raise ValueError(f"Motor yönü cw/ccw olmalı: {d}")
+        raise ValueError(_("Motor direction must be cw/ccw: {d}", d=d))
     return {"angle": float(m.get("angle", 0)), "dist": float(m.get("dist", 1) or 1), "dir": d,
             "throttle": float(m.get("throttle", 1) or 1)}
 
 
 def normalize(fields: list[dict], raw: dict | None) -> tuple[dict, list[str]]:
-    """-> (görünür alan değerleri, eksik zorunlu alan etiketleri)"""
+    """-> (values of the visible fields, labels of the missing required fields)"""
     raw = raw or {}
     values = {f["id"]: _coerce(f, raw.get(f["id"])) for f in fields}
     visible = {f["id"]: values[f["id"]] for f in fields if _visible(f, values)}
-    missing = [f["label"] for f in fields
+    missing = [catalog_text(f["label"]) for f in fields
                if f.get("required") and f["id"] in visible and visible[f["id"]] is None]
     return visible, missing
 
@@ -153,7 +155,7 @@ def normalize_options(raw: dict | None) -> dict:
 
 
 def instances(raw) -> list[dict]:
-    """Kategori girdisini örnek listesine çevir."""
+    """Turns a category entry into an instance list."""
     if raw is None:
         return []
     if isinstance(raw, dict):
@@ -170,18 +172,18 @@ def parse_portmap(text: str) -> dict[str, int]:
             continue
         label, sep, num = part.partition("=")
         if not sep:
-            raise ValueError(f"Port tanımı hatalı: '{part}' (beklenen ETIKET=numara)")
+            raise ValueError(_("Invalid port definition: '{part}' (expected LABEL=number)", part=part))
         n = int(num.strip())
-        if n == 0:          # SERIAL0 = USB; cihaz atanamaz, sessizce atla
+        if n == 0:          # SERIAL0 = USB; no device can be assigned, skip silently
             continue
         if not 1 <= n <= 9:
-            raise ValueError(f"SERIAL numarası 1-9 arasında olmalı: '{part}'")
+            raise ValueError(_("The SERIAL number must be 1-9: '{part}'", part=part))
         ports[label.strip().upper()] = n
     return ports
 
 
 def parse_overrides(text: str) -> tuple[dict[str, float], list[str]]:
-    """'GPS_SAVE_CFG=0\\nSERIAL3_OPTIONS = 4' -> ({...}, hatalar)"""
+    """'GPS_SAVE_CFG=0\\nSERIAL3_OPTIONS = 4' -> ({...}, errors)"""
     out, errors = {}, []
     for raw in (text or "").replace(",", "\n").splitlines():
         line = raw.split("#", 1)[0].strip()
@@ -194,10 +196,10 @@ def parse_overrides(text: str) -> tuple[dict[str, float], list[str]]:
                 raise ValueError
             out[name] = float(val.strip())
         except ValueError:
-            errors.append(f"Özel parametre satırı anlaşılamadı: '{line}' (beklenen AD=değer)")
+            errors.append(_("Custom parameter line not understood: '{line}' (expected NAME=value)", line=line))
     return out, errors
 
 
 def parse_motor_list(text: str) -> list[int]:
-    """'2,4' veya '2 4' -> [2, 4]"""
+    """'2,4' or '2 4' -> [2, 4]"""
     return [int(x) for x in str(text or "").replace(",", " ").split() if x.strip().isdigit()]

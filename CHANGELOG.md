@@ -12,7 +12,7 @@ Add every change under **Unreleased** as you work; `make release-patch|minor|maj
 
 ## [Unreleased]
 
-## [0.1.0] - 2026-12-13
+## [0.1.0] - 2026-12-22
 
 First tracked release.
 
@@ -28,6 +28,7 @@ First tracked release.
 - Logs tab: DataFlash log list, download with retry of lost chunks, summary (vibration, battery, modes, errors), erase.
 - Connection box: serial/UDP/TCP with port detection and baud selection; MAVLink2 signing.
 - Part configurator wizard: drone parts → ArduPilot parameters, write to vehicle with backup.
+- English and Turkish user interface and server messages (EN / TR switch on every page); the repository content is in English.
 - Server-side safety rules (mission, geofence, parameter ranges, armed-state guards, CSRF/DNS-rebinding protection).
 - Tests: golden cases, safety/fault scenarios, security catalogue, API fuzzing, SITL integration.
 - Build and versioning: `Makefile`, `pyproject.toml` + `uv.lock`, generated `requirements*.txt`, GitHub Actions CI.

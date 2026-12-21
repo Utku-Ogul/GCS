@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   configurator:
-    name: Web GCS testleri (Python ${{ matrix.python }})
+    name: Web GCS tests (Python ${{ matrix.python }})
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -25,24 +25,24 @@ jobs:
           fetch-depth: 0             # tags, for the version string
       - uses: astral-sh/setup-uv@v6
         with:
-          version: "0.12.7"            # yerel uv ile aynı: requirements çıktısı birebir eşleşsin
+          version: "0.12.7"            # same as the local uv, so the requirements output matches exactly
           enable-cache: true
           cache-dependency-glob: configurator/uv.lock
       - name: Version consistency (VERSION, pyproject, uv.lock, CHANGELOG)
         run: python3 ../scripts/version.py check
-      - name: uv.lock pyproject.toml ile uyumlu mu
+      - name: uv.lock matches pyproject.toml
         run: uv lock --check
-      - name: requirements*.txt uv.lock ile aynı mı
+      - name: requirements*.txt match uv.lock
         run: |
           make -C .. requirements
           git diff --exit-code -- requirements.txt requirements-dev.txt
-      - name: Kurulum (kilitli sürümler)
+      - name: Install (locked versions)
         run: uv sync --frozen --python ${{ matrix.python }}
-      - name: Testler
+      - name: Tests
         run: uv run --frozen pytest -q
 
   audit:
-    name: Güvenlik taraması
+    name: Security scan
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -53,7 +53,7 @@ jobs:
         with:
           version: "0.12.7"
       - run: uv sync --frozen --group dev
-      - name: Bağımlılık açıkları (pip-audit)
+      - name: Dependency vulnerabilities (pip-audit)
         run: uv run --frozen pip-audit -r requirements.txt
-      - name: Kod taraması (bandit)
+      - name: Code scan (bandit)
         run: uv run --frozen bandit -q -ll -r app -c pyproject.toml

@@ -31,7 +31,7 @@ GcsPlugin::GcsPlugin(QObject *parent)
     : QGCCorePlugin(parent)
     , _options(new GcsOptions(this, this))
 {
-    qCDebug(GcsLog) << "GCS plugin olusturuldu" << this;
+    qCDebug(GcsLog) << "GCS plugin created" << this;
 }
 
 QGCCorePlugin *GcsPlugin::instance()
@@ -59,11 +59,11 @@ bool GcsPlugin::mavlinkMessage(Vehicle *vehicle, LinkInterface *link, const mavl
     Q_UNUSED(link);
 
     switch (message.msgid) {
-    // Örnek: özel mesajları burada yakalayın
+    // Example: catch custom messages here
     // case MAVLINK_MSG_ID_NAMED_VALUE_FLOAT: { ... break; }
     default:
         break;
     }
 
-    return true; // QGC mesajı normal şekilde işlemeye devam etsin
+    return true; // let QGC keep processing the message normally
 }

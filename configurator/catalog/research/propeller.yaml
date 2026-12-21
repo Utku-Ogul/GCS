@@ -1,7 +1,7 @@
-# Pervane araştırma verisi. Ölçüler ürün adından/üretici sayfasından.
+# Propeller research data. Sizes from the product name/manufacturer page.
 presets:
   - id: gemfan_51433_3
-    name: Gemfan Hurricane 51433 3-kanat (5.1x4.33)
+    name: Gemfan Hurricane 51433 3-blade (5.1x4.33)
     vendor: Gemfan
     values: {diameter_in: 5.1, pitch_in: 4.33, blades: 3}
     sources: [https://www.getfpv.com/gemfan-hurricane-durable-51433-3-blade-propeller-set-of-4.html]
@@ -25,7 +25,7 @@ presets:
     sources: [https://www.readymaderc.com/collections/multi-rotors/props]
 
   - id: holybro_1045
-    name: Holybro 1045 (X500 V2 kiti, 10x4.5)
+    name: Holybro 1045 (X500 V2 kit, 10x4.5)
     vendor: Holybro
     values: {diameter_in: 10, pitch_in: 4.5, blades: 2}
     sources: [https://docs.holybro.com/drone-development-kit/px4-development-kit-x500v2]
@@ -60,7 +60,7 @@ presets:
     vendor: T-Motor
     values: {diameter_in: 14, pitch_in: 4.8, blades: 2}
     sources: [https://store.tmotor.com/goods-354-MN3508.html]
-    notes: "MN3508 test tablosunda geçen pervane."
+    notes: "Propeller listed in the MN3508 test table."
 
   - id: tmotor_cf_15x5
     name: T-Motor CF 15x5
@@ -74,7 +74,7 @@ presets:
     values: {diameter_in: 16, pitch_in: 5.4, blades: 2}
     sources: [https://uav-en.tmotor.com/Multirotor/Propellers/]
     verify: true
-    notes: "Ürün sayfası doğrudan bulunamadı."
+    notes: "The product page was not found directly."
 
   - id: tmotor_cf_18x6.1
     name: T-Motor CF 18x6.1
@@ -107,11 +107,11 @@ presets:
     sources: [https://www.getfpv.com/tiger-28x9-2-carbon-fiber-props-pair.html]
 
   - id: tmotor_fold_30.2x9.9
-    name: T-Motor katlanır 30.2x9.9
+    name: "T-Motor folding 30.2x9.9"
     vendor: T-Motor
     values: {diameter_in: 30.2, pitch_in: 9.9, blades: 2}
     sources: [https://www.getfpv.com/discontinued/t-motor-carbon-fiber-foldable-30-2x9-9-propeller-ccw-cw-set.html]
-    notes: "30x10 sabit hatveli ürün bulunamadı; en yakın T-Motor katlanır 30.2x9.9."
+    notes: "No fixed-pitch 30x10 product was found; the closest is the T-Motor folding 30.2x9.9."
 
   - id: hobbywing_mfp_30x11
     name: Hobbywing MFP 30x11 (X8)
@@ -126,27 +126,27 @@ presets:
     sources: [https://www.hobbywing.com/en/products/xrotor-x9-plus-g2l]
 
   - id: gemfan_d76_5
-    name: Gemfan D76 5-kanat (76 mm / 3", ducted)
+    name: Gemfan D76 5-blade (76 mm / 3", ducted)
     vendor: Gemfan
     specs: {motor: "1408-1606", weight: "3.03 g"}
     values: {diameter_in: 3, pitch_in: 3, blades: 5}
     sources:
       - https://www.getfpv.com/propellers/mini-quad-propellers/gemfan-d76-ducted-5-blade-76mm-cinewhoop-propeller-set-of-4.html
-    notes: "76 mm ≈ 3 inç; kanal (duct) içi cinewhoop pervanesi."
+    notes: "76 mm ≈ 3 inch; ducted cinewhoop propeller."
 
   - id: gemfan_3520_3
-    name: Gemfan 3520 3-kanat (3.5x2.0)
+    name: Gemfan 3520 3-blade (3.5x2.0)
     vendor: Gemfan
-    specs: {weight: "1.8-1.92 g", auw: "250-380 g (bayi önerisi)"}
+    specs: {weight: "1.8-1.92 g", auw: "250-380 g (dealer recommendation)"}
     values: {diameter_in: 3.5, pitch_in: 2, blades: 3}
     sources:
       - https://betafpv.com/products/gemfan-3520-3-blade-propellers-1-5mm-shaft
       - https://www.getfpv.com/micro-quadcopters/micro-propellers/gemfan-hurricane-3520-durable-3-blade-propeller-set-of-4-1-5mm.html
 
   - id: gemfan_8040_3
-    name: Gemfan 8040 3-kanat (8x4.0)
+    name: Gemfan 8040 3-blade (8x4.0)
     vendor: Gemfan
-    specs: {motor: "2812 ve üstü (bayi)", weight: "10.3-11.2 g"}
+    specs: {motor: "2812 and larger (dealer)", weight: "10.3-11.2 g"}
     values: {diameter_in: 8, pitch_in: 4, blades: 3}
     sources:
       - https://www.getfpv.com/commercial-industry-drones/cinematography-drones/gemfan-cl-cinelifter-8040-3-blade-propeller-set-of-2-reinforced-polycarbonate.html

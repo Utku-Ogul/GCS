@@ -1,15 +1,15 @@
-# Parça Yapılandırıcı + web GCS (FastAPI arka uç, tarayıcı arayüzü).
+# Parts Configurator + web GCS (FastAPI backend, browser UI).
 #
-# Sürüm yönetimi iki katmanlı (QGC tarafındaki config/versions.env + CMake düzeninin Python karşılığı):
-#   1. Bu dosya: uyumlu sürüm ARALIKLARI (bir sonraki ana sürüm hariç — kırıcı değişiklik gelmesin).
-#   2. uv.lock: aralıklar içinde test edilmiş KESİN sürümler + dosya özetleri (hash). Herkes aynı ortamı kurar.
-#      requirements*.txt dosyaları uv.lock'tan üretilir (uv'siz, yalnız pip kullananlar için).
-# Güncelleme: `make lock` (aralık içinde en yeni sürümleri çözer) -> `make test` -> commit.
+# Dependency versions have two layers (the Python counterpart of config/versions.env + CMake on the QGC side):
+#   1. This file: compatible version RANGES (excluding the next major version, so no breaking change slips in).
+#   2. uv.lock: the tested EXACT versions within those ranges + file hashes. Everybody gets the same environment.
+#      requirements*.txt are generated from uv.lock (for people who only use pip).
+# Update: `make lock` (resolves the newest versions within the ranges) -> `make test` -> commit.
 
 [project]
 name = "gcs-configurator"
 version = "0.1.0"
-description = "ArduPilot yer kontrol istasyonu: parça yapılandırıcı, uçuş ekranı, görev planlama"
+description = "ArduPilot ground control station: parts configurator, flight screen, mission planning"
 readme = "README.md"
 requires-python = ">=3.11,<3.15"
 dependencies = [
@@ -17,7 +17,7 @@ dependencies = [
     "pydantic>=2.7,<3",
     "uvicorn[standard]>=0.30,<1",
     "pymavlink>=2.4.40,<3",
-    "pyserial>=3.5,<4",          # seri port (USB / telemetri radyosu) bağlantısı ve port listesi
+    "pyserial>=3.5,<4",          # serial port (USB / telemetry radio) connection and port list
     "pyyaml>=6.0,<7",
 ]
 
@@ -25,12 +25,12 @@ dependencies = [
 test = [
     "pytest>=8,<10",
     "httpx>=0.27,<1",            # FastAPI TestClient
-    "hypothesis>=6.100,<7",      # özellik tabanlı testler
-    "schemathesis>=4,<5",        # API fuzz testi (OpenAPI şemasından)
+    "hypothesis>=6.100,<7",      # property-based tests
+    "schemathesis>=4,<5",        # API fuzz test (from the OpenAPI schema)
 ]
 audit = [
-    "pip-audit>=2.7,<3",         # bağımlılıklardaki bilinen açıklar
-    "bandit>=1.7,<2",            # Python kodu güvenlik taraması
+    "pip-audit>=2.7,<3",         # known vulnerabilities in dependencies
+    "bandit>=1.7,<2",            # security scan of the Python code
 ]
 dev = [
     { include-group = "test" },
@@ -38,14 +38,14 @@ dev = [
 ]
 
 [tool.uv]
-package = false                  # kurulabilir paket değil, uygulama: yalnız ortam yönetimi
+package = false                  # an application, not an installable package: environment management only
 default-groups = ["test"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-p no:cacheprovider"
 markers = [
-    "sitl: ArduPilot SITL çalışıyor olmalı (yoksa atlanır)",
+    "sitl: ArduPilot SITL must be running (skipped otherwise)",
 ]
 
 [tool.bandit]

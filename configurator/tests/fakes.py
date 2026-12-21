@@ -1,6 +1,6 @@
-"""SITL gerektirmeyen sahte araç: GCS arka ucunun güvenlik kararlarını test etmek için.
+"""Fake vehicle that needs no SITL: for testing the safety decisions of the GCS backend.
 
-Gönderilen her MAVLink mesajı `sent` listesine düşer; COMMAND_LONG'lar otomatik ACCEPTED yanıtlanır.
+Every MAVLink message sent ends up in the `sent` list; COMMAND_LONGs are answered with ACCEPTED automatically.
 """
 from __future__ import annotations
 
@@ -27,7 +27,7 @@ class FakeMav:
                 cmd = args[2]
                 with VEHICLE._cv:
                     FLIGHT.acks[cmd] = (self.ack, time.monotonic() + 0.001)
-                    if cmd == M.MAV_CMD_DO_SET_MODE and self.ack == M.MAV_RESULT_ACCEPTED:   # mod değişimini heartbeat'le yansıt
+                    if cmd == M.MAV_CMD_DO_SET_MODE and self.ack == M.MAV_RESULT_ACCEPTED:   # reflect a mode change in the heartbeat
                         FLIGHT.custom_mode = int(args[5])
                         FLIGHT.mode = (mavutil.mode_mapping_bynumber(2) or {}).get(int(args[5]), FLIGHT.mode)
                     VEHICLE._cv.notify_all()
@@ -59,7 +59,7 @@ class FakeConn:
 @contextmanager
 def fake_vehicle(armed=False, mode="LOITER", alt=None, params=None, ack=M.MAV_RESULT_ACCEPTED,
                  pos=(40.0, 30.0), home=(40.0, 30.0), mission_total=None, loading=False):
-    """Bağlı (heartbeat taze) sahte araç kurar; çıkışta eski durumu geri yükler."""
+    """Sets up a connected fake vehicle (fresh heartbeat); restores the old state on exit."""
     saved = (VEHICLE.conn, VEHICLE.last_heartbeat, VEHICLE.armed, VEHICLE.vehicle_type, VEHICLE.params,
              VEHICLE.target_system, FLIGHT.mode, dict(FLIGHT.t), FLIGHT.acks, VEHICLE.param_count,
              VEHICLE.params_loading, FLIGHT.home, dict(FLIGHT.raw))

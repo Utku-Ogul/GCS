@@ -1,5 +1,5 @@
 id: telemetry
-# Akış kontrolü parametresi: BRD_SERn_RTSCTS (eski) / SERIALn_RTSCTS. Radyo tarafındaki ayarla eşleşmeli.
+# Flow control parameter: BRD_SERn_RTSCTS (old) / SERIALn_RTSCTS. Must match the setting on the radio.
 presets:
   - id: holybro_sik_v3
     name: Holybro SiK Telemetry Radio V3 (433/915 MHz)
@@ -9,7 +9,7 @@ presets:
     sources:
       - https://ardupilot.org/copter/docs/common-sik-telemetry-radio.html
       - https://ardupilot.org/copter/docs/common-configuring-a-telemetry-radio-using-mission-planner.html
-    notes: "Varsayılan 57600. Tipik menzil standart antenle ~500 m, yer patch anteniyle birkaç km (ArduPilot belgesi)."
+    notes: "Default 57600. Typical range ~500 m with the standard antenna, a few km with a ground patch antenna (ArduPilot documentation)."
 
   - id: rfd900x
     name: RFDesign RFD900x
@@ -19,7 +19,7 @@ presets:
     sources:
       - https://ardupilot.org/copter/docs/common-rfd900.html
       - https://manuals.plus/rfdesign/rfd900x-us-radio-modem-manual.pdf
-    notes: "Varsayılan seri 57600 8N1. Üretici akış kontrolünü (RTS/CTS) şiddetle öneriyor; radyoda ve FC'de birlikte aç (rtscts=1). 40 km görüş hattı, antene bağlı en iyi durum."
+    notes: "Default serial 57600 8N1. The manufacturer strongly recommends flow control (RTS/CTS); enable it on both the radio and the FC (rtscts=1). 40 km line of sight, best case depending on the antenna."
 
   - id: rfd900ux
     name: RFDesign RFD900ux
@@ -29,7 +29,7 @@ presets:
     verify: true
     sources:
       - https://ardupilot.org/copter/docs/common-rfd900.html
-    notes: "RFD900x ile aynı SiK tabanlı firmware varsayımı; ux'e özgü baud/menzil kaynağı bulunamadı."
+    notes: "Assumes the same SiK-based firmware as the RFD900x; no baud/range source specific to the ux was found."
 
   - id: holybro_microhard_p900
     name: Holybro Microhard P900
@@ -39,7 +39,7 @@ presets:
     sources:
       - https://docs.px4.io/main/en/telemetry/holybro_microhard_p900_radio.html
       - https://docs.holybro.com/radio/microhard-radio/point-to-multipoint-setup-with-microhard-radio
-    notes: "Fabrikada noktadan noktaya, 57600. Menzil kaynaklarda 40 mil / 60 km (spek) ile ~8 km (1 W, varsayılan ayar, ARK) arasında; sabit değer girilmedi. Birden çok araçta SYSID_THISMAV farklı olmalı."
+    notes: "Point-to-point from the factory, 57600. Range varies between sources from 40 miles / 60 km (spec) to ~8 km (1 W, default settings, ARK); no fixed value entered. With several vehicles SYSID_THISMAV must differ."
 
   - id: herelink
     name: CubePilot Herelink (Air Unit UART)
@@ -50,7 +50,7 @@ presets:
       - https://docs.cubepilot.org/herelink/herelink-user-guides/assembly-and-connection.md
       - https://ardupilot.org/copter/docs/common-rc-systems.html
       - https://ardupilot.org/copter/docs/common-herelink.html
-    notes: "ArduPilot RC sistemleri tablosu Herelink telemetrisini '56K' olarak listeler (57600 varsayıldı). Ethernet alternatifi: NET_ENABLE=1, NET_P1_TYPE=1 (UDP Client), NET_P1_PORT=14550, NET_P1_PROTOCOL=2, IP 192.168.144.x."
+    notes: "The ArduPilot RC systems table lists Herelink telemetry as '56K' (57600 assumed). Ethernet alternative: NET_ENABLE=1, NET_P1_TYPE=1 (UDP Client), NET_P1_PORT=14550, NET_P1_PROTOCOL=2, IP 192.168.144.x."
 
   - id: siyi_mk15
     name: SIYI MK15 Air Unit (MAVLink UART)
@@ -60,7 +60,7 @@ presets:
     sources:
       - https://docs.gremsy.com/gimbals/pixy-lr-sp/installation/viozio-control-cable/setup-with-the-ardupilot-system-for-siyi-remote
       - https://discuss.ardupilot.org/t/mk15-uart-telemetry/96926
-    notes: "Üçüncü taraf rehber 115200 diyor, bir forum kullanıcısı 230400 bildirdi. SIYI uygulamasındaki Datalink baud ile eşleştir."
+    notes: "A third-party guide says 115200, a forum user reported 230400. Match it to the Datalink baud rate in the SIYI app."
 
   - id: siyi_hm30
     name: SIYI HM30 Air Unit (MAVLink UART)
@@ -70,7 +70,7 @@ presets:
     sources:
       - https://docs.gremsy.com/gimbals/pixy-lr-sp/installation/viozio-control-cable/setup-with-the-ardupilot-system-for-siyi-remote
       - https://discuss.ardupilot.org/t/30km-1080p-60fps-150ms-siyi-hm30-full-hd-digital-video-link-telemetry-radio-system/75189
-    notes: "Baud SIYI uygulamasındaki ayarla aynı olmalı; resmi ArduPilot sayfası yok."
+    notes: "The baud rate must match the setting in the SIYI app; there is no official ArduPilot page."
 
   - id: doodle_labs_mesh_rider
     name: Doodle Labs Mesh Rider (Ethernet)
@@ -80,7 +80,7 @@ presets:
     verify: true
     sources:
       - https://ardupilot.org/copter/docs/common-ethernet-vehicle.html
-    notes: "Ethernet (IP) radyo; UART değil. FC Ethernet destekliyse NET_ENABLE=1 ve NET_Pn_* (UDP, port 14550, PROTOCOL=2) ile, değilse görev bilgisayarı üzerinden MAVLink yönlendir. Bu preset seri port ayarı üretmemeli."
+    notes: "Ethernet (IP) radio; not a UART. If the FC supports Ethernet use NET_ENABLE=1 and NET_Pn_* (UDP, port 14550, PROTOCOL=2), otherwise route MAVLink through the companion computer. This preset should not generate serial port settings."
 
   - id: dronebridge_esp32
     name: DroneBridge for ESP32 (WiFi / ESP-NOW)
@@ -88,10 +88,10 @@ presets:
     values: {port: TELEM2, protocol: 2, baud: 115, rtscts: 0, range_km: 1}
     sources:
       - https://ardupilot.org/copter/docs/common-esp32-telemetry.html
-    notes: "Baud DroneBridge ayarıyla aynı olmalı. Standart WiFi ~150 m+, ESP-NOW / WiFi LR ile ~1 km'ye kadar."
+    notes: "The baud rate must match the DroneBridge setting. ~150 m+ with standard WiFi, up to ~1 km with ESP-NOW / WiFi LR."
 
   - id: mlrs
-    name: mLRS (MAVLink modu)
+    name: mLRS (MAVLink mode)
     vendor: mLRS (olliw42)
     values: {protocol: 2}
     need_input: [baud]
@@ -99,13 +99,13 @@ presets:
     sources:
       - https://ardupilot.org/copter/docs/common-mlrs-rc.html
       - https://github.com/olliw42/mLRS-docu/blob/master/docs/ARDUPILOT.md
-    notes: "Baud mLRS alıcı 'Rx Ser Baudrate' ile eşleşmeli. RSSI_TYPE=5 (RADIO_STATUS). RC, RC_CHANNELS_OVERRIDE / RADIO_RC_CHANNELS ile telemetri üzerinden gelebilir. Menzil LoRa modlarında 7-87 km (belgede)."
+    notes: "The baud rate must match 'Rx Ser Baudrate' on the mLRS receiver. RSSI_TYPE=5 (RADIO_STATUS). RC can arrive over telemetry with RC_CHANNELS_OVERRIDE / RADIO_RC_CHANNELS. Range 7-87 km in the LoRa modes (per the documentation)."
 
   - id: elrs_mavlink
-    name: ExpressLRS MAVLink modu
+    name: ExpressLRS MAVLink mode
     vendor: ExpressLRS
     values: {protocol: 2, baud: 115}
     sources:
       - https://ardupilot.org/copter/docs/common-tbs-rc.html
       - https://ardupilot.org/copter/docs/common-crsf-telemetry.html
-    notes: "Alıcının bağlı olduğu UART: SERIALn_PROTOCOL=2, SERIALn_BAUD=115, RSSI_TYPE=5. RC ve telemetri aynı bağlantıdan; rc_receiver'da protocol=none seç. Bant genişliği düşük, akış hızlarını azalt."
+    notes: "The UART the receiver is connected to: SERIALn_PROTOCOL=2, SERIALn_BAUD=115, RSSI_TYPE=5. RC and telemetry share the link; choose protocol=none in rc_receiver. Low bandwidth, reduce the stream rates."

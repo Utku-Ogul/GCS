@@ -1,4 +1,4 @@
-"""Kural motoru testleri (v2). Çalıştırma: configurator/.venv/bin/pytest configurator/tests"""
+"""Rule engine tests (v2). Run: configurator/.venv/bin/pytest configurator/tests"""
 import copy
 import math
 
@@ -34,7 +34,7 @@ def gen(c, opts=None, v="4.7"):
     return rules.generate(c, opts or {}, v)
 
 
-# ------------------------------------------------------------- formüller
+# ------------------------------------------------------------- formulas
 def test_battery_voltages_match_mission_planner_defaults():
     p = params(gen(build()))
     assert p["BATT_ARM_VOLT"] == pytest.approx(14.7)
@@ -54,7 +54,7 @@ def test_initial_tune_9inch():
 @pytest.mark.parametrize("d,gyro,acc_p,expo", [(5, 80, None, 0.55), (10, 40, 1100, 0.65), (20, 20, 500, 0.75),
                                                 (30, 20, 200, 0.75)])
 def test_initial_tune_wiki_anchors(d, gyro, acc_p, expo):
-    """ArduPilot wiki 'Setting up for Tuning' tablo noktaları birebir tutmalı."""
+    """The table points of the ArduPilot wiki 'Setting up for Tuning' must match exactly."""
     p = params(gen(build(propeller={"diameter_in": d}), {"initial_tune": True}, "4.7"))
     assert p["INS_GYRO_FILTER"] == gyro
     assert p["MOT_THST_EXPO"] == pytest.approx(expo)
@@ -120,10 +120,10 @@ def test_moving_baseline_needs_both_roles_and_positions():
                           {"interface": "uart", "port": "GPS2", "gps_type": 18}]))["errors"]
 
 
-# ------------------------------------------------------------- port / zorunlu alanlar
+# ------------------------------------------------------------- port / required fields
 def test_port_collision_is_error():
     r = gen(build(rc_receiver={"protocol": "crsf", "port": "GPS1"}))
-    assert any("zaten" in e for e in r["errors"])
+    assert any("already used" in e for e in r["errors"])
 
 
 def test_unknown_port_is_error():
@@ -138,10 +138,10 @@ def test_missing_required_component():
 
 
 def test_required_field_must_be_entered():
-    r = gen(build(motor={"kv": 880}))   # kutup sayısı varsayılanlı; KV zorunlu
+    r = gen(build(motor={"kv": 880}))   # the pole count has a default; KV is required
     assert not r["errors"]
     r = gen(build(propeller={"diameter_in": None}))
-    assert any("girilmeli" in e for e in r["errors"])
+    assert any("is required" in e for e in r["errors"])
 
 
 def test_elrs_sets_bits_on_default():
@@ -150,7 +150,7 @@ def test_elrs_sets_bits_on_default():
     assert p["SERIAL2_PROTOCOL"] == 23
 
 
-# ------------------------------------------------------------- çoklu batarya, ESC
+# ------------------------------------------------------------- multiple batteries, ESC
 def test_second_battery_uses_batt2():
     bats = BASE["battery"] + [{"chemistry": "liion", "cells": 6, "capacity_mah": 8400}]
     pms = BASE["power_module"] + [{"monitor": 21}]
@@ -168,19 +168,19 @@ def test_bidir_dshot_reverse_and_output_offset():
     assert p["INS_HNTCH_MODE"] == 3 and p["SERVO_BLH_POLES"] == 14
 
 
-# ------------------------------------------------------------- özel parametreler
+# ------------------------------------------------------------- custom parameters
 def test_override_beats_rules_and_fields():
     g = dict(BASE["gps"][0], rate_ms=200, _overrides="GPS1_RATE_MS=100\nGPS_SAVE_CFG = 0")
     r = gen(build(gps=[g]))
     p = params(r)
     assert p["GPS1_RATE_MS"] == 100 and p["GPS_SAVE_CFG"] == 0
     assert any(x["override"] for x in r["params"] if x["name"] == "GPS_SAVE_CFG")
-    assert any("ezdi" in n for n in r["notes"])
+    assert any("overrode" in n for n in r["notes"])
 
 
 def test_bad_override_line_is_error():
-    r = gen(build(motor={"kv": 880, "_overrides": "bu bir hata"}))
-    assert any("anlaşılamadı" in e for e in r["errors"])
+    r = gen(build(motor={"kv": 880, "_overrides": "this is an error"}))
+    assert any("not understood" in e for e in r["errors"])
 
 
 def test_override_renamed_for_old_version():
@@ -188,13 +188,13 @@ def test_override_renamed_for_old_version():
     assert params(r)["GPS_DELAY_MS"] == 50
 
 
-# ------------------------------------------------------------- özel gövde
+# ------------------------------------------------------------- custom frame
 def _custom(motors):
     return {"frame_class": 15, "custom_name": "test", "motors": motors}
 
 
 def test_custom_frame_lua_matches_quad_x():
-    # Standart Quad X açıları ile üretilen katsayılar AP_MotorsMatrix add_motor() ile aynı olmalı
+    # The factors generated from the standard Quad X angles must equal AP_MotorsMatrix add_motor()
     motors = [{"angle": 45, "dir": "ccw"}, {"angle": -135, "dir": "ccw"},
               {"angle": -45, "dir": "cw"}, {"angle": 135, "dir": "cw"}]
     r = gen(build(frame=_custom(motors)))
@@ -213,14 +213,14 @@ def test_custom_frame_needs_three_motors():
     assert gen(build(frame=_custom([{"angle": 0, "dir": "cw"}, {"angle": 180, "dir": "ccw"}])))["errors"]
 
 
-# ------------------------------------------------------------- katalog bütünlüğü
+# ------------------------------------------------------------- catalog integrity
 @pytest.mark.parametrize("v", VERSIONS)
 def test_every_preset_produces_only_known_params(v):
-    """Her şablon tek başına temel yapıya takıldığında üretilen parametreler o sürümde var olmalı."""
+    """With every template fitted on its own to the base build, the generated parameters must exist in that version."""
     for cat in catalog.load_catalog()["categories"]:
         for p in cat["presets"]:
             values = dict(p["values"])
-            for f in cat["fields"]:     # şablonda olmayan zorunlu/eksik değerler için test değeri
+            for f in cat["fields"]:     # test value for required/missing values that the template lacks
                 if values.get(f["id"]) is None and (f.get("required") or f["id"] in p.get("need_input", [])):
                     values[f["id"]] = {"number": 1, "port": "TELEM3"}.get(f["type"], f.get("default"))
             if values.get("port") is None and any(f["type"] == "port" for f in cat["fields"]):
@@ -231,7 +231,7 @@ def test_every_preset_produces_only_known_params(v):
             r = gen(c, {"initial_tune": True, "failsafes": True}, v)
             unknown = [x["name"] for x in r["params"] if not x["known"]]
             assert not unknown, f"{cat['id']}/{p['id']} @ {v}: {unknown}"
-            ignorable = ("zaten", "portu uçuş", "girilmeli", "pin", "en fazla", "CAN", "ESC telemetrisi", "min mesafe", "moving baseline", "anten konumu")
+            ignorable = ("already used", "is not defined on the flight controller", "is required", "is needed", "pin", "supports up to", "CAN", "ESC telemetry", "min distance", "moving baseline", "antenna position")
             hard = [e for e in r["errors"] if not any(k in e for k in ignorable)]
             assert not hard, f"{cat['id']}/{p['id']} @ {v}: {hard}"
 
@@ -239,15 +239,15 @@ def test_every_preset_produces_only_known_params(v):
 def test_presets_use_only_known_fields_and_values():
     for cat in catalog.load_catalog()["categories"]:
         for p in cat["presets"]:
-            catalog.normalize(cat["fields"], p["values"])   # geçersiz select değeri ValueError atar
-            assert not p.get("dropped"), f"{cat['id']}/{p['id']} bilinmeyen alanlar: {p['dropped']}"
+            catalog.normalize(cat["fields"], p["values"])   # an invalid select value raises ValueError
+            assert not p.get("dropped"), f"{cat['id']}/{p['id']} unknown fields: {p['dropped']}"
 
 
 def test_starter_presets_exist():
     cat = catalog.load_catalog()
     for cid, pids in cat["starter"].items():
         for pid in pids if isinstance(pids, list) else [pids]:
-            assert catalog.preset(cid, pid), f"starter: {cid}/{pid} yok"
+            assert catalog.preset(cid, pid), f"starter: {cid}/{pid} missing"
 
 
 def test_paramfile_roundtrip():
@@ -258,18 +258,18 @@ def test_paramfile_roundtrip():
 
 
 def test_need_input_not_silently_defaulted():
-    # Holybro 2216 KV920: kutup sayısı yayınlanmamış -> varsayılan 14 kullanılmamalı
+    # Holybro 2216 KV920: pole count not published -> the default of 14 must not be used
     motor = {"kv": 920, "_preset": "holybro_2216_kv920"}
     r = gen(build(motor=motor))
-    assert any("bilinmiyor" in w for w in r["warnings"])
+    assert any("is unknown" in w for w in r["warnings"])
     esc = {"protocol": "dshot600", "firmware": "blheli32", "bidir": True}
     r = gen(build(motor=motor, esc=esc))
-    assert any("kutup" in e for e in r["errors"])
+    assert any("magnet poles" in e for e in r["errors"])
     r = gen(build(motor=dict(motor, poles=14), esc=esc))
     assert not r["errors"]
 
 
-# ---------------------------------------------------------------- iki seviyeli uyarılar / tutarlılık
+# ---------------------------------------------------------------- two-level warnings / consistency
 def _alerts(r, level):
     return [a["msg"] for a in r["alerts"] if a["level"] == level]
 
@@ -279,18 +279,18 @@ def test_alert_levels_and_steps():
     comps["rc_receiver"] = None
     r = rules.generate(comps, version="4.7")
     crit = [a for a in r["alerts"] if a["level"] == "critical"]
-    assert any("RC alıcı" in a["msg"] and a["step"] == "rc_receiver" and not a["blocking"] for a in crit)
+    assert any("RC receiver" in a["msg"] and a["step"] == "rc_receiver" and not a["blocking"] for a in crit)
     assert all(a["level"] in ("critical", "caution") for a in r["alerts"])
 
 
 def test_prop_overlap_is_critical():
     comps = copy.deepcopy(BASE)
-    comps["frame"] = {**comps["frame"], "wheelbase_mm": 450}      # quad X: komşu motorlar ~318 mm
+    comps["frame"] = {**comps["frame"], "wheelbase_mm": 450}      # quad X: neighbouring motors ~318 mm
     comps["propeller"] = {**comps["propeller"], "diameter_in": 13}   # 330 mm
     r = rules.generate(comps, version="4.7")
-    assert any("çarpar" in m for m in _alerts(r, "critical"))
+    assert any("hit each other" in m for m in _alerts(r, "critical"))
     comps["propeller"]["diameter_in"] = 10
-    assert not any("Pervane" in m for m in rules.generate(comps, version="4.7")["critical"])
+    assert not any("Propeller" in m for m in rules.generate(comps, version="4.7")["critical"])
 
 
 def test_esc_undersized_is_critical():

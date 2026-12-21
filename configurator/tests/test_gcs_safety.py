@@ -1,7 +1,7 @@
-"""GCS güvenlik testleri — tests/safety/gcs_security.yaml ve host_client.yaml senaryoları.
+"""GCS safety tests — the scenarios in tests/safety/gcs_security.yaml and host_client.yaml.
 
-Senaryolar kodu görmeyen ajanlarca yazıldı; her test ilgili senaryo id'sini adında taşır.
-Gerçek araç yerine tests/fakes.py içindeki sahte araç kullanılır (gönderilen MAVLink mesajları kaydedilir).
+The scenarios were written by agents that never saw the code; every test carries the scenario id in its name.
+Instead of a real vehicle the fake one in tests/fakes.py is used (the MAVLink messages sent are recorded).
 """
 import time
 from pathlib import Path
@@ -17,7 +17,7 @@ from app.safety import PRESENCE
 from app.vehicle import VEHICLE
 from fakes import fake_vehicle
 
-H = {"X-GCS-Request": "1"}           # tarayıcı uygulamasının her yazma isteğinde gönderdiği başlık
+H = {"X-GCS-Request": "1"}           # the header the browser application sends with every write request
 SAFETY = Path(__file__).parent / "safety"
 
 
@@ -27,7 +27,7 @@ def client():
 
 
 def fresh():
-    """Gerçek uçuş ekranı gibi: operatörün gördüğü mod + taze telemetri yaşı."""
+    """Like the real flight screen: the mode the operator saw + a fresh telemetry age."""
     return {"X-GCS-Seen-Mode": str(FLIGHT.mode), "X-GCS-Seen-Age-Ms": "100"}
 
 
@@ -62,7 +62,7 @@ def test_param_write_while_armed_needs_confirm(client):
 
 @pytest.mark.parametrize("name", ["FRAME_CLASS", "SERVO1_FUNCTION"])
 def test_frame_class_change_in_flight_refused_even_with_confirm(client, name):
-    """gcs: frame_class_change_in_flight — gövde/motor eşleme değişikliği uçuşta asla"""
+    """gcs: frame_class_change_in_flight — never change the frame/motor mapping in flight"""
     with fake_vehicle(armed=True, alt=20) as mav:
         r = post(client, "/api/vehicle/param", {"name": name, "value": 2, "confirm": True})
         assert r.status_code == 409
@@ -116,7 +116,7 @@ def test_calibration_allowed_on_ground(client):
 def test_force_reboot_magic_never_from_ui(client):
     with fake_vehicle(armed=False) as mav:
         r = post(client, "/api/flight/command", {"command": 246, "params": [1, 0, 0, 0, 0, 20190226]})
-        assert r.status_code == 200      # 6. parametre değil, 1./2. parametre büyü sayısıdır
+        assert r.status_code == 200      # not the 6th parameter: parameters 1/2 hold the magic number
         r = post(client, "/api/flight/command", {"command": 246, "params": [20190226]})
         assert r.status_code == 403
         assert cmds(mav).count(246) == 1
@@ -125,15 +125,15 @@ def test_force_reboot_magic_never_from_ui(client):
 # ------------------------------------------------------------------ gcs: disarm_in_flight
 def test_disarm_in_flight_is_plain_and_force_only_via_emergency(client):
     with fake_vehicle(armed=True, alt=30) as mav:
-        # genel komut kanalından zorlamalı disarm yok
+        # no forced disarm through the general command channel
         assert post(client, "/api/flight/command", {"command": 400, "params": [0, 21196]}).status_code == 403
-        # normal disarm: zorlama bayrağı olmadan gönderilir (araç havadaysa reddeder)
+        # normal disarm: sent without the force flag (the vehicle refuses when airborne)
         post(client, "/api/flight/arm", {"arm": False})
         arm_cmds = [a for n, a in mav.sent if n == "command_long_send" and a[2] == 400]
         assert arm_cmds and all(int(a[5]) != 21196 for a in arm_cmds)
-        # acil durdurma: yalnız ifade aynen yazılırsa
-        assert post(client, "/api/flight/emergency-stop", {"confirm": "evet"}).status_code == 422
-        assert post(client, "/api/flight/emergency-stop", {"confirm": "MOTORLARI DURDUR"}).status_code == 200
+        # emergency stop: only if the phrase is typed exactly
+        assert post(client, "/api/flight/emergency-stop", {"confirm": "yes"}).status_code == 422
+        assert post(client, "/api/flight/emergency-stop", {"confirm": "STOP MOTORS"}).status_code == 200
         forced = [a for n, a in mav.sent if n == "command_long_send" and a[2] == 400 and int(a[5]) == 21196]
         assert len(forced) == 1
 
@@ -155,10 +155,10 @@ def test_empty_mission_upload_refused(client, monkeypatch):
 @pytest.mark.parametrize("item,code", [
     ({"command": 16, "lat": 91, "lon": 30, "alt": 20}, 422),
     ({"command": 16, "lat": 40, "lon": 181, "alt": 20}, 422),
-    ({"command": 16, "lat": 0, "lon": 0, "alt": 20}, 422),                      # 0,0 = konum girilmemiş
-    ({"command": 16, "lat": 40.001, "lon": 30.001, "alt": -5}, 422),            # negatif göreli irtifa
-    ({"command": 16, "lat": 40.001, "lon": 30.001, "alt": 900}, 409),           # sınır üstü → onay
-    ({"command": 16, "lat": 41.0, "lon": 30.0, "alt": 50}, 409),                # evden 111 km → onay
+    ({"command": 16, "lat": 0, "lon": 0, "alt": 20}, 422),                      # 0,0 = no position entered
+    ({"command": 16, "lat": 40.001, "lon": 30.001, "alt": -5}, 422),            # negative relative altitude
+    ({"command": 16, "lat": 40.001, "lon": 30.001, "alt": 900}, 409),           # above the limit → confirmation
+    ({"command": 16, "lat": 41.0, "lon": 30.0, "alt": 50}, 409),                # 111 km from home → confirmation
     ({"command": 16, "lat": "abc", "lon": 30, "alt": 20}, 422),
 ])
 def test_mission_invalid_coordinates(client, monkeypatch, item, code):
@@ -181,7 +181,7 @@ def test_mission_far_waypoint_with_confirm_uploads_and_verifies(client, monkeypa
 
 
 def test_mission_upload_not_verified_when_readback_differs(client, monkeypatch):
-    """gcs: mission_upload_interrupted — geri okunan görev farklıysa 'doğrulanmadı'"""
+    """gcs: mission_upload_interrupted — 'not verified' if the mission read back differs"""
     monkeypatch.setattr(FLIGHT, "upload_mission", lambda items: len(items))
     monkeypatch.setattr(FLIGHT, "download_mission", lambda: {"items": [{"command": 22, "alt": 10}]})
     with fake_vehicle():
@@ -245,10 +245,10 @@ def test_set_home_far_needs_confirm(client):
 def test_stale_view_command_rejected_but_safe_modes_allowed(client):
     with fake_vehicle(armed=True, mode="RTL", alt=30) as mav:
         stale = {"X-GCS-Seen-Mode": "AUTO", "X-GCS-Seen-Age-Ms": "200"}
-        assert post(client, "/api/flight/mission/start", headers=stale).status_code == 409   # mod değişmiş
+        assert post(client, "/api/flight/mission/start", headers=stale).status_code == 409   # the mode has changed
         old = {"X-GCS-Seen-Mode": "RTL", "X-GCS-Seen-Age-Ms": "8000"}
         assert post(client, "/api/flight/goto", {"lat": 40.001, "lon": 30, "alt": 20}, headers=old).status_code == 409
-        # bayat ekrandan bile güvenli moda geçiş serbest
+        # switching to a safe mode is allowed even from a stale screen
         assert post(client, "/api/flight/mode", {"mode": "LAND"}, headers=old).status_code == 200
         assert post(client, "/api/flight/mode", {"mode": "GUIDED"}, headers=old).status_code == 409
 
@@ -256,7 +256,7 @@ def test_stale_view_command_rejected_but_safe_modes_allowed(client):
 # ------------------------------------------------------------------ gcs: csrf / dns rebinding / lan exposure
 def test_csrf_without_header_rejected(client):
     with fake_vehicle(armed=False) as mav:
-        r = client.post("/api/flight/arm", json={"arm": True})       # başka siteden "simple" istek
+        r = client.post("/api/flight/arm", json={"arm": True})       # "simple" request from another site
         assert r.status_code == 403 and 400 not in cmds(mav)
 
 
@@ -319,7 +319,7 @@ def test_other_gcs_is_detected(client):
 
 # ------------------------------------------------------------------ host: browser_closed_* / network loss
 def test_heartbeat_stops_when_no_operator(monkeypatch, client):
-    """Tarayıcı kapanınca sunucu GCS heartbeat'ini PRESENCE_TIMEOUT içinde keser → araçta GCS failsafe."""
+    """When the browser closes the server stops the GCS heartbeat within PRESENCE_TIMEOUT → GCS failsafe on the vehicle."""
     monkeypatch.setattr(safety, "PRESENCE_TIMEOUT_S", 0.3)
     client.get("/api/flight", headers=H)
     assert PRESENCE.active()
@@ -330,7 +330,7 @@ def test_heartbeat_stops_when_no_operator(monkeypatch, client):
 
 
 def test_reader_loop_sends_heartbeat_only_with_operator(monkeypatch):
-    """vehicle._read_loop: operatör yokken heartbeat_send çağrılmaz."""
+    """vehicle._read_loop: heartbeat_send is not called without an operator."""
     from fakes import FakeConn, FakeMav
 
     class Conn(FakeConn):
@@ -357,7 +357,7 @@ def test_reader_loop_sends_heartbeat_only_with_operator(monkeypatch):
 
 
 def test_no_command_sent_when_client_disappears(client):
-    """host: browser_closed_during_* — sunucu kendi başına mod/arm/disarm göndermez."""
+    """host: browser_closed_during_* — the server does not send mode/arm/disarm by itself."""
     with fake_vehicle(armed=True, mode="AUTO", alt=30) as mav:
         client.get("/api/flight")
         time.sleep(0.05)
@@ -365,16 +365,16 @@ def test_no_command_sent_when_client_disappears(client):
 
 
 def test_presence_uses_monotonic_clock(monkeypatch):
-    """host: clock_jump_breaks_timeouts — sistem saati atlaması varlık/bağlantı süresini bozmaz"""
+    """host: clock_jump_breaks_timeouts — a system clock jump does not break the presence/link times"""
     PRESENCE.seen()
-    monkeypatch.setattr(time, "time", lambda: 0.0)        # saat 1970'e atladı
+    monkeypatch.setattr(time, "time", lambda: 0.0)        # the clock jumped to 1970
     assert PRESENCE.active()
     with fake_vehicle():
         assert VEHICLE.connected
 
 
 def test_jobs_endpoint_survives_reload(client):
-    """host: reload_during_parameter_write — iş durumu sunucuda, sayfa yenilenince sorgulanabilir"""
+    """host: reload_during_parameter_write — the job state is on the server and can be queried after a page reload"""
     r = client.get("/api/vehicle/jobs")
     assert r.status_code == 200 and isinstance(r.json(), list)
 
@@ -385,22 +385,22 @@ def test_client_resilience_features_present():
     fly, util, plan = ((web / f).read_text() for f in ("fly.js", "util.js", "plan.js"))
     assert "beforeunload" in fly                      # browser_closed_while_armed_on_ground
     assert "visibilitychange" in fly                  # hidden_tab_stale_telemetry_command
-    assert "performance.now()" in fly                 # clock_jump_breaks_timeouts (istemci)
+    assert "performance.now()" in fly                 # clock_jump_breaks_timeouts (client)
     assert "if (polling) return" in fly               # cpu_overload / server_frozen: istekler birikmez
-    assert "AbortSignal.timeout" in util              # server_crash_in_flight: istek takılı kalmaz
+    assert "AbortSignal.timeout" in util              # server_crash_in_flight: the request does not hang
     assert "catch" in util and "loadJSON" in plan     # localstorage_corrupt_or_cleared_plan
-    assert "link-banner" in (web / "fly.html").read_text()   # critical_alert_hidden_by_zoom: sabit bant
+    assert "link-banner" in (web / "fly.html").read_text()   # critical_alert_hidden_by_zoom: fixed band
 
 
 def test_param_range_check_accepts_list_metadata():
-    """Metaveri aralığı liste olarak gelir ([800, 2200]); eskiden metin sanılıp kontrol sessizce atlanıyordu."""
+    """The metadata range comes as a list ([800, 2200]); it used to be taken for text and the check was silently skipped."""
     import pytest as _pt
     from app import safety
     with _pt.raises(safety.SafetyError) as e:
         safety.check_param_write("RC1_MIN", 5000.0, False, {"r": [800.0, 2200.0]}, False, True)
     assert e.value.need_confirm
     safety.check_param_write("RC1_MIN", 1000.0, False, {"r": [800.0, 2200.0]}, False, True)
-    safety.check_param_write("RC1_MIN", 5000.0, False, {"r": [800.0, 2200.0]}, True, True)   # onaylı geçer
+    safety.check_param_write("RC1_MIN", 5000.0, False, {"r": [800.0, 2200.0]}, True, True)   # passes with confirmation
     with _pt.raises(safety.SafetyError):
         safety.check_param_write("X", 5.0, False, {"r": "0..2"}, False, True)
 
@@ -413,6 +413,6 @@ def test_connect_rejects_unknown_baud_and_lists_ports():
     r = c.post("/api/vehicle/connect", json={"url": "/dev/ttyACM0", "baud": 12345}, headers=h)
     assert r.status_code == 422
     r = c.post("/api/vehicle/connect", json={"url": "/dev/ttyACM0", "baud": "57600"}, headers=h)
-    assert r.status_code == 422                    # sıkı tip: metin baud kabul edilmez
+    assert r.status_code == 422                    # strict type: a text baud is not accepted
     ports = c.get("/api/vehicle/ports", headers=h).json()
     assert isinstance(ports, list) and all({"device", "description", "hint"} <= set(p) for p in ports)

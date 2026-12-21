@@ -1,28 +1,28 @@
 # ----------------------------------------------------------------------------
-# GCS sürüm bilgisi — QGC'nin cmake/modules/Git.cmake dosyasının yerine geçer.
+# GCS version information — replaces QGC's cmake/modules/Git.cmake.
 #
-# QGC kendi git etiketinden (ör. v5.1.5) sürüm üretir; biz uygulamanın BİZİM sürümümüzü
-# göstermesini istiyoruz. CustomOverrides.cmake bu klasörü CMAKE_MODULE_PATH'in başına ekler,
-# böylece QGC'nin include(Git) çağrısı bu dosyayı bulur. Üretilen değişkenler QGC'ninkilerle aynıdır.
+# QGC derives its version from its own git tag (e.g. v5.1.5); we want the application to show OUR
+# version. CustomOverrides.cmake puts this folder at the front of CMAKE_MODULE_PATH,
+# so QGC's include(Git) finds this file. The variables produced are the same as QGC's.
 #
-#   sürüm         <- depo kökündeki VERSION dosyası (tek doğruluk kaynağı)
-#   sürüm metni   <- git describe (ör. v0.1.0, v0.1.0-3-gabc1234, sonuna -dirty)
-#   commit/dal    <- bizim deponun git bilgisi
+#   version        <- the VERSION file in the repository root (single source of truth)
+#   version string <- git describe (e.g. v0.1.0, v0.1.0-3-gabc1234, with -dirty at the end)
+#   commit/branch  <- git information of our repository
 # ----------------------------------------------------------------------------
 include_guard(GLOBAL)
 
-get_filename_component(_gcs_custom_dir "${CMAKE_CURRENT_LIST_DIR}/../.." REALPATH)   # sembolik bağın gerçek yeri
+get_filename_component(_gcs_custom_dir "${CMAKE_CURRENT_LIST_DIR}/../.." REALPATH)   # real location of the symlink
 get_filename_component(GCS_REPO_DIR "${_gcs_custom_dir}/.." REALPATH)
 set(_gcs_version_file "${GCS_REPO_DIR}/VERSION")
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_gcs_version_file}")   # VERSION değişince yeniden yapılandır
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_gcs_version_file}")   # reconfigure when VERSION changes
 
 if(NOT EXISTS "${_gcs_version_file}")
-    message(FATAL_ERROR "GCS: ${_gcs_version_file} bulunamadı")
+    message(FATAL_ERROR "GCS: ${_gcs_version_file} not found")
 endif()
 file(STRINGS "${_gcs_version_file}" _gcs_version LIMIT_COUNT 1)
 string(STRIP "${_gcs_version}" _gcs_version)
 if(NOT _gcs_version MATCHES "^([0-9]+)\\.([0-9]+)\\.([0-9]+)$")
-    message(FATAL_ERROR "GCS: VERSION dosyası MAJOR.MINOR.PATCH olmalı, bulunan: '${_gcs_version}'")
+    message(FATAL_ERROR "GCS: the VERSION file must be MAJOR.MINOR.PATCH, found: '${_gcs_version}'")
 endif()
 set(QGC_APP_VERSION       "${_gcs_version}")
 set(QGC_APP_VERSION_MAJOR "${CMAKE_MATCH_1}")
@@ -51,14 +51,14 @@ if(GIT_FOUND AND EXISTS "${GCS_REPO_DIR}/.git")
     if(_desc MATCHES "-dirty$")
         set(QGC_GIT_DIRTY TRUE)
     endif()
-    # Etiket VERSION ile uyumluysa git describe metnini kullan (etiketten sonraki commit sayısı + hash bilgisi)
+    # If the tag matches VERSION use the git describe string (commits since the tag + hash)
     if(_desc MATCHES "^v${_gcs_version}(-|$)")
         set(QGC_APP_VERSION_STR "${_desc}")
         if(_desc MATCHES "^v[0-9.]+-([0-9]+)-g")
             set(QGC_APP_VERSION_DEV "${CMAKE_MATCH_1}")
         endif()
     elseif(_hash)
-        # henüz etiketlenmemiş sürüm (VERSION yükseltildi, etiket gelecek)
+        # version not tagged yet (VERSION was raised, the tag will follow)
         set(QGC_APP_VERSION_STR "v${_gcs_version}-dev+g${_hash}")
         if(QGC_GIT_DIRTY)
             string(APPEND QGC_APP_VERSION_STR "-dirty")
@@ -75,7 +75,7 @@ if(GIT_FOUND AND EXISTS "${GCS_REPO_DIR}/.git")
     endif()
 endif()
 
-message(STATUS "GCS: sürüm ${QGC_APP_VERSION_STR} (${QGC_GIT_BRANCH}@${QGC_GIT_HASH})")
+message(STATUS "GCS: version ${QGC_APP_VERSION_STR} (${QGC_GIT_BRANCH}@${QGC_GIT_HASH})")
 
 configure_file(
     "${CMAKE_SOURCE_DIR}/src/qgc_version.h.in"

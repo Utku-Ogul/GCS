@@ -3,33 +3,33 @@ title: ESC
 required: true
 max_instances: 1
 fields:
-  - {id: protocol, label: Protokol, type: select, default: pwm, options: [
-      {value: pwm, label: PWM (standart)}, {value: oneshot125, label: OneShot125},
+  - {id: protocol, label: "Protocol", type: select, default: pwm, options: [
+      {value: pwm, label: "PWM (standard)"}, {value: oneshot125, label: OneShot125},
       {value: dshot150, label: DShot150}, {value: dshot300, label: DShot300}, {value: dshot600, label: DShot600},
       {value: dronecan, label: DroneCAN (CAN ESC)}]}
-  - {id: firmware, label: ESC yazılımı, type: select, default: blheli32, show_if: {protocol: [dshot150, dshot300, dshot600]}, options: [
+  - {id: firmware, label: "ESC firmware", type: select, default: blheli32, show_if: {protocol: [dshot150, dshot300, dshot600]}, options: [
       {value: blheli32, label: BLHeli32 / AM32 / Kiss}, {value: blheli_s, label: BLHeli_S / Bluejay}]}
-  - {id: bidir, label: Çift yönlü DShot (RPM telemetrisi), type: bool, default: false, show_if: {protocol: [dshot150, dshot300, dshot600]}}
+  - {id: bidir, label: "Bidirectional DShot (RPM telemetry)", type: bool, default: false, show_if: {protocol: [dshot150, dshot300, dshot600]}}
   - {id: edt, label: Extended DShot Telemetry (EDT), type: bool, default: false, show_if: {protocol: [dshot150, dshot300, dshot600]}}
-  - {id: reversed, label: "Ters dönen motorlar (DShot ile, ör. 2,4)", type: text, default: "", show_if: {protocol: [dshot150, dshot300, dshot600]}}
-  - {id: serial_telem, label: Seri ESC telemetri kablosu, type: bool, default: false, show_if: {protocol: [dshot150, dshot300, dshot600]}}
-  - {id: telem_port, label: ESC telemetri portu, type: port, default: "", show_if: {serial_telem: true}}
-  - {id: can_port, label: CAN portu, type: select, default: 1, show_if: {protocol: dronecan}, options: [{value: 1, label: CAN1}, {value: 2, label: CAN2}]}
-  - {id: hobbywing_can, label: "Hobbywing DroneCAN ESC (X6/X8/X9 Plus vb.)", type: bool, default: false, show_if: {protocol: dronecan}}
-  - {id: pwm_min, label: PWM min (0 = varsayılan), type: number, default: 0, min: 0, max: 2000, step: 1, unit: µs, show_if: {protocol: [pwm, oneshot125]}}
-  - {id: pwm_max, label: PWM max (0 = varsayılan), type: number, default: 0, min: 0, max: 2200, step: 1, unit: µs, show_if: {protocol: [pwm, oneshot125]}}
-  - {id: max_current_a, label: Sürekli akım (bilgi), type: number, default: null, min: 1, max: 500, step: 1, unit: A}
-  - {id: cells_max, label: Desteklenen max hücre (S), type: number, default: null, min: 1, max: 24, step: 1}
-  # --- gelişmiş (boş = araçtaki değer korunur)
-  - {id: spool_time, label: "Motor hızlanma süresi", type: number, default: null, advanced: true, min: 0, max: 2, step: 0.05, unit: s, param: MOT_SPOOL_TIME}
-  - {id: safe_disarm, label: "Disarm'da PWM", type: select, default: null, advanced: true, param: MOT_SAFE_DISARM, options: [
-      {value: 0, label: "Min PWM gönder"}, {value: 1, label: "Hiç sinyal gönderme"}]}
-  - {id: dshot_rate, label: "DShot gönderim hızı", type: select, default: null, advanced: true, param: SERVO_DSHOT_RATE,
+  - {id: reversed, label: "Reversed motors (with DShot, e.g. 2,4)", type: text, default: "", show_if: {protocol: [dshot150, dshot300, dshot600]}}
+  - {id: serial_telem, label: "Serial ESC telemetry wire", type: bool, default: false, show_if: {protocol: [dshot150, dshot300, dshot600]}}
+  - {id: telem_port, label: "ESC telemetry port", type: port, default: "", show_if: {serial_telem: true}}
+  - {id: can_port, label: "CAN port", type: select, default: 1, show_if: {protocol: dronecan}, options: [{value: 1, label: CAN1}, {value: 2, label: CAN2}]}
+  - {id: hobbywing_can, label: "Hobbywing DroneCAN ESC (X6/X8/X9 Plus etc.)", type: bool, default: false, show_if: {protocol: dronecan}}
+  - {id: pwm_min, label: "PWM min (0 = default)", type: number, default: 0, min: 0, max: 2000, step: 1, unit: µs, show_if: {protocol: [pwm, oneshot125]}}
+  - {id: pwm_max, label: "PWM max (0 = default)", type: number, default: 0, min: 0, max: 2200, step: 1, unit: µs, show_if: {protocol: [pwm, oneshot125]}}
+  - {id: max_current_a, label: "Continuous current (info)", type: number, default: null, min: 1, max: 500, step: 1, unit: A}
+  - {id: cells_max, label: "Max supported cells (S)", type: number, default: null, min: 1, max: 24, step: 1}
+  # --- advanced (empty = the value on the vehicle is kept)
+  - {id: spool_time, label: "Motor spool-up time", type: number, default: null, advanced: true, min: 0, max: 2, step: 0.05, unit: s, param: MOT_SPOOL_TIME}
+  - {id: safe_disarm, label: "PWM when disarmed", type: select, default: null, advanced: true, param: MOT_SAFE_DISARM, options: [
+      {value: 0, label: "Send min PWM"}, {value: 1, label: "Send no signal"}]}
+  - {id: dshot_rate, label: "DShot output rate", type: select, default: null, advanced: true, param: SERVO_DSHOT_RATE,
      show_if: {protocol: [dshot150, dshot300, dshot600]}, options: [
-      {value: 0, label: "1 kHz"}, {value: 1, label: "Döngü hızı"}, {value: 2, label: "2× döngü"}, {value: 3, label: "3× döngü"}, {value: 4, label: "4× döngü"}]}
-  - {id: pwm_rate, label: "PWM frekansı", type: number, default: null, advanced: true, min: 50, max: 490, step: 1, unit: Hz, param: RC_SPEED,
-     show_if: {protocol: [pwm]}, help: "Eski/büyük ESC'ler (ör. Hobbywing X serisi) düşük frekans isteyebilir."}
-  - {id: telem_rate, label: "ESC telemetri tazeleme", type: number, default: null, advanced: true, min: 0, max: 100, step: 1, unit: Hz, param: SERVO_BLH_TRATE,
+      {value: 0, label: "1 kHz"}, {value: 1, label: "Loop rate"}, {value: 2, label: "2× loop"}, {value: 3, label: "3× loop"}, {value: 4, label: "4× loop"}]}
+  - {id: pwm_rate, label: "PWM frequency", type: number, default: null, advanced: true, min: 50, max: 490, step: 1, unit: Hz, param: RC_SPEED,
+     show_if: {protocol: [pwm]}, help: "Old/large ESCs (e.g. Hobbywing X series) may need a low frequency."}
+  - {id: telem_rate, label: "ESC telemetry refresh", type: number, default: null, advanced: true, min: 0, max: 100, step: 1, unit: Hz, param: SERVO_BLH_TRATE,
      show_if: {protocol: [dshot150, dshot300, dshot600]}}
 presets:
-  - {id: generic_pwm, name: Genel PWM ESC, values: {protocol: pwm}, sources: []}
+  - {id: generic_pwm, name: "Generic PWM ESC", values: {protocol: pwm}, sources: []}

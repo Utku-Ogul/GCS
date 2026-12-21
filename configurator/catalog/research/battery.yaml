@@ -1,12 +1,12 @@
-# Batarya araştırma verisi. Li-Ion paket kapasitesi = hücre kapasitesi x paralel sayısı.
+# Battery research data. Li-Ion pack capacity = cell capacity x number of parallel cells.
 presets:
   - id: lipo_3s_2200
-    name: Genel LiPo 3S 2200mAh
-    vendor: Genel
+    name: "Generic LiPo 3S 2200mAh"
+    vendor: "Generic"
     values: {chemistry: lipo, cells: 3, capacity_mah: 2200}
     need_input: [c_rating]
     sources: [https://ardupilot.org/copter/docs/common-power-module-configuration-in-mission-planner.html]
-    notes: "Genel boyut; değerler paket etiketinden."
+    notes: "Generic size; values from the pack label."
 
   - id: cnhl_black_4s_1500_100c
     name: CNHL Black Series 4S 1500mAh 100C
@@ -15,12 +15,12 @@ presets:
     sources: [https://www.getfpv.com/cnhl-black-series-100c-4s-lipo-battery-1500mah.html]
 
   - id: lipo_4s_5200
-    name: Genel LiPo 4S 5200mAh
-    vendor: Genel
+    name: "Generic LiPo 4S 5200mAh"
+    vendor: "Generic"
     values: {chemistry: lipo, cells: 4, capacity_mah: 5200}
     need_input: [c_rating]
     sources: [https://docs.holybro.com/drone-development-kit/px4-development-kit-x500v2]
-    notes: "X500 V2 için 4S 2000-5000mAh öneriliyor; değerler etiketten."
+    notes: "4S 2000-5000mAh is recommended for the X500 V2; values from the label."
 
   - id: tattu_rline3_6s_1300_120c
     name: Tattu R-Line 3.0 6S 1300mAh 120C
@@ -35,12 +35,12 @@ presets:
     sources: [https://www.getfpv.com/distribution/tattu/tattu-r-line-version-4-0-1300mah-6s1p-130c-lipo-battery.html]
 
   - id: lipo_6s_5000
-    name: Genel LiPo 6S 5000mAh
-    vendor: Genel
+    name: "Generic LiPo 6S 5000mAh"
+    vendor: "Generic"
     values: {chemistry: lipo, cells: 6, capacity_mah: 5000}
     need_input: [c_rating]
     sources: [https://ardupilot.org/copter/docs/common-power-module-configuration-in-mission-planner.html]
-    notes: "Genel boyut; C değeri etiketten."
+    notes: "Generic size; C rating from the label."
 
   - id: tattu_6s_5500_25c
     name: Tattu 6S 5500mAh 25C
@@ -61,12 +61,12 @@ presets:
     sources: [https://www.getfpv.com/tattu-g-tech-9000mah-6s-25c-lipo-battery-xt60.html]
 
   - id: lipo_6s_10000
-    name: Genel LiPo 6S 10000mAh
-    vendor: Genel
+    name: "Generic LiPo 6S 10000mAh"
+    vendor: "Generic"
     values: {chemistry: lipo, cells: 6, capacity_mah: 10000}
     need_input: [c_rating]
     sources: [https://ardupilot.org/copter/docs/common-power-module-configuration-in-mission-planner.html]
-    notes: "Genel boyut; C değeri etiketten."
+    notes: "Generic size; C rating from the label."
 
   - id: tattu_6s_12500_25c
     name: Tattu 6S 12500mAh 25C
@@ -79,7 +79,7 @@ presets:
     vendor: Tattu
     values: {chemistry: lipo, cells: 6, capacity_mah: 16000, c_rating: 15}
     sources: [https://www.getfpv.com/tattu-16000mah-6s-15c-lipo-battery.html]
-    notes: "Üretimden kalkmış; S800/S1000 sınıfı."
+    notes: "Discontinued; S800/S1000 class."
 
   - id: tattu_6s_16000_30c
     name: Tattu 6S 16000mAh 30C
@@ -108,14 +108,14 @@ presets:
     sources: [https://www.gensace.de/tattu-23000mah-22-8v-25c-6s1p-lipo-battery-pack-with-xt90-s.html]
 
   - id: tattu_plus_12s_16000_15c
-    name: Tattu Plus 1.0 12S 16000mAh 15C (akıllı)
+    name: "Tattu Plus 1.0 12S 16000mAh 15C (smart)"
     vendor: Tattu
     specs: {energy: "710.4Wh", burst: "30C", comm: "CAN/SMBus"}
     values: {chemistry: lipo, cells: 12, capacity_mah: 16000, c_rating: 15}
     sources:
       - https://grepow.com/uav-battery/15c-16000-12s-lipo-tattu-smart-uav-battery.html
       - https://genstattu.com/ta-plus1-0-15c-16000-12s1p-c-xt90.html
-    notes: "Akıllı batarya; analog PM ile de kullanılabilir."
+    notes: "Smart battery; can also be used with an analog PM."
 
   - id: liion_p42a_4s2p
     name: Li-Ion 4S2P Molicel P42A (8400mAh)
@@ -123,7 +123,7 @@ presets:
     specs: {cell: "P42A 4200mAh, 45A"}
     values: {chemistry: liion, cells: 4, capacity_mah: 8400}
     sources: [https://www.18650batterystore.com/products/molicel-p42a]
-    notes: "4200 x 2. Hücre min 2.8V varsayılan; uçuşta 3.0V daha güvenli."
+    notes: "4200 x 2. Cell min 2.8V assumed; 3.0V is safer in flight."
 
   - id: liion_p42a_6s2p
     name: Li-Ion 6S2P Molicel P42A (8400mAh)
@@ -144,7 +144,7 @@ presets:
   - id: liion_p45b_6s2p
     name: Li-Ion 6S2P Molicel P45B (9000mAh)
     vendor: DIY / Molicel
-    specs: {cell: "P45B 4500mAh, 50A (sıcaklık sınırlı)"}
+    specs: {cell: "P45B 4500mAh, 50A (temperature limited)"}
     values: {chemistry: liion, cells: 6, capacity_mah: 9000}
     sources: [https://www.imrbatteries.com/content/molicel_p45b.pdf]
     notes: "4500 x 2."
@@ -222,10 +222,10 @@ presets:
     specs: {cell: "P42A 4200mAh, 45A"}
     values: {chemistry: liion, cells: 6, capacity_mah: 4200}
     sources: [https://www.18650batterystore.com/products/molicel-p42a]
-    notes: "Tek hücre = paket kapasitesi. 7\" uzun menzil için tipik."
+    notes: "Single cell = pack capacity. Typical for 7\" long range."
 
   - id: tattu_pro_12s_22000_25c
-    name: Tattu Pro 12S 22000mAh 25C (akıllı, 44.4V)
+    name: "Tattu Pro 12S 22000mAh 25C (smart, 44.4V)"
     vendor: Tattu
     specs: {connector: AS150U-F, comm: "SMBus / UAVCAN"}
     values: {chemistry: lipo, cells: 12, capacity_mah: 22000, c_rating: 25}
@@ -234,12 +234,12 @@ presets:
       - https://genstattu.com/tattu-pro-22000mah-44-4v-25c-12s-1p-lipo-smart-battery-pack-with-as150u-f-plug
 
   - id: tattu3_14s_28000_25c_hv
-    name: Tattu 3.0 14S 28000mAh 25C HV (53.2V, tarım)
+    name: "Tattu 3.0 14S 28000mAh 25C HV (53.2V, agriculture)"
     vendor: Tattu
-    specs: {max_cont: "150A", weight: "~10 kg (bayi)"}
+    specs: {max_cont: "150A", weight: "~10 kg (dealer)"}
     values: {chemistry: lipohv, cells: 14, capacity_mah: 28000, c_rating: 25}
     sources:
       - https://www.grepow.com/uav-battery/tattu-3-0-14s-28000mah-53-2v-25c-lipo-smart-drone-battery.html
       - https://www.gensace.de/tattu-3-0-28000mah-53-2v-25c-14s1p-high-voltage-lipo-battery-pack-with-qs9-plug.html
     verify: true
-    notes: "53.2V nominal = 3.8V/hücre (HV). Bazı bayiler 51.8V sürümünü listeliyor; etikete bakın."
+    notes: "53.2V nominal = 3.8V/cell (HV). Some dealers list a 51.8V version; check the label."

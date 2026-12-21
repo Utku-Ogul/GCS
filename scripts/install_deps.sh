@@ -1,18 +1,18 @@
 #!/usr/bin/env bash
-# Sistem paketlerini (derleyici, GStreamer, SDL vb.) kurar. sudo ister.
+# Installs the system packages (compiler, GStreamer, SDL etc.). Needs sudo.
 source "$(dirname "$0")/common.sh"
 
 [[ -d "$QGC_DIR" ]] || "$ROOT_DIR/scripts/fetch_qgc.sh"
 
-log "QGC sistem bağımlılıkları kuruluyor (sudo gerekir)..."
+log "Installing the QGC system dependencies (needs sudo)..."
 python3 "$QGC_DIR/tools/setup/install_dependencies" --platform debian "$@"
 
-# Seri porttan uçuş kontrolcüsüne erişim için
+# For access to the flight controller over a serial port
 if ! id -nG "$USER" | grep -qw dialout; then
-    log "$USER dialout grubuna ekleniyor (oturumu kapatıp açmanız gerekir)"
+    log "Adding $USER to the dialout group (log out and in again afterwards)"
     sudo usermod -aG dialout "$USER"
 fi
-# ModemManager seri portları kapıp bağlantıyı bozar
+# ModemManager grabs serial ports and breaks the link
 if systemctl is-active --quiet ModemManager 2>/dev/null; then
-    warn "ModemManager çalışıyor; seri bağlantıyı bozabilir. Kaldırmak için: sudo apt remove modemmanager"
+    warn "ModemManager is running; it can break the serial link. To remove it: sudo apt remove modemmanager"
 fi

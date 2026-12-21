@@ -1,56 +1,56 @@
 id: gps
-title: GPS / Pusula
+title: "GPS / Compass"
 required: false
 max_instances: 2
 fields:
-  - {id: interface, label: Bağlantı, type: select, default: uart, options: [
-      {value: uart, label: Seri (UART)}, {value: dronecan, label: DroneCAN (CAN bus)}, {value: builtin, label: Dahili / SITL}]}
-  - {id: port, label: Seri port, type: port, default: GPS1, show_if: {interface: uart}}
-  - {id: can_port, label: CAN portu, type: select, default: 1, show_if: {interface: dronecan}, options: [{value: 1, label: CAN1}, {value: 2, label: CAN2}]}
-  - {id: gps_type, label: Alıcı tipi / rolü, type: select, default: 1, param: "GPS{n}_TYPE", options: [
-      {value: 1, label: Otomatik algıla}, {value: 2, label: u-blox},
-      {value: 17, label: u-blox Moving Baseline BASE (yön için)}, {value: 18, label: u-blox Moving Baseline ROVER (yön için)},
-      {value: 5, label: NMEA}, {value: 10, label: Septentrio (SBF)}, {value: 26, label: Septentrio çift anten (SBF)},
-      {value: 11, label: Trimble (GSOF)}, {value: 24, label: Unicore NMEA}, {value: 25, label: Unicore Moving Baseline (UM982 çift anten)},
+  - {id: interface, label: "Connection", type: select, default: uart, options: [
+      {value: uart, label: "Serial (UART)"}, {value: dronecan, label: DroneCAN (CAN bus)}, {value: builtin, label: "Built-in / SITL"}]}
+  - {id: port, label: "Serial port", type: port, default: GPS1, show_if: {interface: uart}}
+  - {id: can_port, label: "CAN port", type: select, default: 1, show_if: {interface: dronecan}, options: [{value: 1, label: CAN1}, {value: 2, label: CAN2}]}
+  - {id: gps_type, label: "Receiver type / role", type: select, default: 1, param: "GPS{n}_TYPE", options: [
+      {value: 1, label: "Auto detect"}, {value: 2, label: u-blox},
+      {value: 17, label: "u-blox Moving Baseline BASE (for heading)"}, {value: 18, label: "u-blox Moving Baseline ROVER (for heading)"},
+      {value: 5, label: NMEA}, {value: 10, label: Septentrio (SBF)}, {value: 26, label: "Septentrio dual antenna (SBF)"},
+      {value: 11, label: Trimble (GSOF)}, {value: 24, label: Unicore NMEA}, {value: 25, label: "Unicore Moving Baseline (UM982 dual antenna)"},
       {value: 9, label: DroneCAN}, {value: 22, label: DroneCAN Moving Baseline BASE}, {value: 23, label: DroneCAN Moving Baseline ROVER},
-      {value: 14, label: MAVLink (görev bilgisayarından)}]}
+      {value: 14, label: "MAVLink (from the companion computer)"}]}
   - {id: baud, label: Baud, type: select, default: 230, show_if: {interface: uart}, options: [
       {value: 38, label: "38400"}, {value: 57, label: "57600"}, {value: 115, label: "115200"},
       {value: 230, label: "230400"}, {value: 460, label: "460800"}, {value: 921, label: "921600"}]}
-  - {id: rate_ms, label: Güncelleme hızı, type: select, default: null, param: "GPS{n}_RATE_MS", options: [
+  - {id: rate_ms, label: "Update rate", type: select, default: null, param: "GPS{n}_RATE_MS", options: [
       {value: 200, label: 5 Hz}, {value: 125, label: 8 Hz}, {value: 100, label: 10 Hz}, {value: 50, label: 20 Hz}]}
-  - {id: gnss_mode, label: "Uydu sistemleri (boş = alıcı varsayılanı)", type: bitmask, default: null, param: "GPS{n}_GNSS_MODE",
+  - {id: gnss_mode, label: "Satellite systems (empty = receiver default)", type: bitmask, default: null, param: "GPS{n}_GNSS_MODE",
      show_if: {gps_type: [1, 2, 17, 18]}, bits: [
       {bit: 0, label: GPS}, {bit: 1, label: SBAS}, {bit: 2, label: Galileo}, {bit: 3, label: BeiDou},
       {bit: 5, label: QZSS}, {bit: 6, label: GLONASS}]}
-  - {id: auto_config, label: Otomatik alıcı yapılandırma, type: select, default: null, param: GPS_AUTO_CONFIG, options: [
-      {value: 1, label: Yalnız seri GPS'ler}, {value: 2, label: Seri + DroneCAN}, {value: 0, label: Kapalı (alıcı ayarlarına dokunma)}]}
-  - {id: can_node, label: "DroneCAN düğüm no (boş = ilk bulunan)", type: number, default: null, min: 1, max: 127, step: 1,
+  - {id: auto_config, label: "Automatic receiver configuration", type: select, default: null, param: GPS_AUTO_CONFIG, options: [
+      {value: 1, label: "Serial GPS only"}, {value: 2, label: "Serial + DroneCAN"}, {value: 0, label: "Off (do not touch receiver settings)"}]}
+  - {id: can_node, label: "DroneCAN node ID (empty = first found)", type: number, default: null, min: 1, max: 127, step: 1,
      param: "GPS{n}_CAN_OVRIDE", show_if: {interface: dronecan}}
-  - {id: compass, label: Modülde pusula var, type: bool, default: true}
-  - {id: pos_x, label: "Anten konumu X (ileri +)", type: number, default: null, min: -5, max: 5, step: 0.01, unit: m, param: "GPS{n}_POS_X"}
-  - {id: pos_y, label: "Anten konumu Y (sağ +)", type: number, default: null, min: -5, max: 5, step: 0.01, unit: m, param: "GPS{n}_POS_Y"}
-  - {id: pos_z, label: "Anten konumu Z (aşağı +)", type: number, default: null, min: -5, max: 5, step: 0.01, unit: m, param: "GPS{n}_POS_Z"}
-  # --- gelişmiş
-  - {id: delay_ms, label: "Gecikme (boş = otomatik)", type: number, default: null, advanced: true, min: 0, max: 250, step: 1, unit: ms, param: "GPS{n}_DELAY_MS"}
+  - {id: compass, label: "Module has a compass", type: bool, default: true}
+  - {id: pos_x, label: "Antenna position X (forward +)", type: number, default: null, min: -5, max: 5, step: 0.01, unit: m, param: "GPS{n}_POS_X"}
+  - {id: pos_y, label: "Antenna position Y (right +)", type: number, default: null, min: -5, max: 5, step: 0.01, unit: m, param: "GPS{n}_POS_Y"}
+  - {id: pos_z, label: "Antenna position Z (down +)", type: number, default: null, min: -5, max: 5, step: 0.01, unit: m, param: "GPS{n}_POS_Z"}
+  # --- advanced
+  - {id: delay_ms, label: "Delay (empty = automatic)", type: number, default: null, advanced: true, min: 0, max: 250, step: 1, unit: ms, param: "GPS{n}_DELAY_MS"}
   - {id: sbas, label: SBAS, type: select, default: null, advanced: true, param: GPS_SBAS_MODE, options: [
-      {value: 0, label: Kapalı}, {value: 1, label: Açık}, {value: 2, label: Değiştirme}]}
-  - {id: min_elev, label: "Min uydu yüksekliği", type: number, default: null, advanced: true, min: -100, max: 90, step: 1, unit: deg, param: GPS_MIN_ELEV}
-  - {id: save_cfg, label: "Ayarı alıcıya kaydet", type: select, default: null, advanced: true, param: GPS_SAVE_CFG, options: [
-      {value: 0, label: Hayır}, {value: 1, label: Evet}, {value: 2, label: "Sadece değişince"}]}
-  - {id: drv_options, label: "Sürücü seçenekleri", type: bitmask, default: null, advanced: true, param: GPS_DRV_OPTIONS, bits: [
-      {bit: 0, label: "u-blox MB için UART2"}, {bit: 1, label: "SBF: baz istasyonundan yön"}, {bit: 2, label: "u-blox 115200 baud"},
-      {bit: 3, label: "GPS'ler arası ayrı CAN (MB)"}, {bit: 4, label: "Elipsoid yükseklik"}]}
-  - {id: primary, label: "Birincil GPS (2 GPS'te)", type: select, default: null, advanced: true, param: GPS_PRIMARY, options: [
+      {value: 0, label: "Off"}, {value: 1, label: "On"}, {value: 2, label: "Do not change"}]}
+  - {id: min_elev, label: "Min satellite elevation", type: number, default: null, advanced: true, min: -100, max: 90, step: 1, unit: deg, param: GPS_MIN_ELEV}
+  - {id: save_cfg, label: "Save settings to the receiver", type: select, default: null, advanced: true, param: GPS_SAVE_CFG, options: [
+      {value: 0, label: "No"}, {value: 1, label: "Yes"}, {value: 2, label: "Only when changed"}]}
+  - {id: drv_options, label: "Driver options", type: bitmask, default: null, advanced: true, param: GPS_DRV_OPTIONS, bits: [
+      {bit: 0, label: "UART2 for u-blox MB"}, {bit: 1, label: "SBF: heading from the base station"}, {bit: 2, label: "u-blox 115200 baud"},
+      {bit: 3, label: "Separate CAN between GPS units (MB)"}, {bit: 4, label: "Ellipsoid height"}]}
+  - {id: primary, label: "Primary GPS (with 2 GPS units)", type: select, default: null, advanced: true, param: GPS_PRIMARY, options: [
       {value: 0, label: "GPS 1"}, {value: 1, label: "GPS 2"}]}
-  - {id: mb_type, label: "Moving baseline referansı", type: select, default: null, advanced: true, param: "GPS{n}_MB_TYPE",
+  - {id: mb_type, label: "Moving baseline reference", type: select, default: null, advanced: true, param: "GPS{n}_MB_TYPE",
      show_if: {gps_type: [18, 23, 25, 26]}, options: [
-      {value: 0, label: "Diğer GPS'e göre (iki alıcı)"}, {value: 1, label: "Özel baz konumuna göre (OFS)"}]}
-  - {id: mb_ofs_x, label: "Baz anten ofseti X", type: number, default: null, advanced: true, min: -5, max: 5, step: 0.01, unit: m,
-     param: "GPS{n}_MB_OFS_X", show_if: {gps_type: [18, 23, 25, 26]}, help: "Yönü hesaplayan alıcıda (ROVER / tek kutu çift anten) ayarlanır."}
-  - {id: mb_ofs_y, label: "Baz anten ofseti Y", type: number, default: null, advanced: true, min: -5, max: 5, step: 0.01, unit: m,
+      {value: 0, label: "Relative to the other GPS (two receivers)"}, {value: 1, label: "Relative to a custom base position (OFS)"}]}
+  - {id: mb_ofs_x, label: "Base antenna offset X", type: number, default: null, advanced: true, min: -5, max: 5, step: 0.01, unit: m,
+     param: "GPS{n}_MB_OFS_X", show_if: {gps_type: [18, 23, 25, 26]}, help: "Set on the receiver that computes the heading (ROVER / single-box dual antenna)."}
+  - {id: mb_ofs_y, label: "Base antenna offset Y", type: number, default: null, advanced: true, min: -5, max: 5, step: 0.01, unit: m,
      param: "GPS{n}_MB_OFS_Y", show_if: {gps_type: [18, 23, 25, 26]}}
-  - {id: mb_ofs_z, label: "Baz anten ofseti Z", type: number, default: null, advanced: true, min: -5, max: 5, step: 0.01, unit: m,
+  - {id: mb_ofs_z, label: "Base antenna offset Z", type: number, default: null, advanced: true, min: -5, max: 5, step: 0.01, unit: m,
      param: "GPS{n}_MB_OFS_Z", show_if: {gps_type: [18, 23, 25, 26]}}
 presets:
   - {id: sitl_gps, name: SITL GPS, values: {interface: builtin, gps_type: 1}, sources: []}

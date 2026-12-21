@@ -1,4 +1,5 @@
-// Parça formu (v2): kategori kartları, çoklu örnek, şablonlar, özel parametreler, özel gövde
+// Parts form (v2): category cards, multiple instances, templates, custom parameters, custom frame
+import { tt } from "./i18n.js";
 import { $, esc } from "./util.js";
 
 export function visible(field, values) {
@@ -14,11 +15,11 @@ export function defaults(fields) {
 export function presetValues(cat, presetId) {
   const p = cat.presets.find((x) => x.id === presetId);
   const v = { ...defaults(cat.fields), ...(p ? structuredClone(p.values) : {}), _preset: p ? p.id : null, _overrides: "" };
-  for (const f of p?.need_input || []) v[f] = null;   // veri bulunamadı: varsayılanı sessizce kullanma, kullanıcı girsin
+  for (const f of p?.need_input || []) v[f] = null;   // no data found: do not silently use the default, let the user enter it
   return v;
 }
 
-/** Yapının tamamı: {kategori: [örnek, ...]} */
+/** The whole build: {category: [instance, ...]} */
 export class PartsForm {
   constructor(host, catalog, onChange) {
     this.host = host;
@@ -28,7 +29,7 @@ export class PartsForm {
     this.options = {};
     this.only = null;
     this.paramNames = [];
-    this.open = new Set();   // açık bırakılan "gelişmiş" / "özel parametre" bölümleri
+    this.open = new Set();   // "advanced" / "custom parameters" sections left open
     host.addEventListener("toggle", (e) => {
       const k = e.target.dataset?.key;
       if (k) e.target.open ? this.open.add(k) : this.open.delete(k);
@@ -49,7 +50,7 @@ export class PartsForm {
   render() {
     const scroll = this.host.scrollTop;
     const focus = document.activeElement?.id;
-    const only = this.only;   // sihirbaz adımı: yalnız bu kategoriler (null = hepsi)
+    const only = this.only;   // wizard step: only these categories (null = all)
     this.host.innerHTML = this.catalog.categories.filter((c) => !only || only.includes(c.id)).map((c) => this.cardHTML(c)).join("") +
       (!only || only.includes("__options") ? this.optionsHTML() : "");
     this.host.scrollTop = scroll;
@@ -62,13 +63,13 @@ export class PartsForm {
     const on = cat.required || items.length > 0;
     const head = `<div class="card-head">
         <h4>${esc(cat.title)}${cat.max_instances > 1 && items.length > 1 ? ` <span class="count">×${items.length}</span>` : ""}</h4>
-        ${cat.required ? `<span class="badge req">zorunlu</span>`
-          : `<label class="switch" title="Takılı mı?"><input type="checkbox" data-toggle="${cat.id}" ${on ? "checked" : ""}><span></span></label>`}
+        ${cat.required ? `<span class="badge req">${tt("required")}</span>`
+          : `<label class="switch" title="${tt("Fitted?")}"><input type="checkbox" data-toggle="${cat.id}" ${on ? "checked" : ""}><span></span></label>`}
       </div>`;
     if (!on) return `<div class="card disabled" data-cat="${cat.id}">${head}</div>`;
     const body = items.map((v, i) => this.instanceHTML(cat, v, i, items.length)).join("");
     const add = items.length < cat.max_instances
-      ? `<button class="ghost small add" data-add="${cat.id}">+ ${esc(cat.title.split(" (")[0].split(" /")[0])} ekle</button>` : "";
+      ? `<button class="ghost small add" data-add="${cat.id}">+ ${esc(tt("Add {part}", { part: cat.title.split(" (")[0].split(" /")[0] }))}</button>` : "";
     return `<div class="card" data-cat="${cat.id}">${head}<div class="card-body">${body}${add}</div></div>`;
   }
 
@@ -83,14 +84,14 @@ export class PartsForm {
       `<option value="${esc(p.id)}" ${p.id === values._preset ? "selected" : ""}>${esc(p.vendor ? `${p.name}` : p.name)}${p.verify ? " ⚠" : ""}</option>`).join("");
     return `<div class="instance" data-i="${i}">
       ${total > 1 || !cat.required ? `<div class="inst-head"><span>${total > 1 ? `#${i + 1}` : ""}</span>
-        <button class="ghost small danger" data-remove="${cat.id}" data-i="${i}" title="Bu parçayı kaldır">Kaldır</button></div>` : ""}
+        <button class="ghost small danger" data-remove="${cat.id}" data-i="${i}" title="${tt("Remove this part")}">${tt("Remove")}</button></div>` : ""}
       <div class="preset-row"><select data-preset="${cat.id}" data-i="${i}">
-        <option value="">— Şablon seç veya elle gir —</option>${presetOpts}</select></div>
+        <option value="">${tt("— Choose a template or enter manually —")}</option>${presetOpts}</select></div>
       ${preset ? this.presetInfoHTML(preset) : ""}
       <div class="fields">${fields.map((f) => this.fieldHTML(cat.id, i, f, values, need.has(f.id))).join("")}</div>
       ${adv.length ? `<details class="adv" data-key="${advKey}" ${this.open.has(advKey) ? "open" : ""}>
-        <summary>Gelişmiş ayarlar <span class="count">${adv.length} alan${advSet ? ` · ${advSet} dolu` : ""}</span></summary>
-        <p class="help">Boş bırakılan alanlar araca yazılmaz; araçtaki mevcut değer korunur.</p>
+        <summary>${tt("Advanced settings")} <span class="count">${tt("{n} fields", { n: adv.length })}${advSet ? ` · ${tt("{n} filled in", { n: advSet })}` : ""}</span></summary>
+        <p class="help">${tt("Fields left empty are not written to the vehicle; the current value on the vehicle is kept.")}</p>
         <div class="fields">${adv.map((f) => this.fieldHTML(cat.id, i, f, values, need.has(f.id))).join("")}</div></details>` : ""}
       ${this.overridesHTML(cat.id, i, values._overrides || "")}
     </div>`;
@@ -99,11 +100,11 @@ export class PartsForm {
   presetInfoHTML(p) {
     const specs = Object.entries(p.specs || {}).map(([k, v]) => `<span class="spec"><b>${esc(k)}</b> ${esc(v)}</span>`).join("");
     const src = (p.sources || []).filter(Boolean).map((u, k) =>
-      /^https?:/.test(u) ? `<a href="${esc(u)}" target="_blank" rel="noopener">kaynak ${k + 1}</a>` : `<span>${esc(u)}</span>`).join(" · ");
+      /^https?:/.test(u) ? `<a href="${esc(u)}" target="_blank" rel="noopener">${tt("source {n}", { n: k + 1 })}</a>` : `<span>${esc(u)}</span>`).join(" · ");
     if (!specs && !p.notes && !src && !p.verify && !(p.need_input || []).length) return "";
     return `<details class="pinfo" ${p.verify || (p.need_input || []).length ? "open" : ""}>
-      <summary>${esc(p.vendor || "")} ${esc(p.name)} ${p.verify ? `<span class="flag soft">doğrulayın</span>` : ""}
-        ${(p.need_input || []).length ? `<span class="flag miss">${p.need_input.length} değer eksik</span>` : ""}</summary>
+      <summary>${esc(p.vendor || "")} ${esc(p.name)} ${p.verify ? `<span class="flag soft">${tt("please verify")}</span>` : ""}
+        ${(p.need_input || []).length ? `<span class="flag miss">${tt("{need_input} values missing", { need_input: p.need_input.length })}</span>` : ""}</summary>
       ${specs ? `<div class="specs">${specs}</div>` : ""}
       ${p.notes ? `<p class="pnote">${esc(p.notes)}</p>` : ""}
       ${src ? `<p class="psrc">${src}</p>` : ""}
@@ -116,7 +117,7 @@ export class PartsForm {
     const data = `data-cat="${catId}" data-i="${i}" data-field="${f.id}"`;
     const missing = (needInput || f.required) && (v === null || v === undefined || v === "");
     const cls = `field${missing ? " missing" : ""}${["portmap", "motors", "bitmask"].includes(f.type) ? " wide" : ""}`;
-    const hint = missing ? `<span class="need">${needInput ? "Bu parça için veri bulunamadı — girin" : "Girilmeli"}</span>` : "";
+    const hint = missing ? `<span class="need">${needInput ? tt("No data found for this part — please enter it") : tt("Required")}</span>` : "";
     const pname = f.param ? f.param.replace("{n}", i + 1).replace("{b}", i ? String(i + 1) : "").replace("{s}", "n") : "";
     const lbl = `<label for="${id}">${esc(f.label)}${pname ? ` <code>${esc(pname)}</code>` : ""}</label>`;
 
@@ -129,20 +130,20 @@ export class PartsForm {
       const boxes = f.bits.map((b) => `<label class="bit"><input type="checkbox" ${data} data-bit="${b.bit}"
           ${val !== null && val & (1 << b.bit) ? "checked" : ""}> ${esc(b.label)}</label>`).join("");
       return `<div class="${cls}">${lbl}<div class="bits">${boxes}</div>
-        <span class="help">${val === null ? "Hiçbiri seçili değil → varsayılan kalır" : `Değer: ${val}`}</span></div>`;
+        <span class="help">${val === null ? tt("None selected → the default is kept") : tt("Value: {val}", { val })}</span></div>`;
     }
     if (f.type === "motors") return `<div class="${cls}">${lbl}${this.motorsHTML(catId, i, v || [])}
       ${f.help ? `<span class="help">${esc(f.help)}</span>` : ""}</div>`;
 
     let input;
     if (f.type === "select") {
-      const opts = (f.default === null ? [`<option value="" ${v === null ? "selected" : ""}>— varsayılan —</option>`] : [])
+      const opts = (f.default === null ? [`<option value="" ${v === null ? "selected" : ""}>${tt("— default —")}</option>`] : [])
         .concat(f.options.map((o) => `<option value="${esc(o.value)}" ${v !== null && v !== undefined && String(o.value) === String(v) ? "selected" : ""}>${esc(o.label)}</option>`));
       input = `<select id="${id}" ${data}>${opts.join("")}</select>`;
     } else if (f.type === "port") {
       const ports = this.fcPorts();
       const list = !v || ports.includes(String(v).toUpperCase()) ? ports : [...ports, v];
-      input = `<select id="${id}" ${data}>${v ? "" : `<option value="" selected>— port seç —</option>`}${list.map((p) =>
+      input = `<select id="${id}" ${data}>${v ? "" : `<option value="" selected>${tt("— select port —")}</option>`}${list.map((p) =>
         `<option ${String(p).toUpperCase() === String(v ?? "").toUpperCase() ? "selected" : ""}>${esc(p)}</option>`).join("")}</select>`;
     } else if (f.type === "number") {
       input = `<span class="unit-wrap"><input type="number" id="${id}" ${data} value="${v ?? ""}" placeholder="${f.default === null ? "—" : ""}"
@@ -154,7 +155,7 @@ export class PartsForm {
     return `<div class="${cls}">${lbl}${input}${hint}${f.help ? `<span class="help">${esc(f.help)}</span>` : ""}</div>`;
   }
 
-  // ---------------------------------------------------------------- özel gövde
+  // ---------------------------------------------------------------- custom frame
   motorsHTML(catId, i, motors) {
     const rows = motors.map((m, k) => `<tr>
       <td>M${k + 1}</td>
@@ -166,11 +167,11 @@ export class PartsForm {
       <td><button class="ghost small danger" data-motor-del="${k}" data-cat="${catId}" data-i="${i}">×</button></td></tr>`).join("");
     return `<div class="motors">
       <svg data-motors="${catId}:${i}" viewBox="-130 -130 260 260"></svg>
-      <div><table class="mtable"><thead><tr><th>#</th><th>Açı°</th><th>Mesafe</th><th>Yön</th><th>Gaz ×</th><th></th></tr></thead>
+      <div><table class="mtable"><thead><tr><th>#</th><th>${tt("Angle°")}</th><th>${tt("Distance")}</th><th>${tt("Direction")}</th><th>${tt("Throttle ×")}</th><th></th></tr></thead>
         <tbody>${rows}</tbody></table>
         <div class="mtools">
-          <button class="ghost small" data-motor-add="${catId}" data-i="${i}">+ Motor</button>
-          <span>Hazır dağıt:</span>
+          <button class="ghost small" data-motor-add="${catId}" data-i="${i}">${tt("+ Motor")}</button>
+          <span>${tt("Even layout:")}</span>
           ${[3, 4, 6, 8].map((n) => `<button class="ghost small" data-motor-fill="${n}" data-cat="${catId}" data-i="${i}">${n}</button>`).join("")}
         </div></div></div>`;
   }
@@ -191,31 +192,31 @@ export class PartsForm {
     svg.innerHTML = s;
   }
 
-  // ---------------------------------------------------------------- özel parametreler
+  // ---------------------------------------------------------------- custom parameters
   overridesHTML(catId, i, text) {
     const rows = text.split("\n").filter((l) => l.trim()).map((l) => l.split("="));
     const rowHTML = (name = "", val = "", k) => `<div class="ovr-row">
-      <input list="param-names" placeholder="PARAMETRE_ADI" value="${esc(name.trim())}" data-ovr="${k}" data-of="name" data-cat="${catId}" data-i="${i}" spellcheck="false">
-      <input type="number" step="any" placeholder="değer" value="${esc((val || "").trim())}" data-ovr="${k}" data-of="value" data-cat="${catId}" data-i="${i}">
+      <input list="param-names" placeholder="${tt("PARAMETER_NAME")}" value="${esc(name.trim())}" data-ovr="${k}" data-of="name" data-cat="${catId}" data-i="${i}" spellcheck="false">
+      <input type="number" step="any" placeholder="${tt("value")}" value="${esc((val || "").trim())}" data-ovr="${k}" data-of="value" data-cat="${catId}" data-i="${i}">
       <button class="ghost small danger" data-ovr-del="${k}" data-cat="${catId}" data-i="${i}">×</button></div>`;
     const key = `ovr:${catId}:${i}`;
     return `<details class="ovr" data-key="${key}" ${rows.length || this.open.has(key) ? "open" : ""}>
-      <summary>Özel parametreler${rows.length ? ` (${rows.length})` : ""}</summary>
-      <p class="help">Bu parçaya özel ek ayarlar. Burada yazılan değer, otomatik üretilenleri ezer.</p>
+      <summary>${tt("Custom parameters")}${rows.length ? ` (${rows.length})` : ""}</summary>
+      <p class="help">${tt("Extra settings specific to this part. A value written here overrides the generated one.")}</p>
       ${rows.map(([n, v], k) => rowHTML(n, v, k)).join("")}
-      <button class="ghost small" data-ovr-add="${catId}" data-i="${i}">+ Parametre</button>
+      <button class="ghost small" data-ovr-add="${catId}" data-i="${i}">${tt("+ Parameter")}</button>
     </details>`;
   }
 
   optionsHTML() {
     const opts = this.catalog.options;
     const values = { ...defaults(opts), ...this.options };
-    return `<div class="card" data-cat="__options"><div class="card-head"><h4>Genel seçenekler</h4></div>
+    return `<div class="card" data-cat="__options"><div class="card-head"><h4>${tt("General options")}</h4></div>
       <div class="card-body"><div class="fields">${opts.filter((f) => visible(f, values))
         .map((f) => this.fieldHTML("__options", 0, f, values, false)).join("")}</div></div></div>`;
   }
 
-  // ---------------------------------------------------------------- olaylar
+  // ---------------------------------------------------------------- events
   inst(el) { return this.components[el.dataset.cat][+el.dataset.i]; }
 
   onClick(e) {
@@ -234,7 +235,7 @@ export class PartsForm {
       this.inst(t).motors.splice(+d.motorDel, 1);
     } else if (d.motorFill) {
       const n = +d.motorFill;
-      // X düzeni: ilk motor sağ önde, saat yönünde sıralı, yönler dönüşümlü
+      // X layout: first motor front right, clockwise order, alternating directions
       this.inst(t).motors = Array.from({ length: n }, (_, k) => ({
         angle: Math.round((360 / n) * k + (n === 3 ? 0 : 180 / n)), dist: 1, dir: k % 2 ? "cw" : "ccw", throttle: 1 }));
     } else if (d.ovrAdd) {
@@ -302,13 +303,13 @@ export class PartsForm {
     else if (el.type === "number") target[field] = el.value === "" ? null : Number(el.value);
     else target[field] = el.value === "" ? null : el.value;
     if (cat !== "__options" && field !== "_overrides") target._preset = target._preset && committed ? target._preset : target._preset;
-    // Seçim/anahtar değişince koşullu alanlar değişebilir -> yeniden çiz
+    // Conditional fields may change when a selection/switch changes -> redraw
     if (committed && field === "ports") this.fixPorts();
     const rerender = committed && (el.tagName === "SELECT" || el.type === "checkbox" || field === "ports");
     this.commit(rerender);
   }
 
-  /** Uçuş kontrolcüsü değişince artık var olmayan port seçimlerini boşalt (kullanıcı yeniden seçsin). */
+  /** When the flight controller changes, clear port selections that no longer exist (the user picks again). */
   fixPorts() {
     const ports = new Set(this.fcPorts());
     const fixed = [];

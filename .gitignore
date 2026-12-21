@@ -1,10 +1,10 @@
-# --- derleme çıktısı ve dış kaynaklar (sürümleri config/versions.env'de sabit; scriptler indirir)
+# --- build output and external sources (versions pinned in config/versions.env; downloaded by the scripts)
 build/
 external/
 *.user
 .cache/
 
-# --- kişisel ayarlar
+# --- personal settings
 config/local.env
 
 # --- Python
@@ -15,8 +15,8 @@ __pycache__/
 .hypothesis/
 .ruff_cache/
 
-# --- çalışma zamanı verisi (araçtan/kullanıcıdan gelen; repoya girmez)
-# araç parametre yedekleri, araçtan indirilen DataFlash kayıtları (GPS izi içerir), kullanıcının kaydettiği yapılar
+# --- runtime data (from the vehicle/user; never committed)
+# vehicle parameter backups, DataFlash logs downloaded from the vehicle (contain GPS tracks), builds saved by the user
 configurator/backups/
 configurator/logs/
 configurator/builds/*.json
@@ -30,7 +30,7 @@ eeprom.bin
 logs/
 terrain/
 
-# --- editör / sistem
+# --- editor / system
 .vscode/
 .idea/
 *.swp

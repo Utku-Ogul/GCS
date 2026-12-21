@@ -1,60 +1,61 @@
-# Parça kataloğu şeması (v2)
+# Part catalog schema (v2)
 
-Her kategori `catalog/parts/<kategori>.yaml` dosyasıdır. Kural motoru **yalnızca alan
-değerlerine** bakar; preset adı hesaba girmez. Preset = alanları dolduran hazır değerler +
-bilgi amaçlı teknik özellikler.
+Every category is one file, `catalog/parts/<category>.yaml`. The rule engine looks **only at field
+values**; the preset name plays no part in the calculation. A preset = ready-made values that fill the fields +
+technical specifications for information.
 
 ```yaml
-id: gps                     # kategori kimliği (dosya adıyla aynı)
-title: GPS / Pusula
-required: false             # zorunlu parça mı
-max_instances: 2            # aynı parçadan en fazla kaç tane takılabilir (GPS1, GPS2)
-fields: [...]               # aşağıda
+id: gps                     # category id (same as the file name)
+title: GPS / Compass
+required: false             # is the part mandatory
+max_instances: 2            # how many of this part can be fitted (GPS1, GPS2)
+fields: [...]               # see below
 presets:
-  - id: holybro_m10         # benzersiz, küçük harf, alt çizgi
-    name: Holybro M10 GPS   # kullanıcıya görünen ad
+  - id: holybro_m10         # unique, lower case, underscores
+    name: Holybro M10 GPS   # name shown to the user
     vendor: Holybro
-    specs:                  # BİLGİ AMAÇLI, parametre üretimine girmez (UI'da gösterilir)
+    specs:                  # FOR INFORMATION, not used to generate parameters (shown in the UI)
       gnss: u-blox M10
       compass: IST8310
       connector: JST-GH 6pin
-    values:                 # alan id -> değer. Yalnız 'fields' içinde tanımlı id'ler.
+    values:                 # field id -> value. Only ids defined in 'fields'.
       interface: uart
       gps_type: 1
       baud: 230
       compass: true
-    need_input: [antenna_offset_x]   # veri bulunamadı -> kullanıcı girmeli (UI kırmızı işaretler)
-    sources: [https://...]           # değerlerin kaynağı (zorunlu)
-    notes: "kısa Türkçe not (isteğe bağlı)"
-    verify: false                    # true -> değerlerden biri belirsiz, kullanıcı doğrulamalı
+    need_input: [antenna_offset_x]   # no data found -> the user must enter it (highlighted in the UI)
+    sources: [https://...]           # source of the values (required)
+    notes: "short English note (optional)"
+    verify: false                    # true -> one of the values is uncertain, the user should verify it
 ```
 
-## Kurallar
-- **Uydurma değer yok.** Kaynağı olmayan sayıyı yazma: alanı `values`'a koyma, id'sini
-  `need_input` listesine ekle. Emin olmadığın değerde `verify: true` ve `notes` ile açıkla.
-- Seçim (select) alanlarında yalnız şemada listelenen `value`'ları kullan.
-- Bilinmeyen/opsiyonel alanı hiç yazma (varsayılan kullanılır).
+## Rules
+- **No invented values.** Never write a number without a source: leave the field out of `values` and add its id
+  to `need_input`. For a value you are not sure about use `verify: true` and explain it in `notes`.
+- In select fields use only a `value` listed in the schema.
+- Leave out unknown/optional fields (the default is used).
+- Texts are in English; Turkish translations go to `web/locales/tr.js` (checked by `tools/i18n_check.py`).
 
-## Alan tipleri (motorun anladığı)
-| type | anlamı |
+## Field types (understood by the engine)
+| type | meaning |
 |---|---|
-| number | sayı (`min`, `max`, `step`, `unit`) |
-| select | seçenek listesi `options: [{value, label}]` |
-| bool | açık/kapalı |
-| bitmask | çoklu seçim, değer = bitlerin toplamı (`bits: [{bit, label}]`) |
-| port | uçuş kontrolcüsünün seri port etiketlerinden biri (ör. TELEM2) |
-| portmap | "ETİKET=SERIALn, ..." metni (yalnız uçuş kontrolcüsü) |
-| text | serbest metin |
-| motors | özel gövde motor tablosu (yalnız gövde) |
+| number | number (`min`, `max`, `step`, `unit`) |
+| select | list of choices `options: [{value, label}]` |
+| bool | on/off |
+| bitmask | multiple choice, value = sum of the bits (`bits: [{bit, label}]`) |
+| port | one of the serial port labels of the flight controller (e.g. TELEM2) |
+| portmap | "LABEL=SERIALn, ..." text (flight controller only) |
+| text | free text |
+| motors | motor table of a custom frame (frame only) |
 
-Alan seçenekleri:
-- `show_if: {alan: değer | [değerler]}` koşullu görünüm
-- `param: "GPS{n}_RATE_MS"` alan doğrudan bu parametreye yazılır (`{n}` = parça sırası 1,2..).
-  İsim kanoniktir (ArduCopter 4.7); eski sürüm isimleri `app/versions.py` RENAMES'te.
-- `scale: 0.01` parametreye yazarken çarpan
-- `default: null` + `required: true` -> kullanıcı girmeden yapı geçersiz
+Field options:
+- `show_if: {field: value | [values]}` conditional visibility
+- `param: "GPS{n}_RATE_MS"` the field is written directly to this parameter (`{n}` = instance number 1, 2...).
+  The name is canonical (ArduCopter 4.7); names in older versions are in RENAMES in `app/versions.py`.
+- `scale: 0.01` factor applied when writing the parameter
+- `default: null` + `required: true` -> the build is invalid until the user enters a value
 
-## Kategoriler ve alan id'leri
-Güncel alan listeleri her `parts/<kategori>.yaml` dosyasının `fields` bölümündedir.
-Araştırma verisi `catalog/research/*.yaml` içinde aynı `presets` biçimiyle tutulur ve
-`parts/` dosyalarına işlenir.
+## Categories and field ids
+The current field lists are in the `fields` section of each `parts/<category>.yaml`.
+Research data is kept in the same `presets` format in `catalog/research/*.yaml` and is
+merged into the categories when the catalog is loaded.

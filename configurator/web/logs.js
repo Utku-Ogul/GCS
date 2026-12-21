@@ -1,9 +1,10 @@
-// KAYITLAR sekmesi (Mission Planner "DataFlash Logs"): araçtaki .bin kayıtlarını listele, indir, özetle, sil.
+// LOGS tab (Mission Planner "DataFlash Logs"): list, download, summarise and erase the .bin logs on the vehicle.
+import { tt } from "./i18n.js";
 import { $, esc } from "./util.js";
 
 const fmtSize = (b) => b >= 1048576 ? `${(b / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`;
-const fmtDur = (s) => !Number.isFinite(s) ? "—" : s < 60 ? `${Math.round(s)} sn` : s < 3600 ? `${Math.floor(s / 60)} dk ${Math.round(s % 60)} sn` : `${Math.floor(s / 3600)} sa ${Math.round((s % 3600) / 60)} dk`;
-const fmtDate = (t) => t > 1e8 ? new Date(t * 1000).toISOString().replace("T", " ").slice(0, 19) : "— (GPS saati yok)";
+const fmtDur = (s) => !Number.isFinite(s) ? "—" : s < 60 ? `${Math.round(s)} ${tt("s")}` : s < 3600 ? `${Math.floor(s / 60)} ${tt("min")} ${Math.round(s % 60)} ${tt("s")}` : `${Math.floor(s / 3600)} ${tt("h")} ${Math.round((s % 3600) / 60)} ${tt("min")}`;
+const fmtDate = (t) => t > 1e8 ? new Date(t * 1000).toISOString().replace("T", " ").slice(0, 19) : tt("— (no GPS time)");
 
 export function initLogs(C) {
   const { S, api, toast } = C;
@@ -14,14 +15,14 @@ export function initLogs(C) {
     const url = S.st?.url || "";
     let baud = 57600;
     try { baud = Number(JSON.parse(localStorage.getItem("gcs-conn") || "{}").baud) || 57600; } catch {}
-    if (url.startsWith("/dev/") || /^COM\d/i.test(url)) return 0.8 * baud / 10;   // seri: ~%80 verim
+    if (url.startsWith("/dev/") || /^COM\d/i.test(url)) return 0.8 * baud / 10;   // serial: ~80% efficiency
     return 0;
   }
   function info() {
     const st = S.st || {};
-    $("#lg-info").innerHTML = !st.connected ? `<span class="warn">Araç bağlı değil — indirilen eski kayıtlara aşağıdan bakabilirsiniz.</span>`
-      : st.armed ? `<span class="warn">Araç ARM durumda: ArduPilot kayıt indirmeye yalnız DISARM iken izin verir.</span>`
-      : "Kayıtlar araçtaki SD karttan MAVLink ile indirilir. Telemetri radyosunda (57600) yavaştır — büyük kayıtlarda USB kablosu kullanın.";
+    $("#lg-info").innerHTML = !st.connected ? `<span class="warn">${tt("Vehicle not connected — you can browse previously downloaded logs below.")}</span>`
+      : st.armed ? `<span class="warn">${tt("The vehicle is ARMED: ArduPilot only allows log downloads while DISARMED.")}</span>`
+      : tt("Logs are downloaded over MAVLink from the vehicle's SD card. This is slow over a telemetry radio (57600) — use a USB cable for large logs.");
     const off = !st.connected || st.armed || L.busy;
     $("#lg-list").disabled = off; $("#lg-erase").disabled = off || !L.list.length;
     $("#lg-dl").disabled = off || !L.sel.size;
@@ -31,7 +32,7 @@ export function initLogs(C) {
     $("#lg-body").innerHTML = L.list.length ? L.list.map((e) => `<tr class="${L.done.has(e.id) ? "dl" : ""}">
         <td><input type="checkbox" data-id="${e.id}" ${L.sel.has(e.id) ? "checked" : ""}></td><td>${e.id}</td>
         <td>${esc(fmtDate(e.time_utc))}</td><td>${fmtSize(e.size)}</td><td>${r ? fmtDur(e.size / r) : "—"}</td></tr>`).join("")
-      : `<tr><td colspan="5" class="help">Araçta kayıt yok.</td></tr>`;
+      : `<tr><td colspan="5" class="help">${tt("No logs on the vehicle.")}</td></tr>`;
     $("#lg-all").checked = L.list.length > 0 && L.sel.size === L.list.length;
     info();
   }
@@ -49,9 +50,9 @@ export function initLogs(C) {
     try {
       const fs = await api("/api/logs/files");
       $("#lg-files").innerHTML = fs.length ? fs.map((f) => `<div class="lf"><span title="${esc(f.name)}">${esc(f.name)}</span>
-          <small>${fmtSize(f.size)}</small><button class="ghost small" data-sum="${esc(f.name)}">Özet</button>
-          <a href="/api/logs/files/${encodeURIComponent(f.name)}" download="${esc(f.name)}">İndir</a></div>`).join("")
-        : `<div class="help">Henüz indirilmiş kayıt yok.</div>`;
+          <small>${fmtSize(f.size)}</small><button class="ghost small" data-sum="${esc(f.name)}">${tt("Summary")}</button>
+          <a href="/api/logs/files/${encodeURIComponent(f.name)}" download="${esc(f.name)}">${tt("Download")}</a></div>`).join("")
+        : `<div class="help">${tt("No logs downloaded yet.")}</div>`;
     } catch (e) { toast(e.message, "err"); }
   }
 
@@ -60,17 +61,17 @@ export function initLogs(C) {
     const v = s.vibe_max || [0, 0, 0], hiVib = Math.max(...v) > 30;
     const row = (k, val, bad) => `<dt>${k}</dt><dd class="${bad ? "bad" : ""}">${val}</dd>`;
     $("#lg-summary").innerHTML = `<b>${esc(name)}</b>
-      <dl>${row("Araç", esc(s.vehicle || "—"))}${row("Süre", fmtDur(s.duration_s))}
-        ${row("En yüksek irtifa", s.max_alt_m == null ? "—" : `${s.max_alt_m} m`)}
-        ${row("En düşük gerilim", s.min_voltage == null ? "—" : `${s.min_voltage} V`)}
-        ${row("En yüksek akım", s.max_current == null ? "—" : `${s.max_current} A`)}
-        ${row("Harcanan", s.used_mah == null ? "—" : `${s.used_mah} mAh`)}
-        ${row("En çok uydu", s.max_sats || "—", s.max_sats && s.max_sats < 8)}
-        ${row("Titreşim (X/Y/Z)", `${v.join(" / ")} m/s²`, hiVib)}${row("IMU kırpılma", s.clip, s.clip > 0)}
-        ${row("Modlar", esc((s.modes || []).join(" → ") || "—"))}</dl>
+      <dl>${row(tt("Vehicle"), esc(s.vehicle || "—"))}${row(tt("Duration"), fmtDur(s.duration_s))}
+        ${row(tt("Highest altitude"), s.max_alt_m == null ? "—" : `${s.max_alt_m} m`)}
+        ${row(tt("Lowest voltage"), s.min_voltage == null ? "—" : `${s.min_voltage} V`)}
+        ${row(tt("Highest current"), s.max_current == null ? "—" : `${s.max_current} A`)}
+        ${row(tt("Consumed"), s.used_mah == null ? "—" : `${s.used_mah} mAh`)}
+        ${row(tt("Most satellites"), s.max_sats || "—", s.max_sats && s.max_sats < 8)}
+        ${row(tt("Vibration (X/Y/Z)"), `${v.join(" / ")} m/s²`, hiVib)}${row(tt("IMU clipping"), s.clip, s.clip > 0)}
+        ${row(tt("Modes"), esc((s.modes || []).join(" → ") || "—"))}</dl>
       ${(s.notes || []).length ? `<ul>${s.notes.map((n) => `<li class="bad">${esc(n)}</li>`).join("")}</ul>` : ""}
-      ${(s.errors || []).length ? `<p><b>Hatalar (ERR)</b></p><ul>${s.errors.map((x) => `<li class="bad">${esc(x)}</li>`).join("")}</ul>` : ""}
-      ${(s.messages || []).length ? `<p><b>Dikkat çeken mesajlar</b></p><ul>${s.messages.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}`;
+      ${(s.errors || []).length ? `<p><b>${tt("Errors (ERR)")}</b></p><ul>${s.errors.map((x) => `<li class="bad">${esc(x)}</li>`).join("")}</ul>` : ""}
+      ${(s.messages || []).length ? `<p><b>${tt("Notable messages")}</b></p><ul>${s.messages.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}`;
   }
 
   async function downloadSelected() {
@@ -78,7 +79,7 @@ export function initLogs(C) {
     if (!ids.length) return;
     const total = L.list.filter((e) => L.sel.has(e.id)).reduce((a, e) => a + e.size, 0);
     const r = estRate();
-    if (r && total / r > 600 && !confirm(`Seçilen kayıtlar ${fmtSize(total)}; bu bağlantıyla yaklaşık ${fmtDur(total / r)} sürer. Devam edilsin mi?`)) return;
+    if (r && total / r > 600 && !confirm(tt("The selected logs are {total}; over this link it takes about {r}. Continue?", { total: fmtSize(total), r: fmtDur(total / r) }))) return;
     L.busy = true; info();
     $("#lg-progress").classList.remove("hidden"); $("#lg-cancel").classList.remove("hidden");
     try {
@@ -89,16 +90,16 @@ export function initLogs(C) {
           job = await api(`/api/vehicle/logs/jobs/${job.id}`);
           const pct = job.total ? (100 * job.done) / job.total : 0;
           $("#lg-bar").style.width = `${pct}%`;
-          $("#lg-ptext").textContent = `Kayıt ${id} (${k + 1}/${ids.length}): ${fmtSize(job.done)} / ${fmtSize(job.total)} · ${fmtSize(job.rate)}/sn`
-            + (job.rate > 0 ? ` · kalan ${fmtDur((job.total - job.done) / job.rate)}` : "");
+          $("#lg-ptext").textContent = tt("Log {id} ({k}/{ids}): {done} / {total} · {rate}/s", { id, k: k + 1, ids: ids.length, done: fmtSize(job.done), total: fmtSize(job.total), rate: fmtSize(job.rate) })
+            + (job.rate > 0 ? ` · ${tt("{t} left", { t: fmtDur((job.total - job.done) / job.rate) })}` : "");
         }
-        if (job.state === "cancelled") { toast("İndirme durduruldu", "err"); break; }
-        if (job.state !== "done") throw new Error(job.error || "İndirme başarısız");
+        if (job.state === "cancelled") { toast(tt("Download stopped"), "err"); break; }
+        if (job.state !== "done") throw new Error(job.error || tt("Download failed"));
         if (job.rate > 0) { L.rate = job.rate; localStorage.setItem("gcs-log-rate", String(Math.round(job.rate))); }
         L.done.add(id); L.sel.delete(id);
         await loadFiles();
         showSummary(job.file, job.summary || {});
-        toast(`Kayıt ${id} indirildi: ${job.file}`, "ok");
+        toast(tt("Log {id} downloaded: {file}", { id, file: job.file }), "ok");
       }
     } catch (e) { toast(e.message, "err"); }
     finally {
@@ -113,11 +114,11 @@ export function initLogs(C) {
   $("#lg-cancel").onclick = () => api("/api/vehicle/logs/cancel", { method: "POST" }).catch((e) => toast(e.message, "err"));
   $("#lg-files-reload").onclick = loadFiles;
   $("#lg-erase").onclick = async () => {
-    if (!confirm(`Araçtaki ${L.list.length} kaydın TAMAMI kalıcı olarak silinecek. Bu geri alınamaz.\n\nÖnemli kayıtları önce indirdiniz mi? Silinsin mi?`)) return;
+    if (!confirm(tt("ALL {list} logs on the vehicle will be permanently erased. This cannot be undone.\n\nHave you downloaded the important ones? Erase?", { list: L.list.length }))) return;
     L.busy = true; info();
     try {
       const r = await api("/api/vehicle/logs/erase", { method: "POST", body: { confirm: true }, timeout: 60000 });
-      toast(r.result ? `Silme sonrası araçta hâlâ ${r.result} kayıt görünüyor` : "Araçtaki kayıtlar silindi", r.result ? "err" : "ok");
+      toast(r.result ? tt("{result} logs are still on the vehicle after erasing", { result: r.result }) : tt("Logs on the vehicle erased"), r.result ? "err" : "ok");
       L.sel.clear(); L.done.clear();
     } catch (e) { toast(e.message, "err"); }
     finally { L.busy = false; }
@@ -130,13 +131,13 @@ export function initLogs(C) {
   $("#lg-all").onchange = (e) => { L.sel = e.target.checked ? new Set(L.list.map((x) => x.id)) : new Set(); renderList(); };
   $("#lg-files").addEventListener("click", async (e) => {
     const name = e.target.dataset.sum; if (!name) return;
-    $("#lg-summary").textContent = "Özet çıkarılıyor…";
+    $("#lg-summary").textContent = tt("Creating summary…");
     try { showSummary(name, await api(`/api/logs/files/${encodeURIComponent(name)}/summary`, { timeout: 120000 })); }
     catch (err) { $("#lg-summary").innerHTML = `<p class="bad">${esc(err.message)}</p>`; }
   });
 
   let shownFor = null;
-  function autoList() {   // sekme açıkken bağlantı ilk kez/yeniden kurulunca listeyi bir kez oku
+  function autoList() {   // read the list once when the link is (re-)established while the tab is open
     const key = `${S.st?.connected}|${S.st?.firmware}`;
     if (S.st?.connected && !S.st?.armed && shownFor !== key && !L.busy) { shownFor = key; loadList(); }
   }

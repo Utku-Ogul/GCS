@@ -1,23 +1,23 @@
 id: telemetry
-title: Telemetri Radyosu
+title: "Telemetry Radio"
 required: false
 max_instances: 2
 fields:
-  - {id: port, label: Seri port, type: port, default: TELEM1}
-  - {id: protocol, label: Protokol, type: select, default: 2, options: [
-      {value: 2, label: MAVLink2}, {value: 1, label: MAVLink1}, {value: 43, label: MAVLink High Latency (uydu/LTE)},
+  - {id: port, label: "Serial port", type: port, default: TELEM1}
+  - {id: protocol, label: "Protocol", type: select, default: 2, options: [
+      {value: 2, label: MAVLink2}, {value: 1, label: MAVLink1}, {value: 43, label: "MAVLink High Latency (satellite/LTE)"},
       {value: 10, label: FrSky SPort Passthrough}]}
   - {id: baud, label: Baud, type: select, default: 57, options: [
       {value: 57, label: "57600"}, {value: 115, label: "115200"}, {value: 230, label: "230400"},
       {value: 460, label: "460800"}, {value: 921, label: "921600"}]}
-  - {id: rtscts, label: Donanım akış kontrolü (RTS/CTS), type: select, default: null, options: [
-      {value: 2, label: Otomatik}, {value: 1, label: Açık}, {value: 0, label: Kapalı}]}
-  - {id: range_km, label: Menzil (bilgi), type: number, default: null, min: 0, max: 500, step: 0.1, unit: km}
-  # --- gelişmiş ({s} = bu parçanın SERIAL numarası)
-  - {id: ser_options, label: "Port seçenekleri", type: bitmask, default: null, advanced: true, param: "SERIAL{s}_OPTIONS", bits: &seropts [
-      {bit: 0, label: "RX ters"}, {bit: 1, label: "TX ters"}, {bit: 2, label: "Yarı çift yönlü"}, {bit: 3, label: "TX/RX takas"},
-      {bit: 4, label: "RX pull-down"}, {bit: 5, label: "RX pull-up"}, {bit: 8, label: "RX DMA kapalı"}, {bit: 9, label: "TX DMA kapalı"}]}
-  - {id: gcs_failsafe, label: "GCS bağlantı kaybında", type: select, default: null, advanced: true, param: FS_GCS_ENABLE, options: [
-      {value: 0, label: Kapalı}, {value: 1, label: RTL}, {value: 2, label: "Auto'da devam (eski)"}, {value: 3, label: "SmartRTL / RTL"},
+  - {id: rtscts, label: "Hardware flow control (RTS/CTS)", type: select, default: null, options: [
+      {value: 2, label: "Automatic"}, {value: 1, label: "On"}, {value: 0, label: "Off"}]}
+  - {id: range_km, label: "Range (info)", type: number, default: null, min: 0, max: 500, step: 0.1, unit: km}
+  # --- advanced ({s} = the SERIAL number of this part)
+  - {id: ser_options, label: "Port options", type: bitmask, default: null, advanced: true, param: "SERIAL{s}_OPTIONS", bits: &seropts [
+      {bit: 0, label: "RX inverted"}, {bit: 1, label: "TX inverted"}, {bit: 2, label: "Half duplex"}, {bit: 3, label: "TX/RX swap"},
+      {bit: 4, label: "RX pull-down"}, {bit: 5, label: "RX pull-up"}, {bit: 8, label: "RX DMA off"}, {bit: 9, label: "TX DMA off"}]}
+  - {id: gcs_failsafe, label: "On GCS link loss", type: select, default: null, advanced: true, param: FS_GCS_ENABLE, options: [
+      {value: 0, label: "Off"}, {value: 1, label: RTL}, {value: 2, label: "Continue in Auto (legacy)"}, {value: 3, label: "SmartRTL / RTL"},
       {value: 4, label: "SmartRTL / Land"}, {value: 5, label: Land}, {value: 6, label: "Auto DO_LAND_START / RTL"}, {value: 7, label: "Brake / Land"}]}
 presets:

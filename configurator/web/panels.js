@@ -1,4 +1,5 @@
-// Ek paneller: kamera, durum, canlı grafik, servo/röle, gimbal, ön uçuş kontrol listesi, parametreler, kalibrasyon
+// Extra panels: camera, status, live graph, servo/relay, gimbal, pre-flight checklist, parameters, calibration
+import { tt } from "./i18n.js";
 import { $, esc, loadJSON, saveJSON } from "./util.js";
 
 const COLORS = ["#3aa0ff", "#3ecf8e", "#f2b84b", "#ff6b6b", "#c792ff", "#4dd0e1", "#ff9e64", "#e0e0e0"];
@@ -10,7 +11,7 @@ export function initPanels(C) {
     return key in t ? t[key] : S.status[key];
   };
 
-  // ================================================================ kamera
+  // ================================================================ camera
   const cam = { src: "device", url: "", device: "", ...loadJSON("gcs-cam", {}) };
   const video = $("#cam-video"), img = $("#cam-img");
   let stream = null, hls = null;
@@ -25,9 +26,9 @@ export function initPanels(C) {
   async function listDevices() {
     try {
       const devs = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === "videoinput");
-      $("#cam-device").innerHTML = devs.map((d, i) => `<option value="${d.deviceId}" ${d.deviceId === cam.device ? "selected" : ""}>${esc(d.label || `Kamera ${i + 1}`)}</option>`).join("")
-        || `<option value="">Kamera bulunamadı</option>`;
-    } catch { $("#cam-device").innerHTML = `<option value="">Erişim yok</option>`; }
+      $("#cam-device").innerHTML = devs.map((d, i) => `<option value="${d.deviceId}" ${d.deviceId === cam.device ? "selected" : ""}>${esc(d.label || tt("Camera {i}", { i: i + 1 }))}</option>`).join("")
+        || `<option value="">${tt("No camera found")}</option>`;
+    } catch { $("#cam-device").innerHTML = `<option value="">${tt("No access")}</option>`; }
   }
   listDevices();
   function camStop() {
@@ -38,12 +39,12 @@ export function initPanels(C) {
     $(".cam-view iframe")?.remove();
     $("#cam-empty").classList.remove("hidden");
   }
-  // Yalnız http(s) adresleri; bu sunucunun kendi sayfaları iframe'e alınmaz (javascript:, data:, aynı köken yok)
+  // http(s) addresses only; this server's own pages are never framed (no javascript:, data: or same origin)
   function mediaUrl(u, frame = false) {
     let url;
-    try { url = new URL(u); } catch { throw new Error("Geçersiz adres"); }
-    if (!/^https?:$/.test(url.protocol)) throw new Error("Yalnız http/https adresleri");
-    if (frame && url.origin === location.origin) throw new Error("Bu sunucunun sayfası kamera olarak açılamaz");
+    try { url = new URL(u); } catch { throw new Error(tt("Invalid address")); }
+    if (!/^https?:$/.test(url.protocol)) throw new Error(tt("Only http/https addresses"));
+    if (frame && url.origin === location.origin) throw new Error(tt("A page of this server cannot be opened as a camera"));
     return url.href;
   }
   async function camStart() {
@@ -56,39 +57,39 @@ export function initPanels(C) {
         video.srcObject = stream;
         listDevices();
       } else if (cam.src === "mjpeg") {
-        if (!cam.url) throw new Error("URL girin");
+        if (!cam.url) throw new Error(tt("Enter a URL"));
         img.src = mediaUrl(cam.url);
       } else {
-        if (!cam.url) throw new Error("URL girin");
+        if (!cam.url) throw new Error(tt("Enter a URL"));
         mediaUrl(cam.url);
         if (/\.m3u8(\?|$)/.test(cam.url) && !video.canPlayType("application/vnd.apple.mpegurl")) {
           if (!window.Hls) await new Promise((res, rej) => {
             const s = document.createElement("script"); s.src = "https://cdn.jsdelivr.net/npm/hls.js@1.7.5/dist/hls.min.js";
-            s.integrity = "sha384-OYXwUsBNRex9vwWB4Qxhv5BJQXmysScivKT6Q/AC3xiCOcczxtUcVMrTZ4DbM7M2"; s.crossOrigin = "anonymous";   // sabit sürüm + SRI (RT-04)
-            s.onload = res; s.onerror = () => rej(new Error("hls.js yüklenemedi")); document.head.appendChild(s);
+            s.integrity = "sha384-OYXwUsBNRex9vwWB4Qxhv5BJQXmysScivKT6Q/AC3xiCOcczxtUcVMrTZ4DbM7M2"; s.crossOrigin = "anonymous";   // pinned version + SRI (RT-04)
+            s.onload = res; s.onerror = () => rej(new Error(tt("hls.js could not be loaded"))); document.head.appendChild(s);
           });
           hls = new window.Hls({ lowLatencyMode: true }); hls.loadSource(cam.url); hls.attachMedia(video);
         } else if (/:8889\//.test(cam.url) || /\/(webrtc|whep)\/?$/.test(cam.url)) {
-          const f = document.createElement("iframe");     // MediaMTX WebRTC sayfası
+          const f = document.createElement("iframe");     // MediaMTX WebRTC page
           f.src = mediaUrl(cam.url, true); f.allow = "autoplay"; f.referrerPolicy = "no-referrer"; f.style.cssText = "position:absolute;inset:0;width:100%;height:100%;border:0";
           $(".cam-view").appendChild(f);
         } else { video.src = cam.url; await video.play().catch(() => {}); }
       }
       $("#cam-empty").classList.add("hidden");
-    } catch (e) { toast(`Kamera: ${e.message}`, "err"); }
+    } catch (e) { toast(tt("Camera: {message}", { message: e.message }), "err"); }
   }
   $("#cam-start").onclick = camStart;
   $("#cam-stop").onclick = camStop;
-  img.onerror = () => { if (img.getAttribute("src")) toast("MJPEG akışı açılamadı", "err"); };
+  img.onerror = () => { if (img.getAttribute("src")) toast(tt("The MJPEG stream could not be opened"), "err"); };
   if (cam.src === "device" && ws.isVisible("camera") && cam.device) camStart();
 
-  // ================================================================ durum
+  // ================================================================ status
   function renderStatusGrid() {
     if (!ws.isVisible("status")) return;
     const q = $("#status-q").value.trim().toLowerCase();
     const rows = Object.entries(S.status).filter(([k]) => !q || k.toLowerCase().includes(q)).slice(0, 600);
     $("#status-grid").innerHTML = rows.map(([k, v]) =>
-      `<div><span title="Tıkla: grafiğe ekle" data-k="${esc(k)}">${esc(k)}</span><span>${typeof v === "number" ? +v.toFixed(4) : esc(v)}</span></div>`).join("");
+      `<div><span title="${tt("Click: add to graph")}" data-k="${esc(k)}">${esc(k)}</span><span>${typeof v === "number" ? +v.toFixed(4) : esc(v)}</span></div>`).join("");
   }
   $("#status-q").addEventListener("input", renderStatusGrid);
   $("#status-grid").addEventListener("click", (e) => {
@@ -96,7 +97,7 @@ export function initPanels(C) {
     addGraph(k); if (!ws.isVisible("graph")) ws.setVisible("graph", true);
   });
 
-  // ================================================================ grafik
+  // ================================================================ graph
   const G = { fields: (() => { const f = loadJSON("gcs-graph", null); return Array.isArray(f) ? f : ["roll", "pitch"]; })(), data: {}, paused: false, last: 0, span: 30 };
   const gc = $("#graph"), gx = gc.getContext("2d");
   function addGraph(k) {
@@ -105,7 +106,7 @@ export function initPanels(C) {
   }
   function legend() {
     $("#graph-legend").innerHTML = G.fields.map((f, i) =>
-      `<span data-f="${esc(f)}" title="Kaldırmak için tıkla"><b style="background:${COLORS[i % COLORS.length]}"></b>${esc(f)} <span id="gl-${i}"></span></span>`).join("");
+      `<span data-f="${esc(f)}" title="${tt("Click to remove")}"><b style="background:${COLORS[i % COLORS.length]}"></b>${esc(f)} <span id="gl-${i}"></span></span>`).join("");
   }
   legend();
   $("#graph-legend").onclick = (e) => {
@@ -114,7 +115,7 @@ export function initPanels(C) {
     localStorage.setItem("gcs-graph", JSON.stringify(G.fields)); legend();
   };
   $("#graph-add-btn").onclick = () => { const v = $("#graph-add").value.trim(); if (v) { addGraph(v); $("#graph-add").value = ""; } };
-  $("#graph-pause").onclick = (e) => { G.paused = !G.paused; e.target.textContent = G.paused ? "Devam" : "Duraklat"; };
+  $("#graph-pause").onclick = (e) => { G.paused = !G.paused; e.target.textContent = G.paused ? tt("Resume") : tt("Pause"); };
   function sampleGraph(now) {
     if (G.paused || now - G.last < 100) return;
     G.last = now;
@@ -147,7 +148,7 @@ export function initPanels(C) {
     });
   }
 
-  // ================================================================ servo / röle
+  // ================================================================ servo / relay
   function renderServo() {
     if (!ws.isVisible("servo")) return;
     const out = [];
@@ -155,7 +156,7 @@ export function initPanels(C) {
       const v = S.status[`SERVO_OUTPUT_RAW.servo${n}_raw`];
       if (v === undefined || (n > 8 && !v)) continue;
       out.push(`<span>OUT${n}</span><div class="bar"><div style="width:${Math.max(0, Math.min(100, (v - 800) / 14))}%"></div></div>
-        <span><input type="number" min="800" max="2200" value="${v}" data-servo="${n}" title="Yeni PWM yazıp Enter (DO_SET_SERVO)" style="width:54px;padding:1px 3px;font-size:11px"></span>`);
+        <span><input type="number" min="800" max="2200" value="${v}" data-servo="${n}" title="${tt("Type a new PWM and press Enter (DO_SET_SERVO)")}" style="width:54px;padding:1px 3px;font-size:11px"></span>`);
     }
     for (let n = 1; n <= 8; n++) {
       const v = S.status[`RC_CHANNELS.chan${n}_raw`];
@@ -163,30 +164,30 @@ export function initPanels(C) {
       out.push(`<span>RC${n}</span><div class="bar"><div style="width:${Math.max(0, Math.min(100, (v - 800) / 14))}%;background:var(--ok)"></div></div><span>${v}</span>`);
     }
     if (document.activeElement?.dataset?.servo) return;
-    $("#servo-table").innerHTML = out.join("") || `<span class="help" style="grid-column:1/-1">Veri yok</span>`;
+    $("#servo-table").innerHTML = out.join("") || `<span class="help" style="grid-column:1/-1">${tt("No data")}</span>`;
   }
   $("#servo-table").addEventListener("change", (e) => {
     const n = e.target.dataset.servo; if (!n) return;
     command(183, [Number(n), Number(e.target.value)], `OUT${n} = ${e.target.value}`);
   });
   document.querySelectorAll("[data-relay]").forEach((b) => {
-    b.onclick = () => command(181, [Number($("#relay-n").value), Number(b.dataset.relay)], `Röle ${$("#relay-n").value}: ${b.dataset.relay === "1" ? "açık" : "kapalı"}`);
+    b.onclick = () => command(181, [Number($("#relay-n").value), Number(b.dataset.relay)], `${tt("Relay {n}:", { n: $("#relay-n").value })} ${b.dataset.relay === "1" ? tt("on") : tt("off")}`);
   });
 
   // ================================================================ gimbal
   const gimSync = () => { $("#gim-pitch-v").textContent = `${$("#gim-pitch").value}°`; $("#gim-yaw-v").textContent = `${$("#gim-yaw").value}°`; };
   $("#gim-pitch").oninput = gimSync; $("#gim-yaw").oninput = gimSync;
-  const gimSend = () => command(205, [Number($("#gim-pitch").value), 0, Number($("#gim-yaw").value), 0, 0, 0, 2], "Gimbal komutu gönderildi");
+  const gimSend = () => command(205, [Number($("#gim-pitch").value), 0, Number($("#gim-yaw").value), 0, 0, 0, 2], tt("Gimbal command sent"));
   $("#gim-send").onclick = gimSend;
   $("#gim-center").onclick = () => { $("#gim-pitch").value = 0; $("#gim-yaw").value = 0; gimSync(); gimSend(); };
   $("#gim-down").onclick = () => { $("#gim-pitch").value = -90; $("#gim-yaw").value = 0; gimSync(); gimSend(); };
-  $("#cam-shot").onclick = () => command(203, [0, 0, 0, 0, 1, 0, 0], "Fotoğraf tetiklendi");
-  $("#cam-rec").onclick = () => command(2500, [0, 0], "Video kaydı başladı");
-  $("#cam-rec-stop").onclick = () => command(2501, [0], "Video kaydı durdu");
+  $("#cam-shot").onclick = () => command(203, [0, 0, 0, 0, 1, 0, 0], tt("Photo triggered"));
+  $("#cam-rec").onclick = () => command(2500, [0, 0], tt("Video recording started"));
+  $("#cam-rec-stop").onclick = () => command(2501, [0], tt("Video recording stopped"));
 
-  // ================================================================ ön uçuş kontrol listesi
-  const MANUAL = ["Pervaneler sıkı ve doğru yönde", "Batarya sabit, kablolar bağlı", "Kumanda açık, failsafe test edildi",
-    "Uçuş alanı güvenli / izinler tamam", "Hava (rüzgar, yağış) uygun", "Görev ve RTL irtifası kontrol edildi"];
+  // ================================================================ pre-flight checklist
+  const MANUAL = [tt("Propellers tight and in the right direction"), tt("Battery secured, cables connected"), tt("Radio on, failsafe tested"),
+    tt("Flying area safe / permissions in place"), tt("Weather (wind, rain) suitable"), tt("Mission and RTL altitude checked")];
   let manual = {};
   try { const m = JSON.parse(sessionStorage.getItem("gcs-check") || "{}"); if (m && typeof m === "object" && !Array.isArray(m)) manual = m; } catch {}
   function renderChecklist() {
@@ -197,18 +198,18 @@ export function initPanels(C) {
     const prearm = recent.filter((m) => /PreArm|Arm:/i.test(m.text));
     const vib = Math.max(S.status["VIBRATION.vibration_x"] ?? 0, S.status["VIBRATION.vibration_y"] ?? 0, S.status["VIBRATION.vibration_z"] ?? 0);
     const auto = [
-      ["Bağlantı", st.connected, st.connected ? `ArduCopter ${st.firmware}` : "yok"],
-      ["GPS 3D fix", (t.fix ?? 0) >= 3, `${t.sats ?? 0} uydu`],
+      [tt("Link"), st.connected, st.connected ? `ArduCopter ${st.firmware}` : tt("none")],
+      [tt("GPS 3D fix"), (t.fix ?? 0) >= 3, tt("{n} sats", { n: t.sats ?? 0 })],
       ["HDOP < 2", t.hdop != null && t.hdop < 2, fmtN(t.hdop, 2)],
-      ["EKF sağlıklı", t.ekf_ok === true, t.ekf_ok ? "iyi" : "bekleniyor"],
-      ["Ev konumu", !!st.home?.lat, st.home?.lat ? "ayarlı" : "yok"],
-      ["Batarya ≥ %50", t.battery == null ? null : t.battery >= 50, t.voltage != null ? `${fmtN(t.voltage, 2)} V · ${t.battery ?? "?"}%` : "veri yok"],
-      ["PreArm hatası yok", prearm.length === 0, prearm.length ? prearm[prearm.length - 1].text : "yok"],
-      ["Titreşim < 30 m/s²", vib < 30, fmtN(vib, 1)],
+      [tt("EKF healthy"), t.ekf_ok === true, t.ekf_ok ? tt("good") : tt("waiting")],
+      [tt("Home position"), !!st.home?.lat, st.home?.lat ? tt("set") : tt("none")],
+      [tt("Battery ≥ 50%"), t.battery == null ? null : t.battery >= 50, t.voltage != null ? `${fmtN(t.voltage, 2)} V · ${t.battery ?? "?"}%` : tt("no data")],
+      [tt("No PreArm errors"), prearm.length === 0, prearm.length ? prearm[prearm.length - 1].text : tt("none")],
+      [tt("Vibration < 30 m/s²"), vib < 30, fmtN(vib, 1)],
     ];
-    $("#checklist").innerHTML = `<div class="help">Otomatik kontroller</div>` + auto.map(([l, ok, d]) =>
+    $("#checklist").innerHTML = `<div class="help">${tt("Automatic checks")}</div>` + auto.map(([l, ok, d]) =>
       `<div class="ck"><span class="s ${ok === null ? "warn" : ok ? "ok" : "bad"}">${ok === null ? "?" : ok ? "✓" : "✕"}</span>${esc(l)}<span class="d">${esc(d)}</span></div>`).join("") +
-      `<div class="help" style="margin-top:8px">Elle kontrol</div>` + MANUAL.map((l, i) =>
+      `<div class="help" style="margin-top:8px">${tt("Manual checks")}</div>` + MANUAL.map((l, i) =>
       `<label class="ck"><input type="checkbox" data-m="${i}" ${manual[i] ? "checked" : ""}> ${esc(l)}</label>`).join("");
   }
   $("#checklist").addEventListener("change", (e) => {
@@ -216,7 +217,7 @@ export function initPanels(C) {
     manual[i] = e.target.checked; sessionStorage.setItem("gcs-check", JSON.stringify(manual));
   });
 
-  // ================================================================ parametreler
+  // ================================================================ parameters
   let params = [];
   async function loadParams() {
     try { params = await api("/api/vehicle/params"); renderParams(); } catch (e) { toast(e.message, "err"); }
@@ -224,15 +225,15 @@ export function initPanels(C) {
   function renderParams() {
     const q = $("#param-q").value.trim().toUpperCase();
     const rows = params.filter((p) => !q || p.name.includes(q) || (p.h || "").toUpperCase().includes(q)).slice(0, 400);
-    $("#param-list").innerHTML = (params.length ? "" : `<div class="help">Araç bağlı değil veya parametreler okunmadı.</div>`) + rows.map((p) =>
+    $("#param-list").innerHTML = (params.length ? "" : `<div class="help">${tt("Vehicle not connected or parameters not read.")}</div>`) + rows.map((p) =>
       `<div class="pr"><span title="${esc(p.h || "")}">${esc(p.name)}</span>
-        <input type="number" step="any" value="${+Number(p.value).toPrecision(7)}" data-p="${esc(p.name)}" title="${esc([p.u, p.r ? `aralık ${p.r}` : ""].filter(Boolean).join(" · "))}">
+        <input type="number" step="any" value="${+Number(p.value).toPrecision(7)}" data-p="${esc(p.name)}" title="${esc([p.u, p.r ? tt("range {r}", { r: p.r }) : ""].filter(Boolean).join(" · "))}">
         <span class="h">${esc(p.h || "")}${p.u ? ` (${esc(p.u)})` : ""}</span></div>`).join("") +
-      (rows.length === 400 ? `<div class="help">İlk 400 sonuç gösteriliyor — aramayı daraltın.</div>` : "");
+      (rows.length === 400 ? `<div class="help">${tt("Showing the first 400 results — narrow the search.")}</div>` : "");
   }
   $("#param-q").addEventListener("input", renderParams);
   $("#param-reload").onclick = async () => {
-    await act(() => api("/api/vehicle/refresh", { method: "POST" }), "Parametreler araçtan yeniden okundu");
+    await act(() => api("/api/vehicle/refresh", { method: "POST" }), tt("Parameters re-read from the vehicle"));
     loadParams();
   };
   $("#param-list").addEventListener("input", (e) => e.target.dataset.p && e.target.classList.add("dirty"));
@@ -240,30 +241,30 @@ export function initPanels(C) {
     const name = e.target.dataset.p; if (!name) return;
     const old = params.find((x) => x.name === name)?.value;
     const raw = e.target.value;
-    if (raw.trim() === "" || !Number.isFinite(Number(raw))) { toast(`${name}: geçerli bir sayı girin`, "err"); e.target.value = old; return; }
-    if (!confirm(`${name}: ${old} → ${e.target.value}\nAraca yazılsın mı?\n(Toplu düzenleme için üstteki PARAMETRELER sekmesini kullanın.)`)) {
+    if (raw.trim() === "" || !Number.isFinite(Number(raw))) { toast(tt("{name}: enter a valid number", { name }), "err"); e.target.value = old; return; }
+    if (!confirm(tt("{name}: {old} → {target}\nWrite to the vehicle?\n(For bulk editing use the PARAMETERS tab at the top.)", { name, old, target: e.target.value }))) {
       e.target.value = old; e.target.classList.remove("dirty"); return;
     }
-    const r = await act(() => api("/api/vehicle/param", { method: "POST", body: { name, value: Number(e.target.value) } }), `${name} yazıldı`);
+    const r = await act(() => api("/api/vehicle/param", { method: "POST", body: { name, value: Number(e.target.value) } }), tt("{name} written", { name }));
     if (r) { e.target.classList.remove("dirty"); const p = params.find((x) => x.name === name); if (p) p.value = r.value; }
   });
   let paramsLoadedFor = null;
 
-  // ================================================================ kalibrasyon
+  // ================================================================ calibration
   const CAL = {
-    gyro: [241, [1, 0, 0, 0, 0, 0, 0], "Gyro kalibrasyonu"],
-    baro: [241, [0, 0, 1, 0, 0, 0, 0], "Barometre kalibrasyonu"],
-    level: [241, [0, 0, 0, 0, 2, 0, 0], "Seviye (AHRS trim) kalibrasyonu"],
-    accel: [241, [0, 0, 0, 0, 1, 0, 0], "İvmeölçer kalibrasyonu başladı"],
-    compass: [42424, [0, 1, 1, 0, 0], "Pusula kalibrasyonu başladı — aracı her yöne çevirin"],
-    "compass-cancel": [42426, [0], "Pusula kalibrasyonu iptal"],
-    "compass-accept": [42425, [0], "Pusula kalibrasyonu kabul edildi"],
+    gyro: [241, [1, 0, 0, 0, 0, 0, 0], tt("Gyro calibration")],
+    baro: [241, [0, 0, 1, 0, 0, 0, 0], tt("Barometer calibration")],
+    level: [241, [0, 0, 0, 0, 2, 0, 0], tt("Level (AHRS trim) calibration")],
+    accel: [241, [0, 0, 0, 0, 1, 0, 0], tt("Accelerometer calibration started")],
+    compass: [42424, [0, 1, 1, 0, 0], tt("Compass calibration started — rotate the vehicle in all directions")],
+    "compass-cancel": [42426, [0], tt("Compass calibration cancelled")],
+    "compass-accept": [42425, [0], tt("Compass calibration accepted")],
   };
   document.querySelectorAll("[data-cal]").forEach((b) => {
     b.onclick = () => {
       const k = b.dataset.cal;
-      if (k === "esc") return toast("Radyo/ESC kalibrasyonu Parça Yapılandırıcı ve kumanda üzerinden yapılır (MOT_PWM_*, RCn_MIN/MAX).", "ok");
-      if (S.st?.armed) return toast("Kalibrasyon için DISARM edin", "err");
+      if (k === "esc") return toast(tt("Radio/ESC calibration is done through the Parts Configurator and the radio (MOT_PWM_*, RCn_MIN/MAX)."), "ok");
+      if (S.st?.armed) return toast(tt("DISARM to calibrate"), "err");
       const [cmd, p, txt] = CAL[k];
       command(cmd, p, txt);
       if (k === "accel") $("#accel-pos").classList.remove("hidden");
@@ -271,22 +272,22 @@ export function initPanels(C) {
     };
   });
   document.querySelectorAll("[data-apos]").forEach((b) => {
-    b.onclick = () => command(42429, [Number(b.dataset.apos)], `Konum ${b.textContent} onaylandı`);
+    b.onclick = () => command(42429, [Number(b.dataset.apos)], tt("Position {textContent} confirmed", { textContent: b.textContent }));
   });
   function renderCalib() {
     if (!ws.isVisible("calib")) return;
     const out = [];
     for (let i = 0; i < 3; i++) {
       const pct = S.status[`MAG_CAL_PROGRESS.completion_pct`];
-      if (i === 0 && pct !== undefined) out.push(`Pusula: %${pct}<div class="bar"><div style="width:${pct}%"></div></div>`);
+      if (i === 0 && pct !== undefined) out.push(`${tt("Compass: {pct}%", { pct })}<div class="bar"><div style="width:${pct}%"></div></div>`);
     }
     const rep = S.status["MAG_CAL_REPORT.cal_status"];
-    if (rep !== undefined) out.push(`Pusula sonucu: ${["Başlamadı", "Bekliyor", "Adım 1", "Adım 2", "BAŞARILI", "BAŞARISIZ", "Kötü yön", "Kötü yarıçap"][rep] ?? rep}` +
+    if (rep !== undefined) out.push(`${tt("Compass result:")} ${[tt("Not started"), tt("Waiting"), tt("Step 1"), tt("Step 2"), tt("SUCCESS"), tt("FAILED"), tt("Bad orientation"), tt("Bad radius")][rep] ?? rep}` +
       ` · fitness ${fmtN(S.status["MAG_CAL_REPORT.fitness"], 2)}`);
     $("#calib-status").innerHTML = out.join("<br>");
   }
 
-  // ================================================================ döngüler
+  // ================================================================ loops
   hooks.resize.graph = () => {};
   return {
     onStatus() {

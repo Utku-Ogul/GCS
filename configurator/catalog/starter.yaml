@@ -1,4 +1,4 @@
-# İlk açılışta yüklenen örnek yapı (Holybro X500 V2 kiti): kategori -> preset id (çoklu parça için liste)
+# Example build loaded on first start (Holybro X500 V2 kit): category -> preset id (a list for multiple parts)
 frame: holybro_x500_v2
 flight_controller: pixhawk6c
 esc: holybro_blheli_s_20a

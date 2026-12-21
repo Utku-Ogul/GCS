@@ -1,7 +1,7 @@
-# Bağımsız referans vakaları (golden cases)
+# Independent reference cases (golden cases)
 
-Bu klasördeki `*.yaml` dosyaları, yapılandırıcının kodunu **hiç görmeyen** araştırma ajanları
-tarafından yalnızca ArduPilot belgeleri ve üretici verilerinden hazırlanmıştır. Amaç: kural
-motorunun çıktısını, ondan bağımsız bir kaynakla karşılaştırmak (test oracle).
+The `*.yaml` files in this folder were prepared by research agents that **never saw** the configurator's code,
+using only the ArduPilot documentation and manufacturer data. The aim is to compare the output of the
+rule engine with a source that is independent of it (a test oracle).
 
-Biçim için `FORMAT.md`'ye bakın. Testler: `tests/test_golden.py`.
+See `FORMAT.md` for the format. Tests: `tests/test_golden.py`.

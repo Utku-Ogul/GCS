@@ -1,6 +1,6 @@
-"""Uçuş verisi + komutlar + görev (mission) protokolü — web GCS ekranı için.
+"""Flight data + commands + mission protocol — for the web GCS screen.
 
-Vehicle okuyucu iş parçacığından gelen mesajları `handle` ile işler (Vehicle._cv kilidi altında).
+Messages from the Vehicle reader thread are processed in `handle` (under the Vehicle._cv lock).
 """
 from __future__ import annotations
 
@@ -10,40 +10,41 @@ import time
 from pymavlink import mavutil
 
 from .vehicle import clean_text, SOURCE_SYSTEM, VEHICLE, Vehicle, VehicleError
+from .i18n import N_, _
 
 M = mavutil.mavlink
 
-# Arayüzde sunulan görev komutları (ArduCopter): id -> (ad, {param: etiket}, konum kullanır mı)
+# Mission commands offered in the UI (ArduCopter): id -> (name, {param: label}, uses a position)
 MISSION_COMMANDS = {
-    16: ("WAYPOINT", {"p1": "Bekleme (s)", "p4": "Yaw (°)"}, True),
-    82: ("SPLINE_WAYPOINT", {"p1": "Bekleme (s)"}, True),
+    16: ("WAYPOINT", {"p1": N_("Hold (s)"), "p4": "Yaw (°)"}, True),
+    82: ("SPLINE_WAYPOINT", {"p1": N_("Hold (s)")}, True),
     22: ("TAKEOFF", {}, True),
     17: ("LOITER_UNLIM", {}, True),
-    18: ("LOITER_TURNS", {"p1": "Tur", "p3": "Yarıçap (m)"}, True),
-    19: ("LOITER_TIME", {"p1": "Süre (s)"}, True),
+    18: ("LOITER_TURNS", {"p1": N_("Turns"), "p3": N_("Radius (m)")}, True),
+    19: ("LOITER_TIME", {"p1": N_("Time (s)")}, True),
     31: ("LOITER_TO_ALT", {}, True),
     20: ("RETURN_TO_LAUNCH", {}, False),
     21: ("LAND", {}, True),
-    94: ("PAYLOAD_PLACE", {"p1": "Max iniş (m)"}, True),
-    93: ("DELAY", {"p1": "Süre (s)"}, False),
-    92: ("GUIDED_ENABLE", {"p1": "Aç=1/Kapa=0"}, False),
-    112: ("CONDITION_DELAY", {"p1": "Süre (s)"}, False),
-    114: ("CONDITION_DISTANCE", {"p1": "Mesafe (m)"}, False),
-    115: ("CONDITION_YAW", {"p1": "Açı (°)", "p2": "Hız (°/s)", "p3": "Yön -1/1", "p4": "Göreli=1"}, False),
-    177: ("DO_JUMP", {"p1": "Hedef WP", "p2": "Tekrar"}, False),
-    178: ("DO_CHANGE_SPEED", {"p1": "Tip (0=hava,1=yer)", "p2": "Hız (m/s)"}, False),
-    179: ("DO_SET_HOME", {"p1": "Mevcut konum=1"}, True),
-    181: ("DO_SET_RELAY", {"p1": "Röle no", "p2": "Durum 0/1"}, False),
-    182: ("DO_REPEAT_RELAY", {"p1": "Röle no", "p2": "Sayı", "p3": "Süre (s)"}, False),
-    183: ("DO_SET_SERVO", {"p1": "Servo no", "p2": "PWM"}, False),
-    184: ("DO_REPEAT_SERVO", {"p1": "Servo no", "p2": "PWM", "p3": "Sayı", "p4": "Süre (s)"}, False),
+    94: ("PAYLOAD_PLACE", {"p1": N_("Max descent (m)")}, True),
+    93: ("DELAY", {"p1": N_("Time (s)")}, False),
+    92: ("GUIDED_ENABLE", {"p1": N_("On=1/Off=0")}, False),
+    112: ("CONDITION_DELAY", {"p1": N_("Time (s)")}, False),
+    114: ("CONDITION_DISTANCE", {"p1": N_("Distance (m)")}, False),
+    115: ("CONDITION_YAW", {"p1": N_("Angle (°)"), "p2": N_("Speed (°/s)"), "p3": N_("Direction -1/1"), "p4": N_("Relative=1")}, False),
+    177: ("DO_JUMP", {"p1": N_("Target WP"), "p2": N_("Repeat")}, False),
+    178: ("DO_CHANGE_SPEED", {"p1": N_("Type (0=air,1=ground)"), "p2": N_("Speed (m/s)")}, False),
+    179: ("DO_SET_HOME", {"p1": N_("Current position=1")}, True),
+    181: ("DO_SET_RELAY", {"p1": N_("Relay no"), "p2": N_("State 0/1")}, False),
+    182: ("DO_REPEAT_RELAY", {"p1": N_("Relay no"), "p2": N_("Count"), "p3": N_("Time (s)")}, False),
+    183: ("DO_SET_SERVO", {"p1": N_("Servo no"), "p2": "PWM"}, False),
+    184: ("DO_REPEAT_SERVO", {"p1": N_("Servo no"), "p2": "PWM", "p3": N_("Count"), "p4": N_("Time (s)")}, False),
     201: ("DO_SET_ROI", {}, True),
     197: ("DO_SET_ROI_NONE", {}, False),
     203: ("DO_DIGICAM_CONTROL", {}, False),
-    206: ("DO_SET_CAM_TRIGG_DIST", {"p1": "Mesafe (m)", "p3": "Hemen çek=1"}, False),
+    206: ("DO_SET_CAM_TRIGG_DIST", {"p1": N_("Distance (m)"), "p3": N_("Trigger now=1")}, False),
     205: ("DO_MOUNT_CONTROL", {"p1": "Pitch (°)", "p2": "Roll (°)", "p3": "Yaw (°)"}, False),
-    211: ("DO_GRIPPER", {"p1": "Tutucu no", "p2": "0=bırak 1=tut"}, False),
-    215: ("DO_SET_RESUME_REPEAT_DIST", {"p1": "Mesafe (m)"}, False),
+    211: ("DO_GRIPPER", {"p1": N_("Gripper no"), "p2": N_("0=release 1=grab")}, False),
+    215: ("DO_SET_RESUME_REPEAT_DIST", {"p1": N_("Distance (m)")}, False),
 }
 NAV_WITHOUT_POS = {k for k, v in MISSION_COMMANDS.items() if not v[2]}
 SEVERITY = ["EMERG", "ALERT", "CRIT", "ERR", "WARN", "NOTICE", "INFO", "DEBUG"]
@@ -56,8 +57,8 @@ class Flight:
         self.reset()
 
     def reset(self) -> None:
-        self.t: dict = {}            # son telemetri
-        self.raw: dict[str, dict] = {}   # her mesaj tipinin son hali (Durum / Grafik panelleri için)
+        self.t: dict = {}            # latest telemetry
+        self.raw: dict[str, dict] = {}   # latest state of every message type (for the Status / Graph panels)
         self.home: dict | None = None
         self.messages: list[dict] = []
         self.acks: dict[int, tuple[int, float]] = {}
@@ -66,7 +67,7 @@ class Flight:
         self._mis: dict = {}
         self._streams_for = None
 
-    # ------------------------------------------------------------------ telemetri
+    # ------------------------------------------------------------------ telemetry
     def handle(self, msg) -> None:
         t = msg.get_type()
         if t not in ("PARAM_VALUE", "BAD_DATA", "FILE_TRANSFER_PROTOCOL", "LOG_DATA", "LOG_ENTRY") and not t.startswith("MISSION_ITEM"):
@@ -114,13 +115,13 @@ class Flight:
             self.messages.append({"t": now, "sev": SEVERITY[min(msg.severity, 7)], "text": text})
             del self.messages[:-200]
         elif t == "COMMAND_ACK":
-            self.acks[msg.command] = (msg.result, time.monotonic())   # sistem saati atlamasından etkilenmez
+            self.acks[msg.command] = (msg.result, time.monotonic())   # not affected by system clock jumps
         elif t in ("MISSION_COUNT", "MISSION_ITEM_INT", "MISSION_REQUEST", "MISSION_REQUEST_INT", "MISSION_ACK"):
-            if getattr(msg, "target_system", SOURCE_SYSTEM) == SOURCE_SYSTEM:   # QGC'nin görev trafiğini yok say
+            if getattr(msg, "target_system", SOURCE_SYSTEM) == SOURCE_SYSTEM:   # ignore QGC's mission traffic
                 self._mis.setdefault("inbox", []).append(msg)
 
     def ensure_streams(self) -> None:
-        """Telemetri akışlarını iste (bağlantı başına bir kez)."""
+        """Requests the telemetry streams (once per connection)."""
         v = self.v
         if not v.connected or self._streams_for == (v.url, v.target_system):
             return
@@ -151,20 +152,20 @@ class Flight:
             "messages": self.messages[-40:],
         }
 
-    # ------------------------------------------------------------------ komutlar
+    # ------------------------------------------------------------------ commands
     def command(self, cmd: int, *params: float, timeout: float = 3.0) -> str:
         v = self.v
         if not v.connected:
-            raise VehicleError("Araç bağlı değil")
+            raise VehicleError(_("Vehicle not connected"))
         p = list(params) + [0] * (7 - len(params))
         sent = time.monotonic()
         v.conn.mav.command_long_send(v.target_system, v.target_component, cmd, 0, *p)
         ok = v._wait(lambda: cmd in self.acks and self.acks[cmd][1] >= sent, timeout)
         if not ok:
-            raise VehicleError(f"Komut {cmd}: araçtan yanıt gelmedi")
+            raise VehicleError(_("Command {cmd}: no answer from the vehicle", cmd=cmd))
         result = self.acks[cmd][0]
         if result == M.MAV_RESULT_IN_PROGRESS:
-            # IN_PROGRESS bitti demek değil: aynı komut için son ACK'i kısa süre bekle (pitfall: command_ack_state_machine)
+            # IN_PROGRESS does not mean done: wait briefly for the final ACK of the same command (pitfall: command_ack_state_machine)
             t_ip = self.acks[cmd][1]
             v._wait(lambda: self.acks[cmd][1] > t_ip and self.acks[cmd][0] != M.MAV_RESULT_IN_PROGRESS, timeout)
             result = self.acks[cmd][0]
@@ -173,11 +174,11 @@ class Flight:
         if result != M.MAV_RESULT_ACCEPTED:
             name = M.enums["MAV_RESULT"][result].name.replace("MAV_RESULT_", "")
             last = [m["text"] for m in self.messages[-3:] if time.time() - m["t"] < 3]
-            raise VehicleError(f"Araç reddetti ({name})" + (": " + " | ".join(last) if last else ""))
+            raise VehicleError(_("The vehicle refused ({name})", name=name) + (": " + " | ".join(last) if last else ""))
         return "ok"
 
     def status_values(self) -> dict:
-        """Tüm sayısal alanlar: {"ATTITUDE.roll": değer, ...}"""
+        """All numeric fields: {"ATTITUDE.roll": value, ...}"""
         with self.v._cv:
             return {f"{t}.{k}": v for t, d in sorted(self.raw.items()) for k, v in d.items()}
 
@@ -185,11 +186,11 @@ class Flight:
         v = self.v
         mapping = mavutil.mode_mapping_byname(v.vehicle_type or 2) or {}
         if name not in mapping:
-            raise VehicleError(f"Bilinmeyen mod: {name}")
+            raise VehicleError(_("Unknown mode: {name}", name=name))
         self.command(M.MAV_CMD_DO_SET_MODE, M.MAV_MODE_FLAG_CUSTOM_MODE_ENABLED, mapping[name])
-        # ACK yetmez: HEARTBEAT'te modun gerçekten değiştiğini gör (pitfall: vehicle_specific_modes_and_ack)
+        # an ACK is not enough: see the mode really change in HEARTBEAT (pitfall: vehicle_specific_modes_and_ack)
         if not v._wait(lambda: self.custom_mode == mapping[name], 3):
-            raise VehicleError(f"Araç {name} için ACK verdi ama mod değişmedi (şu an {self.mode})")
+            raise VehicleError(_("The vehicle acknowledged {name} but the mode did not change (now {mode})", name=name, mode=self.mode))
 
     def arm(self, arm: bool) -> None:
         self.command(M.MAV_CMD_COMPONENT_ARM_DISARM, 1 if arm else 0, timeout=5)
@@ -216,9 +217,9 @@ class Flight:
         self.set_mode("AUTO")
         self.command(M.MAV_CMD_MISSION_START, 0, 0)
 
-    # ------------------------------------------------------------------ görev protokolü
+    # ------------------------------------------------------------------ mission protocol
     def _next(self, types: tuple[str, ...], timeout: float, mt: int = 0):
-        """Gelen kutusundan istenen türde ve görev türünde (0 görev, 1 fence, 2 rally) ilk mesaj."""
+        """First message in the inbox of the wanted type and mission type (0 mission, 1 fence, 2 rally)."""
         ok = lambda m: m.get_type() in types and getattr(m, "mission_type", 0) == mt   # noqa: E731
         def ready():
             return any(ok(m) for m in self._mis.get("inbox", []))
@@ -232,28 +233,28 @@ class Flight:
                     return m
 
     def download_mission(self, mt: int = 0) -> dict:
-        """mt: 0 görev (seq 0 = ev), 1 geofence, 2 rally noktaları."""
+        """mt: 0 mission (seq 0 = home), 1 geofence, 2 rally points."""
         v = self.v
         if not v.connected:
-            raise VehicleError("Araç bağlı değil")
+            raise VehicleError(_("Vehicle not connected"))
         with v._op_lock:
             self._mis["inbox"] = []
-            for _ in range(3):
+            for _i in range(3):
                 v.conn.mav.mission_request_list_send(v.target_system, v.target_component, mt)
                 cnt = self._next(("MISSION_COUNT",), 2, mt)
                 if cnt:
                     break
             else:
-                raise VehicleError("Görev sayısı alınamadı")
+                raise VehicleError(_("The mission count could not be read"))
             items = []
             for seq in range(cnt.count):
-                for _ in range(4):
+                for _i in range(4):
                     v.conn.mav.mission_request_int_send(v.target_system, v.target_component, seq, mt)
                     it = self._next(("MISSION_ITEM_INT",), 1.5, mt)
                     if it and it.seq == seq:
                         break
                 else:
-                    raise VehicleError(f"Görev öğesi {seq} alınamadı")
+                    raise VehicleError(_("Mission item {seq} could not be read", seq=seq))
                 items.append({"seq": it.seq, "command": it.command, "frame": it.frame,
                               "p1": it.param1, "p2": it.param2, "p3": it.param3, "p4": it.param4,
                               "lat": it.x / 1e7, "lon": it.y / 1e7, "alt": it.z})
@@ -266,7 +267,7 @@ class Flight:
     def upload_mission(self, items: list[dict], mt: int = 0) -> int:
         v = self.v
         if not v.connected:
-            raise VehicleError("Araç bağlı değil")
+            raise VehicleError(_("Vehicle not connected"))
         if mt == 0:
             h = self.home or ({"lat": items[0]["lat"], "lon": items[0]["lon"], "alt": 0} if items else {"lat": 0, "lon": 0, "alt": 0})
             full = [{"command": 16, "frame": M.MAV_FRAME_GLOBAL, "lat": h["lat"], "lon": h["lon"], "alt": h["alt"]}]
@@ -275,7 +276,7 @@ class Flight:
                 if frame not in (0, 3, 10):
                     frame = M.MAV_FRAME_GLOBAL_RELATIVE_ALT
                 full.append({**it, "frame": frame})
-        else:   # fence: küresel (irtifa yok); rally: eve göre irtifa
+        else:   # fence: global (no altitude); rally: altitude relative to home
             frame = M.MAV_FRAME_GLOBAL if mt == 1 else M.MAV_FRAME_GLOBAL_RELATIVE_ALT
             full = [{**it, "frame": frame} for it in items]
         with v._op_lock:
@@ -291,8 +292,8 @@ class Flight:
                     continue
                 if m.get_type() == "MISSION_ACK":
                     if m.type != M.MAV_MISSION_ACCEPTED:
-                        what = ("görevi", "geofence'i", "rally noktalarını")[mt]
-                        raise VehicleError(f"Araç {what} reddetti: {M.enums['MAV_MISSION_RESULT'][m.type].name}")
+                        what = (_("the mission"), _("the geofence"), _("the rally points"))[mt]
+                        raise VehicleError(_("The vehicle refused {what}: {name}", what=what, name=M.enums['MAV_MISSION_RESULT'][m.type].name))
                     return len(full) - (1 if mt == 0 else 0)
                 if not 0 <= m.seq < len(full):
                     continue
@@ -302,26 +303,26 @@ class Flight:
                     v.target_system, v.target_component, m.seq, it["frame"], it["command"],
                     0, 1, float(it.get("p1", 0)), float(it.get("p2", 0)), float(it.get("p3", 0)),
                     float(it.get("p4", 0)), int(round(it["lat"] * 1e7)), int(round(it["lon"] * 1e7)), float(it.get("alt", 0)), mt)
-            raise VehicleError("Görev yükleme zaman aşımı")
+            raise VehicleError(_("Mission upload timed out"))
 
     def set_current(self, seq: int) -> None:
-        """Görevde hedef WP'yi değiştir (seq: 1..n, 0 = ev)."""
+        """Changes the target WP of the mission (seq: 1..n, 0 = home)."""
         v = self.v
         if not v.connected:
-            raise VehicleError("Araç bağlı değil")
+            raise VehicleError(_("Vehicle not connected"))
         v.conn.mav.mission_set_current_send(v.target_system, v.target_component, seq)
         if not v._wait(lambda: self.t.get("wp_current") == seq, 3):
-            raise VehicleError(f"Araç WP {seq} hedefini onaylamadı")
+            raise VehicleError(_("The vehicle did not confirm WP {seq} as the target", seq=seq))
 
     def clear_mission(self, mt: int = 0) -> None:
         v = self.v
         if not v.connected:
-            raise VehicleError("Araç bağlı değil")
+            raise VehicleError(_("Vehicle not connected"))
         with v._op_lock:
             self._mis["inbox"] = []
             v.conn.mav.mission_clear_all_send(v.target_system, v.target_component, mt)
             if not self._next(("MISSION_ACK",), 3, mt):
-                raise VehicleError("Silme onayı gelmedi")
+                raise VehicleError(_("No confirmation of the deletion"))
 
 
 def _distance(lat1, lon1, lat2, lon2) -> float:

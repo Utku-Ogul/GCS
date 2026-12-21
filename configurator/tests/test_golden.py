@@ -1,5 +1,5 @@
-"""Bağımsız referans vakaları (tests/golden/*.yaml) — kodu görmeyen ajanların ArduPilot belgelerinden çıkardığı
-beklenen parametrelerle kural motorunun çıktısını karşılaştırır. Ayrıntı: tests/golden/README.md"""
+"""Independent reference cases (tests/golden/*.yaml) — compares the output of the rule engine with the expected parameters that
+agents who never saw the code derived from the ArduPilot documentation. Details: tests/golden/README.md"""
 import pytest
 
 from app import rules
@@ -7,27 +7,27 @@ from golden_adapter import check, evaluate, load_cases
 
 CASES = load_cases()
 
-# Kaynakların kendi arasında çeliştiği değerler (test katı değil, belgelenir):
+# Values where the sources contradict each other (documented, the test is not strict):
 DISPUTED = {
-    # 4.7 wiki ve Mission Planner: 10" = 270 deg/s/s (360 - 9·çap); eski wiki tablosu 10" = 200, 20" = 100.
-    # Ajanların bir kısmı eski tabloyu kullandı. Biz MP/4.7 değerini üretiyoruz.
-    "ATC_ACC_Y_MAX": "yaw ivme: eski wiki tablosu ile MP/4.7 formülü çelişiyor",
-    "ATC_ACCEL_Y_MAX": "yaw ivme: eski wiki tablosu ile MP/4.7 formülü çelişiyor",
+    # 4.7 wiki and Mission Planner: 10" = 270 deg/s/s (360 - 9·dia); old wiki table 10" = 200, 20" = 100.
+    # Some of the agents used the old table. We generate the MP/4.7 value.
+    "ATC_ACC_Y_MAX": "yaw acceleration: the old wiki table and the MP/4.7 formula disagree",
+    "ATC_ACCEL_Y_MAX": "yaw acceleration: the old wiki table and the MP/4.7 formula disagree",
 }
-# Eşdeğer değerler: u-blox alıcı için 1 (otomatik algıla) ve 2 (u-blox) ikisi de doğru çalışır.
+# Equivalent values: for a u-blox receiver both 1 (auto-detect) and 2 (u-blox) work correctly.
 EQUIVALENT = {"GPS_TYPE": {1, 2}, "GPS1_TYPE": {1, 2}, "GPS2_TYPE": {1, 2}, "GPS_TYPE2": {1, 2}}
 
-# Modellemediğimiz donanım veya bilgisi parçada olmayan (karta özel / uçuş logu gerektiren) parametreler
+# Hardware we do not model, or parameters whose information is not in the part (board specific / needs a flight log)
 OUT_OF_SCOPE_PREFIX = ("MNT", "GRIP", "SPRAY", "CAM")
 OUT_OF_SCOPE = {
-    "BRD_ALT_CONFIG": "karta özel pin düzeni (hwdef) — kart şablonunda yok",
-    "BATT_I2C_BUS": "kart varsayılanı (hwdef)",
-    "CAN_P1_BITRATE": "varsayılan 1 Mbps; yalnız ESC yeniden yapılandırılınca gerekir",
-    "INS_HNTCH_FREQ": "hover RPM'i / FFT logu gerektirir",
-    "INS_HNTCH_BW": "hover RPM'i / FFT logu gerektirir",
-    "SERVO_BLH_AUTO": "kart varsayılanı (hwdef) — çift yönlü DShot için zorunlu değil",
+    "BRD_ALT_CONFIG": "board-specific pin layout (hwdef) — not in the board template",
+    "BATT_I2C_BUS": "board default (hwdef)",
+    "CAN_P1_BITRATE": "default 1 Mbps; only needed when the ESC is reconfigured",
+    "INS_HNTCH_FREQ": "needs the hover RPM / an FFT log",
+    "INS_HNTCH_BW": "needs the hover RPM / an FFT log",
+    "SERVO_BLH_AUTO": "board default (hwdef) — not required for bidirectional DShot",
 }
-# Gimbal/gripper/ilaçlama çıkışları (motor dışı SERVOn) — bu parçaları modellemiyoruz
+# Gimbal/gripper/sprayer outputs (SERVOn other than motors) — we do not model these parts
 NON_MOTOR_SERVO_CASES = {"tarot650_quadx_durandal_motors_on_5_8": {"SERVO1_FUNCTION", "SERVO2_FUNCTION", "SERVO3_FUNCTION"},
                          "ag_sprayer_hexa_x9plus_14s_cubeorangeplus_here4": {"SERVO9_FUNCTION", "SERVO10_FUNCTION"}}
 
@@ -46,17 +46,17 @@ def _ids():
 
 
 def test_cases_loaded():
-    assert len(CASES) >= 20, "bağımsız referans vakaları yüklenemedi"
+    assert len(CASES) >= 20, "the independent reference cases could not be loaded"
     for c in CASES:
         for name, e in (c.get("expected_params") or {}).items():
-            assert e.get("source"), f"{c['id']}: {name} kaynaksız"
+            assert e.get("source"), f"{c['id']}: {name} has no source"
 
 
 @pytest.mark.parametrize("cid", _ids())
 def test_builds_without_errors(results, cid):
     r = results[cid]
     assert not r["result"]["errors"], r["result"]["errors"]
-    assert not r["skipped"], f"adaptör çeviremedi: {r['skipped']}"
+    assert not r["skipped"], f"the adapter could not translate: {r['skipped']}"
 
 
 @pytest.mark.parametrize("cid", _ids())
@@ -85,7 +85,7 @@ def test_coverage(results, cid):
     skip = NON_MOTOR_SERVO_CASES.get(cid, set())
     missing = [n for n in results[cid]["missing"]
                if n not in OUT_OF_SCOPE and not n.startswith(OUT_OF_SCOPE_PREFIX) and n not in skip]
-    assert not missing, f"üretilmeyen beklenen parametreler: {missing}"
+    assert not missing, f"expected parameters not generated: {missing}"
 
 
 def test_overall_agreement(results):
@@ -99,4 +99,4 @@ def test_check_helper():
     assert check({"min": 1, "max": 2}, 3) is not None
     assert check({"bits_set": [0, 2]}, 5) is None
     assert check({"bits_set": [1]}, 5) is not None
-    assert check({"value": 1}, None) == "üretilmedi"
+    assert check({"value": 1}, None) == "not generated"

@@ -1,22 +1,22 @@
 id: optical_flow
-title: Optik Akış Sensörü
+title: "Optical Flow Sensor"
 required: false
 max_instances: 1
 fields:
-  - {id: flow_type, label: Tip, type: select, default: 5, param: FLOW_TYPE, options: [
-      {value: 5, label: "MAVLink (ör. MicoAir MTF-01, Matek 3901-L0X)"}, {value: 6, label: "DroneCAN (ör. HereFlow)"},
-      {value: 4, label: "CXOF (seri)"}, {value: 8, label: "UPFLOW (seri)"}, {value: 1, label: "PX4Flow (I2C)"},
+  - {id: flow_type, label: "Type", type: select, default: 5, param: FLOW_TYPE, options: [
+      {value: 5, label: "MAVLink (e.g. MicoAir MTF-01, Matek 3901-L0X)"}, {value: 6, label: "DroneCAN (e.g. HereFlow)"},
+      {value: 4, label: "CXOF (serial)"}, {value: 8, label: "UPFLOW (serial)"}, {value: 1, label: "PX4Flow (I2C)"},
       {value: 7, label: MSP}]}
-  - {id: port, label: Seri port, type: port, default: TELEM2, show_if: {flow_type: [5, 4, 8, 7]}}
+  - {id: port, label: "Serial port", type: port, default: TELEM2, show_if: {flow_type: [5, 4, 8, 7]}}
   - {id: baud, label: Baud, type: select, default: 115, show_if: {flow_type: [5, 4, 8, 7]}, options: [
       {value: 115, label: "115200"}, {value: 19, label: "19200"}, {value: 57, label: "57600"}]}
-  - {id: can_port, label: CAN portu, type: select, default: 1, show_if: {flow_type: 6}, options: [{value: 1, label: CAN1}, {value: 2, label: CAN2}]}
-  - {id: orient_yaw, label: "Montaj yaw açısı (cdeg, boş = 0)", type: number, default: null, min: -17999, max: 18000, step: 1, param: FLOW_ORIENT_YAW}
-  - {id: pos_x, label: Konum X, type: number, default: null, min: -5, max: 5, step: 0.01, unit: m, param: FLOW_POS_X}
-  - {id: pos_y, label: Konum Y, type: number, default: null, min: -5, max: 5, step: 0.01, unit: m, param: FLOW_POS_Y}
-  - {id: pos_z, label: Konum Z, type: number, default: null, min: -5, max: 5, step: 0.01, unit: m, param: FLOW_POS_Z}
-  # --- gelişmiş
-  - {id: addr, label: "Adres", type: number, default: null, advanced: true, min: 0, max: 127, step: 1, param: FLOW_ADDR}
-  - {id: fxscaler, label: "X ölçek düzeltmesi", type: number, default: null, advanced: true, min: -800, max: 800, step: 1, param: FLOW_FXSCALER}
-  - {id: fyscaler, label: "Y ölçek düzeltmesi", type: number, default: null, advanced: true, min: -800, max: 800, step: 1, param: FLOW_FYSCALER}
+  - {id: can_port, label: "CAN port", type: select, default: 1, show_if: {flow_type: 6}, options: [{value: 1, label: CAN1}, {value: 2, label: CAN2}]}
+  - {id: orient_yaw, label: "Mounting yaw angle (cdeg, empty = 0)", type: number, default: null, min: -17999, max: 18000, step: 1, param: FLOW_ORIENT_YAW}
+  - {id: pos_x, label: "Position X", type: number, default: null, min: -5, max: 5, step: 0.01, unit: m, param: FLOW_POS_X}
+  - {id: pos_y, label: "Position Y", type: number, default: null, min: -5, max: 5, step: 0.01, unit: m, param: FLOW_POS_Y}
+  - {id: pos_z, label: "Position Z", type: number, default: null, min: -5, max: 5, step: 0.01, unit: m, param: FLOW_POS_Z}
+  # --- advanced
+  - {id: addr, label: "Address", type: number, default: null, advanced: true, min: 0, max: 127, step: 1, param: FLOW_ADDR}
+  - {id: fxscaler, label: "X scale correction", type: number, default: null, advanced: true, min: -800, max: 800, step: 1, param: FLOW_FXSCALER}
+  - {id: fyscaler, label: "Y scale correction", type: number, default: null, advanced: true, min: -800, max: 800, step: 1, param: FLOW_FYSCALER}
 presets: []

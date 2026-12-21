@@ -1,8 +1,8 @@
-"""API bulanık testi (Schemathesis): OpenAPI şemasından üretilen binlerce tuhaf istek.
+"""API fuzz test (Schemathesis): thousands of odd requests generated from the OpenAPI schema.
 
-Beklenen: hiçbir istek 5xx (sunucu hatası) vermez, yanıtlar şemaya uyar, sunucu çökmez.
-Sahte araç kullanılır (gerçek araç/SITL'e hiçbir şey gitmez); dosya yazan uçlar geçici klasöre yönlendirilir.
-Bağlantı açan uçlar (connect/disconnect/refresh) hariç: gerçek seri porta/ağa bağlanmaya çalışırlar.
+Expected: no request gives a 5xx (server error), responses match the schema, the server does not crash.
+A fake vehicle is used (nothing goes to a real vehicle/SITL); endpoints that write files are redirected to a temporary folder.
+Endpoints that open a link (connect/disconnect/refresh) are excluded: they would try a real serial port/network.
 """
 import pytest
 import schemathesis
@@ -33,8 +33,8 @@ def isolated(tmp_path, monkeypatch):
         yield
 
 
-# Güvenlik açısından anlamlı denetimler: sunucu hatası (5xx) ve şemaya aykırı girdinin kabul edilmesi.
-# (Allow başlığı / belgelenmemiş durum kodu gibi biçimsel HTTP uyumluluk denetimleri kapsam dışı.)
+# Checks that matter for safety: server errors (5xx) and accepting input that violates the schema.
+# (Formal HTTP conformance checks such as the Allow header / undocumented status codes are out of scope.)
 CHECKS = [checks.not_a_server_error, checks.negative_data_rejection]
 
 

@@ -1,9 +1,9 @@
-"""Bağımsız ajanların yazdığı fiziksel parça tarifini (tests/golden/*.yaml) bizim bileşen modelimize çevirir
-ve üretilen parametreleri beklenenlerle karşılaştırır.
+"""Turns the physical part description written by independent agents (tests/golden/*.yaml) into our component model
+and compares the generated parameters with the expected ones.
 
-Çeviri yalnız tarifteki fiziksel bilgiyi kullanır; beklenen parametre değerlerinden (cevaptan) bilgi almaz.
-Tek istisna kablolama: motorların hangi çıkıştan başladığı tarifte alan olarak yok, yalnız beklenen
-SERVOn_FUNCTION=33'te var; bu fiziksel bağlantı bilgisi olduğundan oradan okunur.
+The translation uses only the physical information in the description; it takes nothing from the expected parameter values (the answer).
+The one exception is wiring: which output the motors start at is not a field of the description, it only shows in the expected
+SERVOn_FUNCTION=33; as this is physical wiring information it is read from there.
 """
 from __future__ import annotations
 
@@ -75,7 +75,7 @@ def _flow_type(o):
 
 
 def _port(label, ports: dict):
-    """Ajanların port adı tutarsızlığı: 'UART7' -> 'UART7_ESC_RX' gibi tek önek eşleşmesi."""
+    """Port naming differs between agents: match a single prefix, such as 'UART7' -> 'UART7_ESC_RX'."""
     if not label or label in ports or label == "RCIN":
         return label
     hits = [k for k in ports if k.upper().startswith(str(label).upper() + "_")]
@@ -83,7 +83,7 @@ def _port(label, ports: dict):
 
 
 def to_components(case: dict) -> tuple[dict, dict, list[str]]:
-    """-> (components, options, çevrilemeyen öğeler)"""
+    """-> (components, options, items that could not be translated)"""
     p, skipped = case["parts"], []
     ports = p["flight_controller"].get("ports") or {}
     exp = case.get("expected_params") or {}
@@ -175,7 +175,7 @@ def to_components(case: dict) -> tuple[dict, dict, list[str]]:
     tel = []
     for t in tel_src:
         if t.get("type") == "elrs_mavlink":
-            continue                     # RC alıcısı "ELRS MAVLink modu" olarak çevrildi
+            continue                     # translated as the RC receiver's "ELRS MAVLink mode"
         tel.append({"port": t.get("port"), "protocol": 2, "baud": TELEM_BAUD.get(t.get("baud"), 57)})
     comp = None
     if p.get("companion"):
@@ -208,29 +208,29 @@ def to_components(case: dict) -> tuple[dict, dict, list[str]]:
     opts = {}
     text = f"{case.get('id', '')} {case.get('title', '')}".lower()
     if "indoor" in text:
-        opts["nav_source"] = "flow"          # kullanıcı isteği: iç mekan, akışla konum
+        opts["nav_source"] = "flow"          # user request: indoor, position from flow
     if "blend" in text:
-        opts["gps_auto_switch"] = 2          # kullanıcı isteği: GPS harmanlama
+        opts["gps_auto_switch"] = 2          # user request: GPS blending
     return comps, opts, skipped
 
 
-# ---------------------------------------------------------------- karşılaştırma
+# ---------------------------------------------------------------- comparison
 def check(expect: dict, got: float | None) -> str | None:
-    """None = uyumlu; aksi halde açıklama."""
+    """None = compatible; otherwise a description."""
     if got is None:
-        return "üretilmedi"
+        return "not generated"
     if "value" in expect and expect["value"] is not None:
         want = float(expect["value"])
         if not math.isclose(got, want, rel_tol=0.02, abs_tol=1e-6):
-            return f"beklenen {want:g}, üretilen {got:g}"
+            return f"expected {want:g}, generated {got:g}"
     if "min" in expect or "max" in expect:
         lo, hi = expect.get("min", -math.inf), expect.get("max", math.inf)
         if not (lo - 1e-9 <= got <= hi + 1e-9):
-            return f"beklenen {lo:g}..{hi:g}, üretilen {got:g}"
+            return f"expected {lo:g}..{hi:g}, generated {got:g}"
     if "bits_set" in expect:
         miss = [b for b in expect["bits_set"] if not (int(got) >> int(b)) & 1]
         if miss:
-            return f"bitler eksik {miss}, üretilen {int(got)}"
+            return f"missing bits {miss}, generated {int(got)}"
     return None
 
 
@@ -243,12 +243,12 @@ def evaluate(case: dict, generate) -> dict:
         msg = check(exp, got.get(name))
         if msg is None:
             ok.append(name)
-        elif msg == "üretilmedi":
+        elif msg == "not generated":
             missing[name] = exp
         else:
             wrong[name] = msg
     forbidden = {}
     for name, bad in (case.get("must_not_be") or {}).items():
         if name in got and ("value" not in bad or math.isclose(got[name], float(bad["value"]), abs_tol=1e-6)):
-            forbidden[name] = f"{got[name]:g} olmamalı ({bad.get('why', '')})"
+            forbidden[name] = f"must not be {got[name]:g} ({bad.get('why', '')})"
     return {"result": r, "ok": ok, "wrong": wrong, "missing": missing, "forbidden": forbidden, "skipped": skipped}

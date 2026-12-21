@@ -1,11 +1,11 @@
-# Genel seçenekler (parça değil)
+# General options (not parts)
 options:
-  - {id: initial_tune, label: "Başlangıç ayarı (pervane/bataryaya göre filtre & ivme limitleri)", type: bool, default: true}
-  - {id: failsafes, label: "Önerilen failsafe'ler (batarya düşük: RTL, kritik: Land; telemetri varsa GCS kaybı: RTL)", type: bool, default: true}
-  - {id: fence, label: "Geofence aç", type: bool, default: true}
-  - {id: fence_alt_max, label: Fence max irtifa, type: number, default: 120, min: 10, max: 1000, step: 1, unit: m, show_if: {fence: true}}
-  - {id: fence_radius, label: Fence yarıçap, type: number, default: 150, min: 30, max: 10000, step: 10, unit: m, show_if: {fence: true}}
-  - {id: nav_source, label: "Konum kaynağı", type: select, default: gps, options: [
-      {value: gps, label: "GPS (dış mekan)"}, {value: flow, label: "Optik akış (iç mekan, EKF kaynağı akış + baro)"}]}
-  - {id: gps_auto_switch, label: "İki GPS varsa", type: select, default: 1, options: [
-      {value: 1, label: En iyisini kullan}, {value: 2, label: Harmanla (blend)}, {value: 4, label: "Birincil 3D fix'teyse onu kullan"}, {value: 0, label: Yalnız birincil}]}
+  - {id: initial_tune, label: "Initial tune (filter & acceleration limits from propeller/battery)", type: bool, default: true}
+  - {id: failsafes, label: "Recommended failsafes (low battery: RTL, critical: Land; GCS loss: RTL if telemetry is fitted)", type: bool, default: true}
+  - {id: fence, label: "Enable geofence", type: bool, default: true}
+  - {id: fence_alt_max, label: "Fence max altitude", type: number, default: 120, min: 10, max: 1000, step: 1, unit: m, show_if: {fence: true}}
+  - {id: fence_radius, label: "Fence radius", type: number, default: 150, min: 30, max: 10000, step: 10, unit: m, show_if: {fence: true}}
+  - {id: nav_source, label: "Position source", type: select, default: gps, options: [
+      {value: gps, label: "GPS (outdoor)"}, {value: flow, label: "Optical flow (indoor, EKF source flow + baro)"}]}
+  - {id: gps_auto_switch, label: "With two GPS units", type: select, default: 1, options: [
+      {value: 1, label: "Use the best one"}, {value: 2, label: "Blend"}, {value: 4, label: "Use primary if it has a 3D fix"}, {value: 0, label: "Primary only"}]}

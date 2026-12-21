@@ -1,7 +1,7 @@
-# GCS — tüm proje için tek komut noktası.
-#   QGC masaüstü uygulaması: CMake (sürümler config/versions.env)
-#   Web GCS / Parça Yapılandırıcı: uv + configurator/pyproject.toml (kesin sürümler configurator/uv.lock)
-# `make` ya da `make help` hedefleri listeler.
+# GCS — single entry point for the whole project.
+#   QGC desktop application: CMake (versions in config/versions.env)
+#   Web GCS / Parts Configurator: uv + configurator/pyproject.toml (exact versions in configurator/uv.lock)
+# `make` or `make help` lists the targets.
 
 SHELL := /bin/bash
 CFG   := configurator
@@ -11,49 +11,49 @@ PY    := $(CFG)/.venv/bin/python
 .DEFAULT_GOAL := help
 .PHONY: version version-check release-patch release-minor release-major help setup setup-dev test test-fast run sitl lock lock-check audit qgc qgc-debug qgc-clean qgc-run ardupilot clean
 
-help:  ## Bu yardım
+help:  ## This help
 	@grep -hE '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  \033[1m%-12s\033[0m %s\n", $$1, $$2}'
 
 # ------------------------------------------------------------------ web GCS (Python)
-setup:  ## Python ortamını uv.lock'taki KESİN sürümlerle kur (configurator/.venv)
+setup:  ## Install the Python environment with the EXACT versions from uv.lock (configurator/.venv)
 ifdef UV
 	cd $(CFG) && uv sync --frozen
 else
-	@echo "uv yok -> pip ile requirements-dev.txt kuruluyor (öneri: curl -LsSf https://astral.sh/uv/install.sh | sh)"
+	@echo "no uv -> installing requirements-dev.txt with pip (recommended: curl -LsSf https://astral.sh/uv/install.sh | sh)"
 	python3 -m venv $(CFG)/.venv && $(CFG)/.venv/bin/pip install -q -r $(CFG)/requirements-dev.txt
 endif
 
-setup-dev:  ## setup + güvenlik tarama araçları (pip-audit, bandit)
+setup-dev:  ## setup + security scanners (pip-audit, bandit)
 	cd $(CFG) && uv sync --frozen --group dev
 
-test: setup  ## Tüm testler (SITL gerektirenler SITL yoksa atlanır)
+test: setup  ## All tests (those that need SITL are skipped without it)
 	cd $(CFG) && .venv/bin/python -m pytest -q
 
-test-fast: setup  ## Fuzz testi hariç hızlı testler
+test-fast: setup  ## Fast tests, without the fuzz test
 	cd $(CFG) && .venv/bin/python -m pytest -q --ignore=tests/test_fuzz_api.py
 
-run: setup  ## Web GCS'yi başlat: http://127.0.0.1:8080
+run: setup  ## Start the web GCS: http://127.0.0.1:8080
 	./scripts/configurator.sh
 
-sitl:  ## ArduPilot SITL (copter) başlat
+sitl:  ## Start ArduPilot SITL (copter)
 	./scripts/sitl.sh copter
 
-lock:  ## Bağımlılıkları aralıklar içinde yeniden çöz, uv.lock + requirements*.txt üret
+lock:  ## Re-resolve dependencies within their ranges, write uv.lock + requirements*.txt
 	cd $(CFG) && uv lock --upgrade && $(MAKE) -C .. requirements
 
-lock-check:  ## uv.lock pyproject.toml ile uyumlu mu? (CI)
+lock-check:  ## Does uv.lock match pyproject.toml? (CI)
 	cd $(CFG) && uv lock --check
 
 .PHONY: requirements
 requirements:
-	cd $(CFG) && { echo '# uv.lock dosyasından üretildi — elle değiştirmeyin; `make lock` ile yenileyin.'; \
-	  echo '# Kurulum (uv yoksa):  python3 -m venv .venv && .venv/bin/pip install -r requirements.txt'; \
+	cd $(CFG) && { echo '# Generated from uv.lock — do not edit by hand; refresh with `make lock`.'; \
+	  echo '# Install (without uv):  python3 -m venv .venv && .venv/bin/pip install -r requirements.txt'; \
 	  uv export --frozen --no-hashes --no-header --no-default-groups --no-emit-project; } > requirements.txt
-	cd $(CFG) && { echo '# uv.lock dosyasından üretildi — elle değiştirmeyin; `make lock` ile yenileyin.'; \
-	  echo '# Testler için (uv yoksa):  .venv/bin/pip install -r requirements-dev.txt'; echo '-r requirements.txt'; \
+	cd $(CFG) && { echo '# Generated from uv.lock — do not edit by hand; refresh with `make lock`.'; \
+	  echo '# For the tests (without uv):  .venv/bin/pip install -r requirements-dev.txt'; echo '-r requirements.txt'; \
 	  uv export --frozen --no-hashes --no-header --only-group test --no-emit-project; } > requirements-dev.txt
 
-audit: setup-dev  ## Bilinen açık taraması (pip-audit) + kod taraması (bandit)
+audit: setup-dev  ## Known vulnerability scan (pip-audit) + code scan (bandit)
 	cd $(CFG) && .venv/bin/pip-audit -r requirements.txt && .venv/bin/bandit -q -ll -r app -c pyproject.toml
 
 # ------------------------------------------------------------------ versioning (VERSION, CHANGELOG.md, git tags)
@@ -72,21 +72,21 @@ release-minor: test  ## Feature release: x.Y+1.0
 release-major: test  ## Breaking release: X+1.0.0
 	python3 scripts/version.py bump major
 
-# ------------------------------------------------------------------ QGC masaüstü (C++/CMake)
-qgc:  ## QGC tabanlı masaüstü GCS'yi derle (Release)
+# ------------------------------------------------------------------ QGC desktop (C++/CMake)
+qgc:  ## Build the QGC-based desktop GCS (Release)
 	./scripts/build.sh
 
-qgc-debug:  ## Debug derleme
+qgc-debug:  ## Debug build
 	./scripts/build.sh --debug
 
-qgc-clean:  ## build/ temizleyip baştan derle
+qgc-clean:  ## Clean build/ and build from scratch
 	./scripts/build.sh --clean
 
-qgc-run:  ## Masaüstü GCS'yi çalıştır
+qgc-run:  ## Run the desktop GCS
 	./scripts/run.sh
 
-ardupilot:  ## ArduPilot indir + SITL derle (sürüm: config/versions.env)
+ardupilot:  ## Download ArduPilot + build SITL (version: config/versions.env)
 	./scripts/setup_ardupilot.sh copter
 
-clean:  ## Python önbellekleri (ortam ve derleme çıktısı korunur)
+clean:  ## Python caches (environment and build output are kept)
 	find . -path ./external -prune -o -name __pycache__ -type d -exec rm -rf {} + ; rm -rf $(CFG)/.hypothesis $(CFG)/.pytest_cache

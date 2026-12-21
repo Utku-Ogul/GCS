@@ -1,6 +1,7 @@
-// PARAMETRELER sekmesi (Mission Planner "Full Parameter List" karşılığı), sahada elle parametre değiştirmek için.
-// Değişiklikler hemen yazılmaz: önce bekleyen listeye girer (sarı), "Değişiklikleri yaz" ile eski → yeni gözden
-// geçirilip tek seferde yazılır. Dosyadan yüklenen değerler de yalnız bekleyen değişiklik olur.
+// PARAMETERS tab (counterpart of Mission Planner's "Full Parameter List"), for changing parameters by hand in the field.
+// Changes are not written at once: they first go to a pending list (yellow), are reviewed old → new with
+// "Write changes" and written in one go. Values loaded from a file also only become pending changes.
+import { tt } from "./i18n.js";
 import { $, esc, loadJSON, saveJSON } from "./util.js";
 
 export function initParams(C) {
@@ -8,7 +9,7 @@ export function initParams(C) {
   const P = {
     list: [],                 // [{name, value, h, u, r, v}]
     byName: new Map(),
-    pending: new Map(),       // name -> yeni değer
+    pending: new Map(),       // name -> new value
     favs: new Set((() => { const f = loadJSON("gcs-param-favs", []); return Array.isArray(f) ? f.filter((x) => typeof x === "string") : []; })()),
     writing: false,
     group: "",
@@ -26,7 +27,7 @@ export function initParams(C) {
       P.byName = new Map(P.list.map((p) => [p.name, p]));
       for (const n of [...P.pending.keys()]) if (!P.byName.has(n)) P.pending.delete(n);
       render();
-      if (force) toast(`${P.list.length} parametre okundu`, "ok");
+      if (force) toast(tt("{list} parameters read", { list: P.list.length }), "ok");
     } catch (e) { toast(e.message, "err"); }
   }
 
@@ -44,7 +45,7 @@ export function initParams(C) {
     const counts = new Map();
     for (const p of P.list) { const g = groupOf(p.name); counts.set(g, (counts.get(g) || 0) + 1); }
     const pend = new Set([...P.pending.keys()].map(groupOf));
-    $("#pv-groups").innerHTML = `<button data-g="" class="${P.group ? "" : "on"}">Tümü <span>${P.list.length}</span></button>` +
+    $("#pv-groups").innerHTML = `<button data-g="" class="${P.group ? "" : "on"}">${tt("All")} <span>${P.list.length}</span></button>` +
       [...counts.entries()].sort().map(([g, n]) =>
         `<button data-g="${esc(g)}" class="${P.group === g ? "on" : ""} ${pend.has(g) ? "pend" : ""}">${esc(g)} <span>${n}</span></button>`).join("");
   }
@@ -56,7 +57,7 @@ export function initParams(C) {
       const known = keys.some((k) => Number(k) === Number(v));
       if (known) return `<select data-p="${esc(p.name)}">` +
         keys.map((k) => `<option value="${esc(k)}" ${Number(k) === Number(v) ? "selected" : ""}>${esc(k)}: ${esc(p.v[k])}</option>`).join("") + `</select>`;
-      // değer listede yoksa (liste yalnız öneri): serbest sayı + öneriler
+      // value not in the list (the list is only a suggestion): free number + suggestions
       const dl = `dl-${p.name}`;
       return `<input type="number" step="any" data-p="${esc(p.name)}" value="${esc(fmt(v))}" list="${esc(dl)}"><datalist id="${esc(dl)}">` +
         keys.map((k) => `<option value="${esc(k)}">${esc(p.v[k])}</option>`).join("") + `</datalist>`;
@@ -69,40 +70,40 @@ export function initParams(C) {
     const rows = filtered();
     const LIMIT = 500;
     const armed = !!S.st?.armed;
-    $("#pv-info").innerHTML = !S.st?.connected ? "Araç bağlı değil."
-      : !S.st?.params_complete ? "Parametre listesi araçtan okunuyor… (tamamlanınca yazma açılır)"
-      : armed ? `<span class="warn">Araç ARM durumda: gövde/motor/sensör parametreleri yazılamaz, diğerleri onay ister.</span>`
-      : `${rows.length} / ${P.list.length} parametre`;
+    $("#pv-info").innerHTML = !S.st?.connected ? tt("Vehicle not connected.")
+      : !S.st?.params_complete ? tt("Reading the parameter list from the vehicle… (writing is enabled when it is complete)")
+      : armed ? `<span class="warn">${tt("The vehicle is ARMED: frame/motor/sensor parameters cannot be written, others need confirmation.")}</span>`
+      : tt("{n} / {total} parameters", { n: rows.length, total: P.list.length });
     $("#pv-body").innerHTML = rows.slice(0, LIMIT).map((p) => {
       const pend = P.pending.has(p.name);
       const nv = pend ? P.pending.get(p.name) : p.value;
       const r = range(p);
       const bad = outOfRange(p, nv);
       return `<tr class="${pend ? "pend" : ""} ${bad ? "bad" : ""}">
-        <td class="fav"><button data-fav="${esc(p.name)}" class="${P.favs.has(p.name) ? "on" : ""}" title="Favori">★</button></td>
+        <td class="fav"><button data-fav="${esc(p.name)}" class="${P.favs.has(p.name) ? "on" : ""}" title="${tt("Favourite")}">★</button></td>
         <td class="nm">${esc(p.name)}</td>
-        <td class="val">${valueCell(p)}${pend ? `<div class="old">eski: ${esc(fmt(p.value))}</div>` : ""}</td>
+        <td class="val">${valueCell(p)}${pend ? `<div class="old">${tt("old")}: ${esc(fmt(p.value))}</div>` : ""}</td>
         <td class="un">${esc(p.u || "")}</td>
         <td class="rg">${r ? `${fmt(r[0])} … ${fmt(r[1])}` : ""}</td>
-        <td class="ds">${esc(p.h || "")}${bad ? ` <b class="warn">· aralık dışı</b>` : ""}</td></tr>`;
-    }).join("") + (rows.length > LIMIT ? `<tr><td colspan="6" class="help">İlk ${LIMIT} sonuç — grup seçin ya da arayın.</td></tr>` : "")
-      + (!rows.length ? `<tr><td colspan="6" class="help">${P.list.length ? "Eşleşen parametre yok." : "Parametre yok — araca bağlanın."}</td></tr>` : "");
+        <td class="ds">${esc(p.h || "")}${bad ? ` <b class="warn">${tt("· out of range")}</b>` : ""}</td></tr>`;
+    }).join("") + (rows.length > LIMIT ? `<tr><td colspan="6" class="help">${tt("First {LIMIT} results — select a group or search.", { LIMIT })}</td></tr>` : "")
+      + (!rows.length ? `<tr><td colspan="6" class="help">${P.list.length ? tt("No matching parameters.") : tt("No parameters — connect to a vehicle.")}</td></tr>` : "");
     const n = P.pending.size;
-    $("#pv-write").textContent = `Değişiklikleri yaz (${n})`;
-    if (!P.writing) $("#pv-write").disabled = !n || !S.st?.connected || !S.st?.params_complete;   // yazarken ikinci tık yok (#24)
+    $("#pv-write").textContent = tt("Write changes ({n})", { n });
+    if (!P.writing) $("#pv-write").disabled = !n || !S.st?.connected || !S.st?.params_complete;   // no second click while writing (#24)
     $("#pv-undo").disabled = !n;
   }
 
   function setPending(name, raw) {
     const p = P.byName.get(name); if (!p) return;
     const v = Number(raw);
-    if (raw === "" || !Number.isFinite(v)) { toast(`${name}: geçerli bir sayı girin`, "err"); return render(); }
+    if (raw === "" || !Number.isFinite(v)) { toast(tt("{name}: enter a valid number", { name }), "err"); return render(); }
     if (Math.abs(v - p.value) < 1e-7 * Math.max(1, Math.abs(p.value))) P.pending.delete(name);
     else P.pending.set(name, v);
     render();
   }
 
-  // ---------------------------------------------------------------- olaylar
+  // ---------------------------------------------------------------- events
   $("#pv-q").addEventListener("input", render);
   $("#pv-mod").addEventListener("change", render);
   $("#pv-fav").addEventListener("change", render);
@@ -117,23 +118,23 @@ export function initParams(C) {
     P.favs.has(f) ? P.favs.delete(f) : P.favs.add(f);
     saveJSON("gcs-param-favs", [...P.favs]); render();
   });
-  $("#pv-undo").onclick = () => { if (confirm(`${P.pending.size} bekleyen değişiklik geri alınsın mı?`)) { P.pending.clear(); render(); } };
+  $("#pv-undo").onclick = () => { if (confirm(tt("Undo {size} pending changes?", { size: P.pending.size }))) { P.pending.clear(); render(); } };
   $("#pv-reload").onclick = async () => {
-    if (P.pending.size && !confirm("Bekleyen değişiklikler korunur; araçtaki değerler yeniden okunsun mu?")) return;
-    try { await api("/api/vehicle/refresh", { method: "POST" }); toast("Parametreler araçtan yeniden okunuyor…", "ok"); P.loadedKey = null; }
+    if (P.pending.size && !confirm(tt("Pending changes are kept; re-read the values from the vehicle?"))) return;
+    try { await api("/api/vehicle/refresh", { method: "POST" }); toast(tt("Re-reading the parameters from the vehicle…"), "ok"); P.loadedKey = null; }
     catch (e) { toast(e.message, "err"); }
   };
 
   $("#pv-write").onclick = async () => {
     const items = [...P.pending.entries()];
     if (!items.length) return;
-    const lines = items.slice(0, 25).map(([n, v]) => `${n}: ${fmt(P.byName.get(n)?.value)} → ${fmt(v)}${outOfRange(P.byName.get(n), v) ? "  (ARALIK DIŞI)" : ""}`);
-    const more = items.length > 25 ? `\n… ve ${items.length - 25} tane daha` : "";
-    if (!confirm(`${items.length} parametre araca yazılacak:\n\n${lines.join("\n")}${more}\n\nOnaylıyor musunuz?`)) return;
+    const lines = items.slice(0, 25).map(([n, v]) => `${n}: ${fmt(P.byName.get(n)?.value)} → ${fmt(v)}${outOfRange(P.byName.get(n), v) ? tt("  (OUT OF RANGE)") : ""}`);
+    const more = items.length > 25 ? tt("\n… and {items} more", { items: items.length - 25 }) : "";
+    if (!confirm(tt("{items} parameters will be written to the vehicle:\n\n{lines}{more}\n\nDo you confirm?", { items: items.length, lines: lines.join("\n"), more }))) return;
     const btn = $("#pv-write"); btn.disabled = true; P.writing = true;
     let ok = 0; const fail = [];
     for (const [name, value] of items) {
-      btn.textContent = `Yazılıyor… ${ok + fail.length + 1}/${items.length}`;
+      btn.textContent = tt("Writing… {fail}/{items}", { fail: ok + fail.length + 1, items: items.length });
       try {
         const r = await api("/api/vehicle/param", { method: "POST", body: { name, value } });
         const p = P.byName.get(name); if (p) p.value = r.value;
@@ -142,24 +143,24 @@ export function initParams(C) {
     }
     P.writing = false;
     render();
-    if (fail.length) toast(`${ok} yazıldı, ${fail.length} yazılamadı — ${fail.slice(0, 3).join(" · ")}`, "err");
-    else toast(`${ok} parametre yazıldı ve araçtan doğrulandı`, "ok");
+    if (fail.length) toast(`${tt("{ok} written, {fail} failed —", { ok, fail: fail.length })} ${fail.slice(0, 3).join(" · ")}`, "err");
+    else toast(tt("{ok} parameters written and verified on the vehicle", { ok }), "ok");
     if (["FRAME_CLASS", "FRAME_TYPE", "SERIAL", "CAN_", "GPS_TYPE", "BRD_", "INS_"].some((k) => items.some(([n]) => n.startsWith(k))))
-      toast("Bazı değişiklikler otopilot yeniden başlatılınca etkin olur", "ok");
+      toast(tt("Some changes take effect after the autopilot is rebooted"), "ok");
   };
 
-  // ---------------------------------------------------------------- dosya (.param: AD,DEĞER — Mission Planner biçimi)
+  // ---------------------------------------------------------------- file (.param: NAME,VALUE — Mission Planner format)
   $("#pv-save").onclick = () => {
-    if (!P.list.length) return toast("Kaydedilecek parametre yok", "err");
-    const text = `# GCS parametre dökümü ${new Date().toISOString()} · ${S.st?.firmware || ""}\n` +
+    if (!P.list.length) return toast(tt("No parameters to save"), "err");
+    const text = `# GCS parameter dump ${new Date().toISOString()} · ${S.st?.firmware || ""}\n` +
       P.list.map((p) => `${p.name},${fmt(p.value)}`).join("\n") + "\n";
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([text], { type: "text/plain" }));
-    a.download = `parametreler_${new Date().toISOString().slice(0, 16).replace(/[:T]/g, "")}.param`; a.click();
+    a.download = `parameters_${new Date().toISOString().slice(0, 16).replace(/[:T]/g, "")}.param`; a.click();
   };
   $("#pv-file").onchange = async (e) => {
     const f = e.target.files[0]; e.target.value = ""; if (!f) return;
-    if (f.size > 2_000_000) return toast("Dosya çok büyük", "err");
+    if (f.size > 2_000_000) return toast(tt("The file is too large"), "err");
     let changed = 0, same = 0; const unknown = [];
     for (const line of (await f.text()).split(/\r?\n/)) {
       const t = line.trim(); if (!t || t.startsWith("#")) continue;
@@ -172,15 +173,15 @@ export function initParams(C) {
       P.pending.set(name, v); changed++;
     }
     $("#pv-mod").checked = changed > 0; render();
-    toast(`Dosya: ${changed} farklı değer bekleyen listeye alındı (henüz YAZILMADI), ${same} aynı` +
-      (unknown.length ? `, ${unknown.length} bu araçta yok (${unknown.slice(0, 4).join(", ")}…)` : ""), changed ? "ok" : "err");
+    toast(tt("File: {changed} different values added to the pending list (NOT WRITTEN yet), {same} equal", { changed, same }) +
+      (unknown.length ? `${tt(", {unknown} not on this vehicle (", { unknown: unknown.length })}${unknown.slice(0, 4).join(", ")}…)` : ""), changed ? "ok" : "err");
   };
 
   return {
     show() { const key = `${S.st?.firmware}|${S.st?.params_complete}`; if (key !== P.loadedKey) { P.loadedKey = key; load(); } else render(); },
-    onTelemetry() {   // parametre listesi tamamlanınca / yeniden bağlanınca tazele
-      if (!S.st?.connected && P.pending.size && P.list.length) {   // bağlantı koptu: başka araca bekleyenler gitmesin (#24)
-        P.pending.clear(); P.list = []; toast("Bağlantı koptu — yazılmamış parametre değişiklikleri silindi", "err");
+    onTelemetry() {   // refresh when the parameter list completes / after reconnecting
+      if (!S.st?.connected && P.pending.size && P.list.length) {   // link lost: pending changes must not go to another vehicle (#24)
+        P.pending.clear(); P.list = []; toast(tt("Link lost — unwritten parameter changes were discarded"), "err");
       }
       const key = `${S.st?.firmware}|${S.st?.params_complete}`;
       if (key !== P.loadedKey) { P.loadedKey = key; load(); }

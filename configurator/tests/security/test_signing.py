@@ -1,7 +1,7 @@
-"""MAVLink2 imzalama (REPORT.md: udp_injection / link_replay / signing_regression / RT-06).
+"""MAVLink2 signing (REPORT.md: udp_injection / link_replay / signing_regression / RT-06).
 
-Gerçek pymavlink ayrıştırıcısı bellekte kullanılır: "araç" imzalı paket üretir, "saldırgan" imzasız ya da yanlış
-anahtarlı paket üretir; bizim bağlantı yalnız doğru imzalıyı kabul etmeli.
+The real pymavlink parser is used in memory: the "vehicle" produces signed packets, the "attacker" unsigned ones or ones with
+a wrong key; our link must accept only the correctly signed ones.
 """
 import os
 import stat
@@ -31,7 +31,7 @@ class _Out:
 
 
 def encoder(key=None, sysid=1, ts_offset=0):
-    """Paket üreten taraf (araç ya da saldırgan)."""
+    """The side producing packets (vehicle or attacker)."""
     out = _Out()
     m = mavlink2.MAVLink(out, srcSystem=sysid, srcComponent=1)
     if key:
@@ -43,7 +43,7 @@ def encoder(key=None, sysid=1, ts_offset=0):
 
 
 class SigConn:
-    """Gerçek MAVLink ayrıştırıcılı sahte bağlantı (mavfile.setup_signing'i kullanır)."""
+    """Fake link with the real MAVLink parser (uses mavfile.setup_signing)."""
     def __init__(self):
         self.mav = mavlink2.MAVLink(_Out(), srcSystem=vmod.SOURCE_SYSTEM, srcComponent=190)
         self.mav.robust_parsing = True
@@ -53,7 +53,7 @@ class SigConn:
     disable_signing = mavutil.mavfile.disable_signing
 
     def feed(self, data: bytes):
-        """Gelen baytları ayrıştır; kabul edilen mesajları döndür."""
+        """Parse the incoming bytes; return the accepted messages."""
         out = []
         for b in data:
             try:
@@ -83,7 +83,7 @@ def _pv(m, name=b"FS_GCS_ENABLE", value=0.0):
     m.param_value_send(name, value, mavlink2.MAV_PARAM_TYPE_INT8, 900, 1)
 
 
-# ------------------------------------------------------------------ ayrıştırıcı düzeyi
+# ------------------------------------------------------------------ parser level
 def test_signed_packet_detected_without_key():
     veh, out = encoder(KEY)
     _hb(veh)
@@ -95,15 +95,15 @@ def test_signed_packet_detected_without_key():
 
 
 def test_with_key_only_correctly_signed_packets_accepted():
-    """RT-06: anahtar etkinken aynı sysid'den gelen imzasız/yanlış anahtarlı PARAM_VALUE kabul edilmez."""
+    """RT-06: with a key active, an unsigned/wrong-key PARAM_VALUE from the same sysid is not accepted."""
     c = SigConn()
     c.setup_signing(KEY, sign_outgoing=True, allow_unsigned_callback=VEHICLE._allow_unsigned,
                     initial_timestamp=signing_timestamp())
     good, gout = encoder(KEY)
     _pv(good, value=1.0)
-    spoof, sout = encoder(None)                     # imzasız sahte araç (sysid 1)
+    spoof, sout = encoder(None)                     # unsigned fake vehicle (sysid 1)
     _pv(spoof, value=0.0)
-    wrong, wout = encoder(bytes(32 * [7]))          # yanlış anahtar
+    wrong, wout = encoder(bytes(32 * [7]))          # wrong key
     _pv(wrong, value=0.0)
     assert len(c.feed(bytes(gout.buf))) == 1
     assert c.feed(bytes(sout.buf)) == []
@@ -112,7 +112,7 @@ def test_with_key_only_correctly_signed_packets_accepted():
 
 
 def test_replay_of_old_signed_packet_rejected():
-    """link_replay: aynı imzalı paketin tekrar oynatılması reddedilir (zaman damgası geri gidemez)."""
+    """link_replay: replaying the same signed packet is rejected (the timestamp cannot go back)."""
     c = SigConn()
     c.setup_signing(KEY, sign_outgoing=True, allow_unsigned_callback=VEHICLE._allow_unsigned,
                     initial_timestamp=signing_timestamp())
@@ -120,11 +120,11 @@ def test_replay_of_old_signed_packet_rejected():
     _pv(veh)
     pkt = bytes(out.buf)
     assert len(c.feed(pkt)) == 1
-    assert c.feed(pkt) == [], "tekrar oynatılan imzalı paket kabul edildi"
+    assert c.feed(pkt) == [], "a replayed signed packet was accepted"
 
 
 def test_radio_status_allowed_unsigned():
-    """SiK radyo kendi RADIO_STATUS paketini imzalayamaz: yalnız o imzasız kabul edilir."""
+    """A SiK radio cannot sign its own RADIO_STATUS packet: only that one is accepted unsigned."""
     c = SigConn()
     c.setup_signing(KEY, allow_unsigned_callback=VEHICLE._allow_unsigned, initial_timestamp=signing_timestamp())
     radio, out = encoder(None, sysid=51)
@@ -138,10 +138,10 @@ def test_our_outgoing_packets_are_signed():
     c.mav.file = _Out()
     c.mav.heartbeat_send(mavlink2.MAV_TYPE_GCS, mavlink2.MAV_AUTOPILOT_INVALID, 0, 0, 0)
     buf = bytes(c.mav.file.buf)
-    assert buf[0] == 0xFD and buf[2] & 0x01 and len(buf) == 10 + 9 + 2 + 13      # başlık + yük + CRC + 13 bayt imza
+    assert buf[0] == 0xFD and buf[2] & 0x01 and len(buf) == 10 + 9 + 2 + 13      # header + payload + CRC + 13 byte signature
 
 
-# ------------------------------------------------------------------ anahtar dosyası
+# ------------------------------------------------------------------ key file
 def test_key_file_private(keyfile):
     vmod.save_signing_keys({"1": KEY.hex()})
     assert stat.S_IMODE(keyfile.stat().st_mode) == 0o600
@@ -151,7 +151,7 @@ def test_key_file_private(keyfile):
 
 
 def test_default_key_location_outside_project():
-    """Anahtar proje klasörüne (paylaşılan/yedeklenen koda) yazılmaz."""
+    """The key is not written to the project folder (code that is shared/backed up)."""
     import importlib
     default = vmod.Path.home() / ".config" / "gcs-configurator" / "signing_keys.json"
     root = vmod.Path(__file__).resolve().parents[2]
@@ -159,7 +159,7 @@ def test_default_key_location_outside_project():
     assert 'Path.home() / ".config" / "gcs-configurator"' in (root / "app" / "vehicle.py").read_text()
 
 
-# ------------------------------------------------------------------ aç / kapat akışı
+# ------------------------------------------------------------------ enable / disable flow
 def _with_sigconn():
     c = SigConn()
     saved = VEHICLE.conn
@@ -174,7 +174,7 @@ def test_enable_signing_sends_key_and_verifies(keyfile):
             sent = {}
             c.mav.setup_signing_send = lambda ts, tc, key, t0: sent.update(key=bytes(key), ts=t0)
 
-            def vehicle_starts_signing():                     # araç anahtarı alıp imzalı heartbeat gönderir
+            def vehicle_starts_signing():                     # the vehicle takes the key and sends a signed heartbeat
                 time.sleep(0.2)
                 veh, out = encoder(sent["key"])
                 _hb(veh)
@@ -192,7 +192,7 @@ def test_enable_signing_sends_key_and_verifies(keyfile):
 
 
 def test_enable_signing_rolls_back_if_vehicle_ignores_key(keyfile):
-    """Araç anahtarı kabul etmezse (ör. radyo bağlantısı) yerel anahtar geri alınır: kendimizi kilitlemeyiz."""
+    """If the vehicle does not accept the key (e.g. a radio link) the local key is rolled back: we do not lock ourselves out."""
     with fake_vehicle(armed=False):
         c, saved = _with_sigconn()
         try:
@@ -256,10 +256,10 @@ def test_flight_state_reports_signing(client):
 def test_ui_shows_signing_state():
     web = vmod.Path(__file__).resolve().parents[2] / "web"
     js = (web / "fly.js").read_text()
-    assert "renderSigning" in js and "Anahtar yok" in js and "/api/vehicle/signing" in js
+    assert "renderSigning" in js and "No key" in js and "/api/vehicle/signing" in js
 
 
-# ------------------------------------------------------------------ SITL uçtan uca (GCS_SITL=1)
+# ------------------------------------------------------------------ SITL end to end (GCS_SITL=1)
 SITL = os.environ.get("GCS_SITL") == "1"
 BASE = os.environ.get("GCS_URL", "http://127.0.0.1:8080")
 
@@ -275,7 +275,7 @@ def _req(path, body=None):
 
 
 def _spoof_param(name: bytes, count: int):
-    """Yerel ağdan sahte 'araç' (sysid 1) olarak imzasız PARAM_VALUE gönder."""
+    """Send an unsigned PARAM_VALUE from the local network as a fake 'vehicle' (sysid 1)."""
     import socket
     s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     m = mavlink2.MAVLink(None, srcSystem=1, srcComponent=1)
@@ -287,7 +287,7 @@ def _spoof_param(name: bytes, count: int):
     time.sleep(0.5)
 
 
-@pytest.mark.skipif(not SITL, reason="GCS_SITL=1 ve çalışan SITL + yapılandırıcı sunucusu gerekir")
+@pytest.mark.skipif(not SITL, reason="needs GCS_SITL=1 and a running SITL + configurator server")
 def test_sitl_signing_blocks_spoofed_packets():
     st = _req("/api/vehicle")
     if not st["connected"]:
@@ -299,19 +299,19 @@ def test_sitl_signing_blocks_spoofed_packets():
     names = lambda: {p["name"] for p in _req("/api/vehicle/params")}   # noqa: E731
     count = st["param_count"]
 
-    # 1) imzasız bağlantı: sahte paket önbelleğe giriyor (saldırının gerçek olduğunun kanıtı)
+    # 1) unsigned link: the fake packet enters the cache (proof that the attack is real)
     _spoof_param(b"ZZ_SPOOF_A", count)
-    assert "ZZ_SPOOF_A" in names(), "imzasızken bile sahte paket görülmedi — test kurulumu hatalı"
+    assert "ZZ_SPOOF_A" in names(), "the fake packet was not seen even without signing — the test setup is wrong"
 
-    # 2) imzalama aç: araç imzalı göndermeli, aynı saldırı reddedilmeli
+    # 2) turn signing on: the vehicle must send signed packets and the same attack must be rejected
     try:
         sg = _req("/api/vehicle/signing", {"enable": True, "confirm": True})
         assert sg["active"] and sg["vehicle_signed"] and sg["key_stored"]
         _spoof_param(b"ZZ_SPOOF_B", count)
-        assert "ZZ_SPOOF_B" not in names(), "imzalama açıkken sahte paket kabul edildi"
+        assert "ZZ_SPOOF_B" not in names(), "a fake packet was accepted with signing on"
         sg = _req("/api/vehicle/signing")
         assert sg["rejected"] >= 1 and sg["vehicle_signed"]
-        # 3) imzalı bağlantıda komutlar çalışıyor (mod değişimi heartbeat ile doğrulanır)
+        # 3) commands work on the signed link (the mode change is verified through the heartbeat)
         mode = _req("/api/flight?observer=1")["mode"]
         view = {"X-GCS-Seen-Mode": mode, "X-GCS-Seen-Age-Ms": "100"}
         import json
@@ -321,7 +321,7 @@ def test_sitl_signing_blocks_spoofed_packets():
         with urllib.request.urlopen(r, timeout=20) as resp:
             assert resp.status == 200
     finally:
-        # 4) geri al: araçtaki anahtar sıfırlanır
+        # 4) undo: the key on the vehicle is reset
         sg = _req("/api/vehicle/signing", {"enable": False, "confirm": True})
         assert not sg["active"] and not sg["key_stored"]
     time.sleep(2)

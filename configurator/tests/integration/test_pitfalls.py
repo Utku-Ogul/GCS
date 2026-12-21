@@ -1,10 +1,10 @@
-"""ArduPilot entegrasyon tuzakları (tests/integration/pitfalls.yaml) — kodu görmeyen Codex ajanının, üçüncü parti
-GCS'lerin ArduPilot hakkında yanlış varsayıp güvenlik özelliğini sessizce bozduğu yerleri araştırdığı 35 madde.
-(İlk bulunan örnek: SYSID_MYGCS uyuşmazlığı yüzünden GCS failsafe'in hiç çalışmaması.)
+"""ArduPilot integration pitfalls (tests/integration/pitfalls.yaml) — 35 items from a Codex agent that never saw the code and
+researched where third-party GCSs make wrong assumptions about ArduPilot and silently break a safety feature.
+(First example found: the GCS failsafe never worked because of a SYSID_MYGCS mismatch.)
 
-- param_renamed maddeleri otomatik doğrulanır: dönüşüm tablomuz (versions.RENAMES) + gerçek metadata.
-- param_* koşulları yapılandırıcının standart çıktısında doğrulanır.
-- Davranış maddeleri bir teste ya da gerekçeye bağlanır; kataloğa eklenen madde eşlenmezse test kırmızıya döner.
+- param_renamed items are verified automatically: our translation table (versions.RENAMES) + the real metadata.
+- param_* conditions are verified on the configurator's standard output.
+- Behaviour items map to a test or a reason; an item added to the catalog without a mapping turns the test red.
 """
 import math
 from pathlib import Path
@@ -30,38 +30,38 @@ MAP = {
     "gcs_failsafe_source_identity": "test_gcs_sysid_and_failsafe_generated + tests/test_fault_scenarios.py SITL",
     "gcs_heartbeat_role_and_liveness": "test_our_heartbeat_is_gcs_type + tests/test_gcs_safety.py::test_heartbeat_stops_when_no_operator",
     "component_routing_and_reply_identity": "test_commands_target_locked_vehicle",
-    "rc_override_sender_and_input_gates": "N/A: bu GCS RC_CHANNELS_OVERRIDE göndermez (joystick yok)",
-    "rc_override_expiry_and_release": "N/A: RC override kullanılmıyor",
-    "failsafe_continuation_bitmask": "test_gcs_sysid_and_failsafe_generated (FS_OPTIONS varsayılan 0: AUTO'da devam yok)",
+    "rc_override_sender_and_input_gates": "N/A: this GCS does not send RC_CHANNELS_OVERRIDE (no joystick)",
+    "rc_override_expiry_and_release": "N/A: RC override is not used",
+    "failsafe_continuation_bitmask": "test_gcs_sysid_and_failsafe_generated (FS_OPTIONS default 0: no continue in AUTO)",
     "guided_setpoint_vector_masks": "test_goto_uses_position_only_mask",
-    "guided_timeout_retains_position": "N/A: hız setpoint akışı yok; goto tek seferlik konum hedefi",
+    "guided_timeout_retains_position": "N/A: no velocity setpoint stream; goto is a one-off position target",
     "command_ack_state_machine": "test_in_progress_ack_is_not_success",
     "vehicle_specific_modes_and_ack": "test_mode_change_verified_by_heartbeat",
-    "guided_takeoff_requires_confirmed_state": "tests/test_gcs_safety.py::test_takeoff_altitude (ArduPilot ACK'i gösterilir)",
+    "guided_takeoff_requires_confirmed_state": "tests/test_gcs_safety.py::test_takeoff_altitude (the ArduPilot ACK is shown)",
     "mission_zero_is_home": "test_mission_item0_is_home",
     "mission_integer_coordinates": "test_mission_uses_int_items",
-    "mission_type_requires_mavlink_two": "RISK: MAVLink1 bağlantıda görev tipi alanı yok; pymavlink MAVLink2 ile açılıyor",
+    "mission_type_requires_mavlink_two": "RISK: a MAVLink1 link has no mission type field; pymavlink opens with MAVLink2",
     "mission_partial_upload_is_not_atomic": "tests/test_gcs_safety.py::test_mission_upload_not_verified_when_readback_differs",
-    "mission_capacity_and_result_codes": "tests/test_gcs_safety.py::test_mission_invalid_coordinates (+700 öğe sınırı)",
+    "mission_capacity_and_result_codes": "tests/test_gcs_safety.py::test_mission_invalid_coordinates (+700 item limit)",
     "mission_current_selection_and_reset": "tests/test_gcs_safety.py::test_set_current_bounds",
     "parameter_integer_float_cast": "test_param_int_value_float_compare",
-    "parameter_index_is_ephemeral": "N/A: parametreler adla okunur/yazılır, indeks yalnız tamamlık sayımında",
+    "parameter_index_is_ephemeral": "N/A: parameters are read/written by name, the index is only used for the completeness count",
     "parameter_echo_can_report_denial": "test_param_write_checks_echo_value",
-    "parameter_enable_changes_inventory": "RISK: X_ENABLE sonrası yeni parametreler için yeniden okuma kullanıcıya bırakılıyor (Yenile)",
+    "parameter_enable_changes_inventory": "RISK: re-reading new parameters after X_ENABLE is left to the user (Refresh)",
     "gps_instance_rename": "test_renames_match_metadata",
     "rangefinder_distance_unit_migration": "test_renames_match_metadata",
     "attitude_acceleration_unit_migration": "test_renames_match_metadata",
     "rtl_and_waypoint_units": "test_renames_match_metadata",
-    "arming_mask_polarity_and_prearm_reports": "N/A: ARMING_CHECK yazılmıyor; ön kontrol mesajları uyarı bandında",
+    "arming_mask_polarity_and_prearm_reports": "N/A: ARMING_CHECK is not written; pre-arm messages appear in the warning band",
     "battery_actions_and_trigger_paths": "test_generated_param_conditions",
     "battery_measurement_and_failsafe_source": "test_generated_param_conditions",
     "fence_configuration_and_active_state": "test_generated_param_conditions",
     "telemetry_group_rates_and_intervals": "test_renames_match_metadata (SRn -> MAV(n+1))",
-    "signing_is_link_specific": "tests/security/test_signing.py (USB dışı ilk kurulumda geri alma; RADIO_STATUS istisnası)",
-    "ekf_origin_and_home_are_independent": "N/A: EKF orijini ayarlanmıyor; ev konumu ayrı ve onaylı",
+    "signing_is_link_specific": "tests/security/test_signing.py (rollback on a first setup without USB; RADIO_STATUS exception)",
+    "ekf_origin_and_home_are_independent": "N/A: the EKF origin is not set; the home position is separate and confirmed",
     "terrain_data_availability_and_rtl": "test_terrain_frame_needs_terrain_or_rangefinder",
     "reboot_ack_precedes_restart": "tests/test_gcs_safety.py::test_reboot_and_calibration_refused_while_armed",
-    "timesync_clock_domains": "tests/test_gcs_safety.py::test_presence_uses_monotonic_clock (+ACK zamanı monotonik)",
+    "timesync_clock_domains": "tests/test_gcs_safety.py::test_presence_uses_monotonic_clock (+the ACK time is monotonic)",
 }
 
 
@@ -76,36 +76,36 @@ def test_pitfall_has_ardupilot_source(p):
     assert any("ardupilot" in s.lower() or "mavlink.io" in s.lower() for s in p["sources"]), p["sources"]
 
 
-# ------------------------------------------------------------------ yeniden adlandırmalar
+# ------------------------------------------------------------------ renames
 RENAMED = [(p["id"], d) for p in PIT for d in p.get("detect", []) if d.get("kind") == "param_renamed"]
 
 
 @pytest.mark.parametrize("pid,d", RENAMED, ids=[f"{d['old']}->{d['new']}" for _, d in RENAMED])
 def test_renames_match_metadata(pid, d):
-    """Ajanın bulduğu her yeniden adlandırma tablomuzda var, birim çarpanı tutarlı ve metadata ile uyumlu."""
+    """Every rename the agent found is in our table, with a consistent unit factor and matching the metadata."""
     table = {(old, canon): (before, f) for canon, old, before, f in versions.RENAMES}
-    assert (d["old"], d["new"]) in table, f"{d['old']} -> {d['new']} dönüşüm tablosunda yok"
+    assert (d["old"], d["new"]) in table, f"{d['old']} -> {d['new']} is missing from the translation table"
     before, f = table[(d["old"], d["new"])]
     assert before == str(d["version"])
     if d.get("factor") not in (None, 1, 1.0):
-        assert math.isclose(f * float(d["factor"]), 1.0), (f, d["factor"])   # ajan: eski->yeni, biz: yeni->eski
+        assert math.isclose(f * float(d["factor"]), 1.0), (f, d["factor"])   # agent: old->new, ours: new->old
     m_new, m_old = versions.metadata(str(d["version"])), versions.metadata("4.6" if d["version"] == "4.7" else "4.5")
     assert d["new"] in m_new and d["old"] in m_old
 
 
 def test_to_version_converts_user_param_both_ways():
-    """Kullanıcının özel parametre olarak eklediği eski ad (RTL_ALT, cm) 4.7'ye doğru birimle çevrilir."""
+    """An old name the user adds as a custom parameter (RTL_ALT, cm) is translated to 4.7 with the right unit."""
     tv = versions.to_version
     assert tv("RTL_ALT_M", 15.0, "4.6") == ("RTL_ALT", 1500.0)
     assert tv("WP_SPD", 5.0, "4.6") == ("WPNAV_SPEED", 500.0)
     assert tv("MAV1_POSITION", 4.0, "4.6") == ("SR0_POSITION", 4.0)
-    assert tv("RTL_ALT", 1500.0, "4.7") == ("RTL_ALT_M", 15.0)        # eski ad yeni sürüme
+    assert tv("RTL_ALT", 1500.0, "4.7") == ("RTL_ALT_M", 15.0)        # old name to the new version
     assert tv("SR0_POSITION", 4.0, "4.7") == ("MAV1_POSITION", 4.0)
     assert tv("RTL_ALT_M", 15.0, "4.7") == ("RTL_ALT_M", 15.0)
     assert tv("RTL_ALT", 1500.0, "4.6") == ("RTL_ALT", 1500.0)
 
 
-# ------------------------------------------------------------------ üretilen parametre koşulları
+# ------------------------------------------------------------------ conditions on generated parameters
 STD = {
     "frame": {"frame_class": 1, "frame_type": 1},
     "flight_controller": {"ports": "TELEM1=1, TELEM2=2, GPS1=3, GPS2=4", "iomcu": True, "can_ports": 2},
@@ -134,7 +134,7 @@ def test_gcs_sysid_and_failsafe_generated(v, name):
     assert p[name] == SOURCE_SYSTEM and p["FS_GCS_ENABLE"] == 1 and "FS_OPTIONS" not in p
 
 
-# ------------------------------------------------------------------ davranış
+# ------------------------------------------------------------------ behaviour
 @pytest.fixture
 def client():
     return TestClient(app, base_url="http://127.0.0.1:8080")
@@ -157,7 +157,7 @@ def test_commands_target_locked_vehicle(client):
 
 
 def test_in_progress_ack_is_not_success():
-    """IN_PROGRESS gelip sonuç gelmezse 'tamamlandı' denmez."""
+    """If IN_PROGRESS arrives but no result follows, it is not reported as done."""
     with fake_vehicle(ack=M.MAV_RESULT_IN_PROGRESS):
         assert FLIGHT.command(181, 0, 1, timeout=0.3) == "in_progress"
     with fake_vehicle(ack=M.MAV_RESULT_ACCEPTED):
@@ -165,14 +165,14 @@ def test_in_progress_ack_is_not_success():
 
 
 def test_mode_change_verified_by_heartbeat(monkeypatch):
-    """ACK geldi ama heartbeat modu değişmediyse başarı sayılmaz."""
+    """An ACK without a mode change in the heartbeat is not a success."""
     from fakes import FakeMav
     with fake_vehicle(mode="LOITER") as mav:
         monkeypatch.setattr(FakeMav, "__getattr__", lambda self, name: (
             lambda *a, **k: (self.sent.append((name, a)), FLIGHT.acks.__setitem__(
                 a[2], (M.MAV_RESULT_ACCEPTED, __import__("time").monotonic() + 0.001)) if name == "command_long_send" else None)))
         from app.vehicle import VehicleError
-        with pytest.raises(VehicleError, match="mod değişmedi"):
+        with pytest.raises(VehicleError, match="the mode did not change"):
             FLIGHT.set_mode("GUIDED")
 
 
@@ -197,7 +197,7 @@ def test_param_int_value_float_compare():
 
 
 def test_param_write_checks_echo_value():
-    """PARAM_SET yankısı istenen değerle karşılaştırılır; ArduPilot reddedip eski değeri yollarsa hata."""
+    """The PARAM_SET echo is compared with the wanted value; if ArduPilot refuses and sends the old value it is an error."""
     src = (ROOT / "app" / "vehicle.py").read_text()
     body = src[src.index("def set_param"):][:2500]
     assert "same_value" in body
@@ -209,6 +209,6 @@ def test_terrain_frame_needs_terrain_or_rangefinder(client, monkeypatch):
     items = [{"command": 22, "alt": 10}, {"command": 16, "lat": 40.001, "lon": 30.001, "alt": 20, "frame": 10}]
     with fake_vehicle(params={"TERRAIN_ENABLE": 0.0, "RNGFND1_TYPE": 0.0}):
         r = client.post("/api/flight/mission", json={"items": items}, headers=fresh())
-        assert r.status_code == 422 and "arazi" in r.text
+        assert r.status_code == 422 and "terrain" in r.text
     with fake_vehicle(params={"TERRAIN_ENABLE": 1.0, "RNGFND1_TYPE": 0.0}):
         assert client.post("/api/flight/mission", json={"items": items}, headers=fresh()).status_code == 200

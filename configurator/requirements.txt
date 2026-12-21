@@ -1,5 +1,5 @@
-# uv.lock dosyasından üretildi — elle değiştirmeyin; `make lock` ile yenileyin.
-# Kurulum (uv yoksa):  python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
+# Generated from uv.lock — do not edit by hand; refresh with `make lock`.
+# Install (without uv):  python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 annotated-doc==0.0.7
     # via fastapi
 annotated-types==0.8.0

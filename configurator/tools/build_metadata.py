@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""ArduPilot resmi parametre tanımlarını (apm.pdef.xml) indirip sıkıştırılmış JSON'a çevirir.
+"""Downloads the official ArduPilot parameter definitions (apm.pdef.xml) and turns them into compact JSON.
 
-    python tools/build_metadata.py                 # varsayılan sürümler
+    python tools/build_metadata.py                 # default versions
     python tools/build_metadata.py 4.7=stable-4.7.1
 
-Çıktı: data/metadata/copter-<major.minor>.json
-  { "FRAME_CLASS": {"h": başlık, "d": açıklama, "u": birim, "r": [min,max],
-                    "v": {kod: ad}, "b": {bit: ad}, "rb": reboot_gerekli}, ... }
+Output: data/metadata/copter-<major.minor>.json
+  { "FRAME_CLASS": {"h": title, "d": description, "u": unit, "r": [min,max],
+                    "v": {code: name}, "b": {bit: name}, "rb": reboot_required}, ... }
 """
 import json
 import sys
@@ -66,7 +66,7 @@ def main(argv):
             data = convert(r.read())
         dst = OUT / f"copter-{ver}.json"
         dst.write_text(json.dumps({"source": tag, "params": data}, ensure_ascii=False, separators=(",", ":")))
-        print(f"  -> {dst.name}: {len(data)} parametre")
+        print(f"  -> {dst.name}: {len(data)} parameters")
 
 
 if __name__ == "__main__":

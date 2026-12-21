@@ -1,7 +1,7 @@
-"""Firmware sürümüne göre parametre adı/birim çevirisi ve resmi metadata ile doğrulama.
+"""Translates parameter names/units for a firmware version and validates against the official metadata.
 
-Kural motoru parametreleri her zaman *kanonik* (en yeni, 4.7) adlarla üretir.
-Burada hedef sürüme çevrilir ve ArduPilot'un o sürümdeki resmi listesiyle karşılaştırılır.
+The rule engine always produces parameters with their *canonical* (newest, 4.7) names.
+Here they are translated to the target version and compared with ArduPilot's official list for that version.
 """
 from __future__ import annotations
 
@@ -10,10 +10,12 @@ from functools import lru_cache
 import re
 from pathlib import Path
 
+from .i18n import _
+
 META_DIR = Path(__file__).resolve().parent.parent / "data" / "metadata"
 DEFAULT_VERSION = "4.7"
 
-# (kanonik ad, eski ad, bu sürümden ÖNCE eski ad kullanılır, kanonik->eski çarpanı)
+# (canonical name, old name, the old name is used BEFORE this version, canonical->old factor)
 RENAMES: list[tuple[str, str, str, float]] = [
     ("ATC_ACC_P_MAX", "ATC_ACCEL_P_MAX", "4.7", 100.0),   # deg/s/s -> cdeg/s/s
     ("ATC_ACC_R_MAX", "ATC_ACCEL_R_MAX", "4.7", 100.0),
@@ -24,14 +26,14 @@ RENAMES: list[tuple[str, str, str, float]] = [
     ("RTL_ALT_FINAL_M", "RTL_ALT_FINAL", "4.7", 100.0),
     ("WP_SPD", "WPNAV_SPEED", "4.7", 100.0),                # m/s -> cm/s
 ]
-# 4.7: SRn_<grup> akış hızları MAV(n+1)_<grup> oldu (indeks bir kayar)
+# 4.7: SRn_<group> stream rates became MAV(n+1)_<group> (the index shifts by one)
 for _n in range(7):
     for _g in ("RAW_SENS", "EXT_STAT", "RC_CHAN", "RAW_CTRL", "POSITION", "EXTRA1", "EXTRA2", "EXTRA3", "PARAMS", "ADSB"):
         RENAMES.append((f"MAV{_n + 1}_{_g}", f"SR{_n}_{_g}", "4.7", 1.0))
 for _n in (1, 2):
     _s = "" if _n == 1 else "2"
     RENAMES += [
-        # 4.6: GPS parametreleri GPSn_ öneki altına taşındı
+        # 4.6: the GPS parameters moved under the GPSn_ prefix
         (f"GPS{_n}_TYPE", f"GPS_TYPE{_s}", "4.6", 1.0),
         (f"GPS{_n}_RATE_MS", f"GPS_RATE_MS{_s}", "4.6", 1.0),
         (f"GPS{_n}_GNSS_MODE", f"GPS_GNSS_MODE{_s}", "4.6", 1.0),
@@ -45,7 +47,7 @@ for _n in (1, 2):
         (f"GPS{_n}_MB_OFS_X", f"GPS_MB{_n}_OFS_X", "4.6", 1.0),
         (f"GPS{_n}_MB_OFS_Y", f"GPS_MB{_n}_OFS_Y", "4.6", 1.0),
         (f"GPS{_n}_MB_OFS_Z", f"GPS_MB{_n}_OFS_Z", "4.6", 1.0),
-        # 4.7: mesafe sensörü cm -> m
+        # 4.7: distance sensor cm -> m
         (f"RNGFND{_n}_MIN", f"RNGFND{_n}_MIN_CM", "4.7", 100.0),
         (f"RNGFND{_n}_MAX", f"RNGFND{_n}_MAX_CM", "4.7", 100.0),
         (f"RNGFND{_n}_GNDCLR", f"RNGFND{_n}_GNDCLEAR", "4.7", 100.0),
@@ -58,7 +60,7 @@ _VER_RE = re.compile(r"^\s*v?(\d{1,2})\.(\d{1,2})")
 def _vt(v: str) -> tuple[int, ...]:
     m = _VER_RE.match(str(v))
     if not m:
-        raise ValueError(f"Geçersiz firmware sürümü: {str(v)[:20]!r} (ör. 4.6 veya 4.7.3)")
+        raise ValueError(_("Invalid firmware version: {v!r} (e.g. 4.6 or 4.7.3)", v=str(v)[:20]))
     return int(m.group(1)), int(m.group(2))
 
 
@@ -67,7 +69,7 @@ def available_versions() -> list[str]:
 
 
 def closest_version(v: str | None) -> str:
-    """Araçtan gelen '4.7.3' gibi sürümü elimizdeki en yakın metadata'ya eşler."""
+    """Maps a version from the vehicle such as '4.7.3' to the closest metadata we have."""
     avail = available_versions()
     if not v:
         return DEFAULT_VERSION if DEFAULT_VERSION in avail else avail[-1]
@@ -85,8 +87,8 @@ def metadata(version: str) -> dict:
 
 
 def to_version(name: str, value: float, version: str) -> tuple[str, float]:
-    """Adı ve birimi hedef sürüme çevirir. Her iki yönde: yeni ad eski sürüme, eski ad (kullanıcı özel
-    parametresi, ör. RTL_ALT cm) yeni sürüme (RTL_ALT_M m)."""
+    """Translates name and unit to the target version. Both ways: a new name to an old version, an old name (custom
+    user parameter, e.g. RTL_ALT cm) to the new version (RTL_ALT_M m)."""
     for canon, old, before, factor in RENAMES:
         if name == canon and _vt(version) < _vt(before):
             return old, value * factor
@@ -96,27 +98,27 @@ def to_version(name: str, value: float, version: str) -> tuple[str, float]:
 
 
 def validate(name: str, value: float, version: str) -> list[dict]:
-    """Parametre bu sürümde var mı, değer makul mü?
+    """Does the parameter exist in this version and is the value sensible?
 
-    level="error": parametre bu sürümde yok (yazılamaz / isim yanlış).
-    level="soft" : metadata'daki önerilen aralık/seçenek dışında. ArduPilot belgelerindeki
-                   aralıklar tavsiye niteliğindedir (ör. ATC_RAT_YAW_FLTE varsayılanı 2.5
-                   iken belge aralığı 5-50), bu yüzden yazmayı engellemez.
+    level="error": the parameter does not exist in this version (cannot be written / wrong name).
+    level="soft" : outside the recommended range/options in the metadata. The ranges in the ArduPilot
+                   documentation are advisory (e.g. ATC_RAT_YAW_FLTE defaults to 2.5
+                   while the documented range is 5-50), so this does not block writing.
     """
     meta = metadata(version).get(name)
     if meta is None:
-        return [{"level": "error", "msg": f"{name} ArduCopter {version} parametre listesinde yok"}]
+        return [{"level": "error", "msg": _("{name} is not in the ArduCopter {version} parameter list", name=name, version=version)}]
     issues = []
     if "r" in meta:
         lo, hi = meta["r"]
         if not lo <= value <= hi:
-            issues.append({"level": "soft", "msg": f"önerilen aralık dışında [{lo:g}, {hi:g}]"})
+            issues.append({"level": "soft", "msg": _("outside the recommended range [{lo:g}, {hi:g}]", lo=lo, hi=hi)})
     elif "v" in meta and float(value).is_integer() and str(int(value)) not in meta["v"]:
-        issues.append({"level": "soft", "msg": "listelenen seçeneklerden biri değil"})
+        issues.append({"level": "soft", "msg": _("not one of the listed options")})
     if "b" in meta and float(value).is_integer():
         allowed = sum(1 << int(b) for b in meta["b"])
         if int(value) & ~allowed:
-            issues.append({"level": "soft", "msg": "tanımsız bit içeriyor"})
+            issues.append({"level": "soft", "msg": _("contains undefined bits")})
     return issues
 
 

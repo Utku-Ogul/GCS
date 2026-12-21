@@ -1,18 +1,18 @@
-# Multikopter sınıfları (ArduCopter 4.7). typical = kaynaklarda görülen aralıklar [min, max];
-# kaynağı olmayan anahtar yazılmadı. apply = parts/ veya research/ içindeki preset id'leri.
-# FPV KV/motor aralıkları: oscarliang.com/table-prop-motor-lipo-weight (dry_weight_g = bataryasız).
-# Filtre önerileri: ardupilot.org/copter/docs/setting-up-for-tuning.html
+# Multicopter classes (ArduCopter 4.7). typical = ranges seen in the sources [min, max];
+# keys without a source were left out. apply = preset ids in parts/ or research/.
+# FPV KV/motor ranges: oscarliang.com/table-prop-motor-lipo-weight (dry_weight_g = without battery).
+# Filter recommendations: ardupilot.org/copter/docs/setting-up-for-tuning.html
 #   (INS_GYRO_FILTER 5"=80 Hz, 10"=40 Hz, 20"+=20 Hz; MOT_THST_EXPO 5"=0.55, 10"=0.65, 20"+=0.75)
 presets:
   - id: cinewhoop_3in
-    name: "2.5-3\" cinewhoop / kanallı (ducted)"
-    description: "Kanallı pervaneli, darbeye dayanıklı küçük kopter; kapalı alan ve yakın çekim sinematik çekimler için."
+    name: "2.5-3\" cinewhoop / ducted"
+    description: "Small impact-resistant copter with ducted propellers; for indoor and close-up cinematic shots."
     typical:
       prop_in: [2.5, 3]
       wheelbase_mm: [120, 150]
       cells: [4, 6]
       motor_kv: [2500, 4000]
-      motor_stator: "1404-1506 (3\" için 2004'e kadar)"
+      motor_stator: "1404-1506 (up to 2004 for 3\")"
       dry_weight_g: [140, 300]
     apply:
       propeller: gemfan_d76_5
@@ -20,7 +20,7 @@ presets:
       esc: speedybee_bls_35a_mini_v2
       battery: tattu_rline4_4s_850_130c
     frame_values: {frame_class: 1, frame_type: 12}
-    notes: "BetaFlight motor sırası -> FRAME_TYPE 12. Kanal içinde 5 kanatlı pervane yüksek frekanslı titreşim üretir: çift yönlü DShot + RPM harmonik notch önerilir (BLHeli_S ise Bluejay). Gaz tabanlı notch yedek seçenek. Küçük kopterde INS_GYRO_FILTER 5\" değerinden (80 Hz) aşağı inmeyin."
+    notes: "BetaFlight motor order -> FRAME_TYPE 12. A 5-blade propeller in a duct produces high-frequency vibration: bidirectional DShot + RPM harmonic notch recommended (Bluejay for BLHeli_S). A throttle-based notch is the fallback. On a small copter do not go below the 5\" INS_GYRO_FILTER value (80 Hz)."
     sources:
       - https://oscarliang.com/table-prop-motor-lipo-weight
       - https://oscarliang.com/fpv-drone-frames/
@@ -28,8 +28,8 @@ presets:
       - https://ardupilot.org/copter/docs/common-imu-notch-filtering.html
 
   - id: toothpick_35in
-    name: "3.5\" toothpick / mikro freestyle"
-    description: "Hafif, açık pervaneli mikro FPV; park freestyle ve 250 g sınırına yakın yapılar için."
+    name: "3.5\" toothpick / micro freestyle"
+    description: "Light micro FPV with open propellers; for park freestyle and builds close to the 250 g limit."
     typical:
       prop_in: [3, 3.5]
       wheelbase_mm: [120, 180]
@@ -43,15 +43,15 @@ presets:
       esc: speedybee_bls_35a_mini_v2
       battery: tattu_rline_4s_650_95c
     frame_values: {frame_class: 1, frame_type: 12}
-    notes: "FRAME_TYPE 12 (BF sırası). 1404 motorların kutup sayısı bayilerde çelişkili; notch için MOT/ESC kutup değerini doğrulayın (SERVO_BLH_POLES). Hafif yapıda MOT_SPIN_MIN'i düşük tutun ama motor senkron kaybı olmamalı."
+    notes: "FRAME_TYPE 12 (BF order). Dealers disagree on the pole count of 1404 motors; verify the MOT/ESC pole value for the notch (SERVO_BLH_POLES). On a light build keep MOT_SPIN_MIN low, but the motors must not lose sync."
     sources:
       - https://oscarliang.com/table-prop-motor-lipo-weight
       - https://oscarliang.com/fpv-drone-frames/
       - https://ardupilot.org/copter/docs/common-dshot-escs.html
 
   - id: fpv_5in
-    name: "5\" FPV freestyle / yarış"
-    description: "En yaygın FPV sınıfı; freestyle, yarış ve hızlı manevra için."
+    name: "5\" FPV freestyle / racing"
+    description: "The most common FPV class; for freestyle, racing and fast manoeuvres."
     typical:
       prop_in: [5, 5.1]
       wheelbase_mm: [180, 220]
@@ -65,7 +65,7 @@ presets:
       motor: iflight_xing2_2207_1855
       esc: tmotor_f55a_pro2_am32
       battery: tattu_rline4_6s_1300_130c
-    notes: "BF sırası -> FRAME_TYPE 12 (props-out ise 18). 6S'te ~1700-2100KV, 4S'te ~2300-3000KV. Çift yönlü DShot + harmonik notch (INS_HNTCH_MODE=3, ESC RPM) şiddetle önerilir. Başlangıç INS_GYRO_FILTER 80 Hz, MOT_THST_EXPO 0.55."
+    notes: "BF order -> FRAME_TYPE 12 (18 for props-out). ~1700-2100KV on 6S, ~2300-3000KV on 4S. Bidirectional DShot + harmonic notch (INS_HNTCH_MODE=3, ESC RPM) strongly recommended. Start with INS_GYRO_FILTER 80 Hz, MOT_THST_EXPO 0.55."
     sources:
       - https://oscarliang.com/table-prop-motor-lipo-weight
       - https://oscarliang.com/fpv-drone-frames/
@@ -73,8 +73,8 @@ presets:
       - https://ardupilot.org/copter/docs/common-imu-notch-filtering.html
 
   - id: fpv_7in_lr
-    name: "7\" uzun menzil FPV"
-    description: "Verimli pervane ve büyük bataryayla uzun menzil / dağ (mountain surfing) uçuşları için FPV kopter."
+    name: "7\" long range FPV"
+    description: "FPV copter for long-range / mountain surfing flights with efficient propellers and a large battery."
     typical:
       prop_in: [7, 7]
       cells: [6, 6]
@@ -87,7 +87,7 @@ presets:
       motor: brotherhobby_avenger_2806_5_1300
       esc: holybro_tekko32_f4_50a_am32
       battery: liion_p42a_6s1p
-    notes: "FRAME_TYPE 12. Gövde 280+ mm. Li-Ion paketlerde BATT_FS_VOLTSRC=1 (sag telafisi) ve düşük hücre min (≈3.0V) kullanın. GPS + RTL failsafe kurun. INS_GYRO_FILTER: wiki önerisi 5\"=80 Hz, 10\"=40 Hz; 7\" için arada seçin. Bidir DShot ile harmonik notch önerilir. Alternatif LiPo: tattu_rline_6s_2200_95c / tattu_rline5_6s_1800_150c."
+    notes: "FRAME_TYPE 12. Frame 280+ mm. With Li-Ion packs use BATT_FS_VOLTSRC=1 (sag compensation) and a low cell min (≈3.0V). Set up GPS + RTL failsafe. INS_GYRO_FILTER: wiki recommends 5\"=80 Hz, 10\"=40 Hz; pick a value in between for 7\". Harmonic notch with bidir DShot recommended. LiPo alternatives: tattu_rline_6s_2200_95c / tattu_rline5_6s_1800_150c."
     sources:
       - https://oscarliang.com/table-prop-motor-lipo-weight
       - https://oscarliang.com/fpv-drone-frames/
@@ -95,8 +95,8 @@ presets:
       - https://www.getfpv.com/tattu-r-line-22-2v-2200mah-6s-95c-lipo-battery-xt60.html
 
   - id: fpv_8_9in_lr
-    name: "8-9\" orta-uzun menzil / sinelifter"
-    description: "Daha ağır kamera veya Li-Ion paket taşıyan uzun menzil FPV ve hafif sinelifter yapıları."
+    name: "8-9\" mid/long range / cinelifter"
+    description: "Long-range FPV and light cinelifter builds carrying a heavier camera or a Li-Ion pack."
     typical:
       prop_in: [8, 9]
       cells: [6, 6]
@@ -108,15 +108,15 @@ presets:
       esc: holybro_tekko32_f4_metal_65a_am32
       battery: liion_p42a_6s2p
     frame_values: {frame_class: 1, frame_type: 12}
-    notes: "FRAME_TYPE 12 (BF sırası) ya da ArduPilot X (1) — kabloya göre. Pervane büyüdükçe INS_GYRO_FILTER düşer (wiki: 5\"=80 Hz, 10\"=40 Hz). 9\" alternatif pervane: masterairscrew_9x4.5_mr."
+    notes: "FRAME_TYPE 12 (BF order) or ArduPilot X (1) — depending on the wiring. INS_GYRO_FILTER drops as the propeller grows (wiki: 5\"=80 Hz, 10\"=40 Hz). Alternative 9\" propeller: masterairscrew_9x4.5_mr."
     sources:
       - https://oscarliang.com/table-prop-motor-lipo-weight
       - https://ardupilot.org/copter/docs/setting-up-for-tuning.html
       - https://www.getfpv.com/commercial-industry-drones/cinematography-drones/gemfan-cl-cinelifter-8040-3-blade-propeller-set-of-2-reinforced-polycarbonate.html
 
   - id: fpv_10in_lr
-    name: "10\" uzun menzil FPV"
-    description: "3110-3115 motorlu büyük FPV; uzun menzil ve ağır yük taşıyan FPV görevleri."
+    name: "10\" long range FPV"
+    description: "Large FPV with 3110-3115 motors; long-range and heavy-payload FPV missions."
     typical:
       prop_in: [10, 10]
       cells: [6, 12]
@@ -128,15 +128,15 @@ presets:
       esc: holybro_tekko32_f4_metal_65a_am32
       battery: liion_p42a_6s2p
     frame_values: {frame_class: 1, frame_type: 12}
-    notes: "6S'te ~900KV, 12S'te ~450KV (12S için 8S+ 4in1 yetmez, tekli HV ESC gerekir). Başlangıç INS_GYRO_FILTER 40 Hz, MOT_THST_EXPO 0.65, ATC_ACC_R/P_MAX 1100, ATC_ACC_Y_MAX 200."
+    notes: "~900KV on 6S, ~450KV on 12S (an 8S+ 4in1 is not enough for 12S, single HV ESCs are needed). Start with INS_GYRO_FILTER 40 Hz, MOT_THST_EXPO 0.65, ATC_ACC_R/P_MAX 1100, ATC_ACC_Y_MAX 200."
     sources:
       - https://oscarliang.com/table-prop-motor-lipo-weight
       - https://ardupilot.org/copter/docs/setting-up-for-tuning.html
       - https://uav-en.tmotor.com/2026/fpv-motor_0126/1338.html
 
   - id: dev_quad_10in
-    name: "10\" geliştirme / eğitim quad (X500 sınıfı)"
-    description: "PX4/ArduPilot geliştirme, eğitim ve hafif yük (≈1 kg) testleri için 450-500 mm quad."
+    name: "10\" development / training quad (X500 class)"
+    description: "450-500 mm quad for PX4/ArduPilot development, training and light payload (≈1 kg) tests."
     typical:
       prop_in: [10, 10]
       wheelbase_mm: [450, 500]
@@ -152,28 +152,28 @@ presets:
       motor: holybro_2216_kv920
       esc: holybro_blheli_s_20a
       battery: lipo_4s_5200
-    notes: "ArduPilot X sırası (FRAME_TYPE 1). BLHeli_S ESC: DShot300, bidir yok -> gaz tabanlı harmonik notch (INS_HNTCH_MODE=1). Başlangıç INS_GYRO_FILTER 40 Hz, MOT_THST_EXPO 0.65. Uçuş süresi: 5000 mAh ile yüksüz hover ~18 dk (Holybro)."
+    notes: "ArduPilot X order (FRAME_TYPE 1). BLHeli_S ESC: DShot300, no bidir -> throttle-based harmonic notch (INS_HNTCH_MODE=1). Start with INS_GYRO_FILTER 40 Hz, MOT_THST_EXPO 0.65. Flight time: ~18 min hover without payload on 5000 mAh (Holybro)."
     sources:
       - https://docs.holybro.com/drone-development-kit/px4-development-kit-x500v2
       - https://ardupilot.org/copter/docs/setting-up-for-tuning.html
       - https://www.dji.com/downloads/products/flame-wheel-arf
 
   - id: mapping_quad_13in
-    name: "12-13\" haritalama / inceleme quad (Tarot 650 sınıfı)"
-    description: "Kamera/gimbal taşıyan orta boy quad; haritalama, inceleme ve uzun hover uçuşları."
+    name: "12-13\" mapping / inspection quad (Tarot 650 class)"
+    description: "Mid-size quad carrying a camera/gimbal; mapping, inspection and long hover flights."
     typical:
       prop_in: [11, 13]
       wheelbase_mm: [600, 695]
       cells: [3, 4]
       motor_kv: [620, 620]
-      motor_stator: "4006 (6S için 4008/4114 düşük KV)"
+      motor_stator: "4006 (4008/4114 low KV for 6S)"
     apply:
       frame: tarot_650_sport
       propeller: tmotor_p13x4.4
       motor: tarot_4006_620
       esc: hobbywing_xrotor_pro_40a
       battery: lipo_4s_5200
-    notes: "PWM ESC'lerde gaz kalibrasyonu yapın. Wiki: 10\" -> INS_GYRO_FILTER 40 Hz / MOT_THST_EXPO 0.65; 20\" -> 20 Hz / 0.75; 13\" arada. Tarot 680 Pro hexa versiyonu: tarot_680_pro (FRAME_CLASS 2)."
+    notes: "Calibrate the throttle on PWM ESCs. Wiki: 10\" -> INS_GYRO_FILTER 40 Hz / MOT_THST_EXPO 0.65; 20\" -> 20 Hz / 0.75; 13\" in between. Hexa version, Tarot 680 Pro: tarot_680_pro (FRAME_CLASS 2)."
     sources:
       - https://www.getfpv.com/tarot-650-sport-quadcopter-with-retractable-landing-gear.html
       - https://www.readymaderc.com/products/details/86705-tarot-4006-620kv-multicopter-brushless-motor-tl68p02
@@ -181,8 +181,8 @@ presets:
       - https://ardupilot.org/copter/docs/setting-up-for-tuning.html
 
   - id: industrial_quad_15in
-    name: "15-18\" endüstriyel quad (Holybro X650 sınıfı)"
-    description: "6S, MN4014/MN5008 sınıfı motorlu endüstriyel quad; 3-4 kg yük, uzun süre hover, sensör entegrasyonu."
+    name: "15-18\" industrial quad (Holybro X650 class)"
+    description: "6S industrial quad with MN4014/MN5008 class motors; 3-4 kg payload, long hover, sensor integration."
     typical:
       prop_in: [15, 18]
       wheelbase_mm: [610, 650]
@@ -198,7 +198,7 @@ presets:
       motor: tmotor_mn4014_kv330
       esc: hobbywing_xrotor_pro_40a
       battery: lipo_6s_10000
-    notes: "X650: boş 2000 g, önerilen max kalkış 6300 g, 6S 10000 mAh ile yüksüz hover ~30 dk. T-Motor motor -> tmotor_curve. INS_GYRO_FILTER wiki önerisi 10\"=40 Hz ile 20\"=20 Hz arasında. 18\" için: tmotor_mn5008_kv340 + tmotor_cf_18x6.1."
+    notes: "X650: empty 2000 g, recommended max takeoff 6300 g, ~30 min hover without payload on 6S 10000 mAh. T-Motor motors -> tmotor_curve. INS_GYRO_FILTER wiki recommendation is between 10\"=40 Hz and 20\"=20 Hz. For 18\": tmotor_mn5008_kv340 + tmotor_cf_18x6.1."
     sources:
       - https://docs.holybro.com/drone-development-kit/x650-development-kit/overview
       - https://holybro.com/products/x650-development-kit
@@ -206,28 +206,28 @@ presets:
       - https://ardupilot.org/copter/docs/setting-up-for-tuning.html
 
   - id: heavy_hexa_20in
-    name: "18-22\" ağır yük hexa"
-    description: "Kargo, kablolu (tethered) uçuş ve ağır sensör taşıma için motor yedekliliği olan hexa."
+    name: "18-22\" heavy-lift hexa"
+    description: "Hexa with motor redundancy for cargo, tethered flight and heavy sensor payloads."
     typical:
       prop_in: [20, 21]
       cells: [6, 12]
       motor_kv: [170, 320]
-      motor_stator: "MN601-S (60 mm sınıf) / MN501-S"
+      motor_stator: "MN601-S (60 mm class) / MN501-S"
     apply:
       frame: generic_hexa_x
       propeller: tmotor_p20x6
       motor: tmotor_mn601s_kv170
       esc: tmotor_flame_60a_12s
       battery: tattu_pro_12s_22000_25c
-    notes: "FRAME_CLASS 2. 20\"+ için INS_GYRO_FILTER 20 Hz, MOT_THST_EXPO 0.75, ATC_ACC_R/P_MAX 500, ATC_ACC_Y_MAX 100. Flame ESC gaz kalibrasyonu gerekir. Alternatif çerçeve: tarot_x6."
+    notes: "FRAME_CLASS 2. For 20\"+ INS_GYRO_FILTER 20 Hz, MOT_THST_EXPO 0.75, ATC_ACC_R/P_MAX 500, ATC_ACC_Y_MAX 100. Flame ESCs need throttle calibration. Alternative frame: tarot_x6."
     sources:
       - https://store.tmotor.com/product/mn601-s-kv320-motor-navigator-type.html
       - https://ardupilot.org/copter/docs/setting-up-for-tuning.html
       - https://grepow.com/uav-battery/tattu-pro-12s-22000mah-44-4v-25c-lipo-smart-drone-battery.html
 
   - id: heavy_octo_28in
-    name: "22-28\" ağır yük octo / X8 koaksiyel"
-    description: "12S, U8 sınıfı motorlu octo veya koaksiyel X8; ağır kamera/LiDAR ve kargo."
+    name: "22-28\" heavy-lift octo / coaxial X8"
+    description: "12S octo or coaxial X8 with U8 class motors; heavy camera/LiDAR and cargo."
     typical:
       prop_in: [22, 28]
       cells: [12, 12]
@@ -239,15 +239,15 @@ presets:
       motor: tmotor_u8ii_kv100
       esc: tmotor_alpha_60a_12s
       battery: tattu_pro_12s_22000_25c
-    notes: "Koaksiyel X8 = FRAME_CLASS 4; düz octo = FRAME_CLASS 3 (tarot_x8). 30\" civarı için ATC_ACC_R/P_MAX 200, ATC_ACC_Y_MAX 90, INS_GYRO_FILTER 20 Hz. Alpha ESC sabit gaz aralığı (kalibrasyon yok)."
+    notes: "Coaxial X8 = FRAME_CLASS 4; flat octo = FRAME_CLASS 3 (tarot_x8). Around 30\" use ATC_ACC_R/P_MAX 200, ATC_ACC_Y_MAX 90, INS_GYRO_FILTER 20 Hz. Alpha ESCs have a fixed throttle range (no calibration)."
     sources:
       - https://www.ligpower.com/product/u8-v2-u-efficiency-kv100.html
       - https://ardupilot.org/copter/docs/setting-up-for-tuning.html
       - https://ardupilot.org/copter/docs/connect-escs-and-motors.html
 
   - id: agri_sprayer_30in
-    name: "30\"+ tarım ilaçlama (hexa/octo, 12-14S)"
-    description: "Sıvı tanklı tarım ilaçlama dronu; entegre motor+ESC+pervane güç sistemleriyle."
+    name: "30\"+ crop spraying (hexa/octo, 12-14S)"
+    description: "Agricultural spraying drone with a liquid tank; uses integrated motor+ESC+propeller power systems."
     typical:
       prop_in: [24, 43]
       cells: [12, 14]
@@ -259,7 +259,7 @@ presets:
       motor: hobbywing_x8108_100
       esc: hobbywing_x8108_esc
       battery: tattu3_14s_28000_25c_hv
-    notes: "Hobbywing entegre sistemler PWM, sabit aralık (X8: 1100-1940 µs, X6/X9: 1050-1950 µs) -> MOT_PWM_MIN/MAX buna göre, kalibrasyon yok. X8 12S'e göre; 14S batarya için X6 Plus G2 / X9 Plus G2L kullanın (12-14S). 20\"+ için INS_GYRO_FILTER 20 Hz."
+    notes: "Hobbywing integrated systems use PWM with a fixed range (X8: 1100-1940 µs, X6/X9: 1050-1950 µs) -> set MOT_PWM_MIN/MAX accordingly, no calibration. The X8 is for 12S; for a 14S battery use X6 Plus G2 / X9 Plus G2L (12-14S). For 20\"+ INS_GYRO_FILTER 20 Hz."
     sources:
       - https://www.hobbywing.com/en/products/xrotor-x8108
       - https://www.hobbywing.com/en/products/x6-plus-g2
@@ -267,22 +267,22 @@ presets:
       - https://www.grepow.com/uav-battery/tattu-3-0-14s-28000mah-53-2v-25c-lipo-smart-drone-battery.html
 
   - id: y6_coax
-    name: "Y6 koaksiyel (3 kol, 6 motor)"
-    description: "Üç kolda üst-alt motor çiftleri; kompakt gövde ve öne açık kamera görüşü, motor yedekliliği sınırlı."
+    name: "Y6 coaxial (3 arms, 6 motors)"
+    description: "Upper/lower motor pairs on three arms; compact frame and a clear forward camera view, limited motor redundancy."
     apply:
       frame: generic_y6
     frame_values: {frame_class: 5, frame_type: 10}
-    notes: "FRAME_CLASS 5; FRAME_TYPE 10 = Y6B, 11 = Y6F. Motor sırası şemaya göre bağlanmalı."
+    notes: "FRAME_CLASS 5; FRAME_TYPE 10 = Y6B, 11 = Y6F. The motor order must follow the diagram."
     sources:
       - https://ardupilot.org/copter/docs/connect-escs-and-motors.html
       - https://github.com/ArduPilot/ardupilot/blob/Copter-4.7.3/libraries/AP_Motors/AP_MotorsMatrix.cpp#L1196
 
   - id: tricopter
-    name: "Tricopter (Y3, kuyruk servosu)"
-    description: "Üç motor ve yaw için yatan kuyruk servosu; hobi/deneysel yapı, ileri uçuşta akıcı yaw."
+    name: "Tricopter (Y3, tail servo)"
+    description: "Three motors and a tilting tail servo for yaw; hobby/experimental build, smooth yaw in forward flight."
     apply:
       frame: generic_tricopter
     frame_values: {frame_class: 7}
-    notes: "FRAME_CLASS 7. Kuyruk servosu varsayılan SERVO7 (fonksiyon 39); başka kanala taşırsanız SERVOx_MIN/MAX/TRIM/REVERSED ayarlayın. MOT_YAW_SV_ANGLE varsayılan 30°."
+    notes: "FRAME_CLASS 7. The tail servo defaults to SERVO7 (function 39); if you move it to another channel set SERVOx_MIN/MAX/TRIM/REVERSED. MOT_YAW_SV_ANGLE defaults to 30°."
     sources:
       - https://ardupilot.org/copter/docs/tricopter.html

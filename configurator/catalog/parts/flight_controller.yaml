@@ -1,33 +1,33 @@
 id: flight_controller
-title: Uçuş Kontrolcüsü
+title: "Flight Controller"
 required: true
 max_instances: 1
 fields:
-  - {id: ports, label: "Seri portlar (etiket=SERIALn)", type: portmap, default: "TELEM1=1, TELEM2=2, GPS1=3, GPS2=4",
-     help: Kart üzerindeki port etiketi ile ArduPilot SERIAL numarası eşlemesi}
-  - {id: iomcu, label: "Ana çıkışlar IO işlemcisinde (MAIN/AUX ayrımı olan kartlar)", type: bool, default: false}
-  - {id: can_ports, label: CAN port sayısı, type: number, default: 0, min: 0, max: 3, step: 1}
-  - {id: motor_outputs, label: PWM/DShot çıkış sayısı (bilgi), type: number, default: null, min: 1, max: 32, step: 1}
-  - {id: bdshot_outputs, label: "Çift yönlü DShot destekli çıkışlar (bilgi, ör. 1-8)", type: text, default: ""}
-  - {id: batt_volt_pin, label: Kart batarya gerilim pini, type: number, default: null, min: -1, max: 127, step: 1}
-  - {id: batt_curr_pin, label: Kart batarya akım pini, type: number, default: null, min: -1, max: 127, step: 1}
-  - {id: board_volt_mult, label: "Dahili sensör gerilim katsayısı", type: number, default: null, min: 0, max: 100, step: 0.001}
-  - {id: board_amp_pervlt, label: "Dahili sensör akım katsayısı", type: number, default: null, min: 0, max: 500, step: 0.001, unit: A/V}
-  - {id: hwdef, label: ArduPilot hwdef adı (bilgi), type: text, default: ""}
-  # --- gelişmiş (montaj ve kart ayarları)
-  - {id: orientation, label: "Kart montaj yönü", type: select, default: null, advanced: true, param: AHRS_ORIENTATION, options: [
-      {value: 0, label: "Normal (ok ileri)"}, {value: 2, label: "Yaw 90° (sağa)"}, {value: 4, label: "Yaw 180° (geriye)"}, {value: 6, label: "Yaw 270° (sola)"},
+  - {id: ports, label: "Serial ports (label=SERIALn)", type: portmap, default: "TELEM1=1, TELEM2=2, GPS1=3, GPS2=4",
+     help: "Mapping from the port label on the board to the ArduPilot SERIAL number"}
+  - {id: iomcu, label: "Main outputs on the IO processor (boards with separate MAIN/AUX)", type: bool, default: false}
+  - {id: can_ports, label: "Number of CAN ports", type: number, default: 0, min: 0, max: 3, step: 1}
+  - {id: motor_outputs, label: "Number of PWM/DShot outputs (info)", type: number, default: null, min: 1, max: 32, step: 1}
+  - {id: bdshot_outputs, label: "Outputs supporting bidirectional DShot (info, e.g. 1-8)", type: text, default: ""}
+  - {id: batt_volt_pin, label: "Board battery voltage pin", type: number, default: null, min: -1, max: 127, step: 1}
+  - {id: batt_curr_pin, label: "Board battery current pin", type: number, default: null, min: -1, max: 127, step: 1}
+  - {id: board_volt_mult, label: "Built-in sensor voltage multiplier", type: number, default: null, min: 0, max: 100, step: 0.001}
+  - {id: board_amp_pervlt, label: "Built-in sensor current multiplier", type: number, default: null, min: 0, max: 500, step: 0.001, unit: A/V}
+  - {id: hwdef, label: "ArduPilot hwdef name (info)", type: text, default: ""}
+  # --- advanced (mounting and board settings)
+  - {id: orientation, label: "Board mounting orientation", type: select, default: null, advanced: true, param: AHRS_ORIENTATION, options: [
+      {value: 0, label: "Normal (arrow forward)"}, {value: 2, label: "Yaw 90° (right)"}, {value: 4, label: "Yaw 180° (backward)"}, {value: 6, label: "Yaw 270° (left)"},
       {value: 1, label: "Yaw 45°"}, {value: 3, label: "Yaw 135°"}, {value: 5, label: "Yaw 225°"}, {value: 7, label: "Yaw 315°"},
-      {value: 8, label: "Roll 180° (ters)"}, {value: 10, label: "Roll 180° + Yaw 90°"}, {value: 12, label: "Pitch 180°"}, {value: 14, label: "Roll 180° + Yaw 270°"},
-      {value: 100, label: "Özel (AHRS_CUSTOM_*)"}]}
-  - {id: safety_default, label: "Güvenlik düğmesi açılışta", type: select, default: null, advanced: true, param: BRD_SAFETY_DEFLT, options: [
-      {value: 0, label: "Kapalı (düğme yok/kullanılmıyor)"}, {value: 1, label: "Açık (düğmeye basmak gerekir)"}]}
-  - {id: heat_target, label: "IMU ısıtıcı hedefi", type: number, default: null, advanced: true, min: -1, max: 80, step: 1, unit: °C, param: BRD_HEAT_TARG}
-  - {id: fast_sample, label: "Hızlı IMU örnekleme maskesi", type: number, default: null, advanced: true, min: 0, max: 7, step: 1, param: INS_FAST_SAMPLE}
-  - {id: log_backend, label: "Log hedefi", type: bitmask, default: null, advanced: true, param: LOG_BACKEND_TYPE, bits: [
-      {bit: 0, label: "Dosya (SD)"}, {bit: 1, label: MAVLink}, {bit: 2, label: "Blok (flash)"}]}
+      {value: 8, label: "Roll 180° (upside down)"}, {value: 10, label: "Roll 180° + Yaw 90°"}, {value: 12, label: "Pitch 180°"}, {value: 14, label: "Roll 180° + Yaw 270°"},
+      {value: 100, label: "Custom (AHRS_CUSTOM_*)"}]}
+  - {id: safety_default, label: "Safety switch at boot", type: select, default: null, advanced: true, param: BRD_SAFETY_DEFLT, options: [
+      {value: 0, label: "Off (no switch / not used)"}, {value: 1, label: "On (the switch must be pressed)"}]}
+  - {id: heat_target, label: "IMU heater target", type: number, default: null, advanced: true, min: -1, max: 80, step: 1, unit: °C, param: BRD_HEAT_TARG}
+  - {id: fast_sample, label: "Fast IMU sampling mask", type: number, default: null, advanced: true, min: 0, max: 7, step: 1, param: INS_FAST_SAMPLE}
+  - {id: log_backend, label: "Log destination", type: bitmask, default: null, advanced: true, param: LOG_BACKEND_TYPE, bits: [
+      {bit: 0, label: "File (SD)"}, {bit: 1, label: MAVLink}, {bit: 2, label: "Block (flash)"}]}
 presets:
   - id: sitl
-    name: ArduPilot SITL (simülasyon)
+    name: "ArduPilot SITL (simulation)"
     values: {ports: "SERIAL1=1, SERIAL2=2, SERIAL3=3, SERIAL4=4, SERIAL5=5", iomcu: false, can_ports: 0, hwdef: sitl}
     sources: []

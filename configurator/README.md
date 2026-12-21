@@ -1,99 +1,121 @@
-# Parça Yapılandırıcı
+# Parts Configurator
 
-Drona takılan parçaların **özelliklerini** girersiniz (pervane çapı, hücre sayısı, ESC protokolü,
-GPS'in bağlı olduğu port…). Modül bunlardan ArduCopter parametrelerini hesaplar, her birinin
-**hangi parçadan ve neden** geldiğini gösterir, araca yazar ve araçtan geri okuyarak doğrular.
+You enter the **properties** of the parts fitted to a drone (propeller diameter, cell count, ESC protocol,
+the port the GPS is on...). The module calculates the ArduCopter parameters from them, shows
+**which part each value comes from and why**, writes them to the vehicle and verifies them by reading them back.
 
 ```bash
 ./scripts/configurator.sh          # http://127.0.0.1:8080
 ```
 
-## Akış
+## Workflow
 
-1. **Parçaları gir.** Her kart bir parça kategorisi. Şablon seçmek alanları doldurur; istediğiniz
-   alanı değiştirebilir ya da hiç şablon seçmeden elle girebilirsiniz. Opsiyonel parçalar
-   (GPS, RC, telemetri, lidar…) sağ üstteki anahtarla takılır.
-2. **Parametreleri incele.** Sağdaki tablo canlı güncellenir: değer, araçtaki mevcut değer,
-   kaynak parça ve gerekçe. Hatalar (port çakışması, CAN'sız DroneCAN GPS…) yazmayı engeller.
-3. **Araca bağlan ve yaz.** Yazmadan önce araçtaki tüm parametreler `backups/` altına yedeklenir.
-   Araç ARM durumdaysa yazma ve yeniden başlatma reddedilir.
-4. **Yeniden başlat, tekrar yaz.** Bazı parametreler başka bir parametre açılıp araç yeniden
-   başlatılınca görünür (ör. DShot açılınca `SERVO_BLH_*`). Sonuç ekranı bunları "araçta yok"
-   olarak listeler; reboot sonrası aynı yapıyı tekrar yazmak yeterli.
+1. **Enter the parts.** Each card is a part category. Choosing a template fills in the fields; you can change any
+   field, or type everything yourself without a template. Optional parts
+   (GPS, RC, telemetry, lidar...) are switched on at the top right of the card.
+2. **Review the parameters.** The table on the right updates live: value, current value on the vehicle,
+   source part and reason. Errors (port clash, DroneCAN GPS without CAN...) block writing.
+3. **Connect to the vehicle and write.** Before writing, all parameters on the vehicle are backed up to `backups/`.
+   Writing and rebooting are refused while the vehicle is ARMED.
+4. **Reboot, write again.** Some parameters only appear after another one is enabled and the vehicle is
+   rebooted (e.g. `SERVO_BLH_*` once DShot is on). The result screen lists these as "not on the vehicle";
+   writing the same build again after the reboot is enough.
 
-Bağlantı olmadan da çalışır: `.param indir` ile Mission Planner / MAVProxy formatında dosya alınır.
-Yapılar (`builds/*.json`) ada göre kaydedilir; aynı tip dronlar için tekrar kullanılır.
+It also works without a connection: the `.param` download gives a file in Mission Planner / MAVProxy format.
+Builds (`builds/*.json`) are saved by name and can be reused for drones of the same type.
 
-## Bağlantı
+## Language
 
-| Durum | Adres |
+The user interface and the server messages are available in English and Turkish. Switch with the **EN / TR** buttons
+at the top of each page; the choice is stored in the browser.
+
+English is the source language in the code. Turkish translations live in `web/locales/tr.js` (UI and part catalog)
+and `app/locales/tr.py` (server messages). After adding or changing a text run:
+
+```bash
+.venv/bin/python tools/i18n_check.py     # missing/unused translations, leftover Turkish outside the locale files
+```
+
+In JavaScript wrap texts with `tt("Text {x}", { x })`, in Python with `_("Text {x}", x=...)`. Do not call `_()` at
+import time: the language is only known during a request. Mark such constants with `N_()` and translate them when shown.
+
+## Connection
+
+| Situation | Address |
 |---|---|
 | SITL (`scripts/sitl.sh`) | `udpin:0.0.0.0:14551` |
-| Gerçek araç + QGC aynı anda | `scripts/router.sh /dev/ttyACM0` → `udpin:0.0.0.0:14551` |
-| Gerçek araç, QGC kapalı | `/dev/ttyACM0` |
-| SITL doğrudan | `tcp:127.0.0.1:5760` |
+| Real vehicle + QGC at the same time | `scripts/router.sh /dev/ttyACM0` → `udpin:0.0.0.0:14551` |
+| Real vehicle, QGC closed | `/dev/ttyACM0` |
+| SITL directly | `tcp:127.0.0.1:5760` |
 
-Seri port aynı anda yalnız bir programa açılabildiği için QGC ile birlikte kullanımda
-`router.sh` (MAVProxy) bağlantıyı 14550 (QGC) ve 14551 (yapılandırıcı) arasında paylaştırır.
-Yapılandırıcı MAVLink sistem kimliği 254 kullanır (QGC 255).
+Only one program can open a serial port at a time, so for use together with QGC
+`router.sh` (MAVProxy) shares the link between 14550 (QGC) and 14551 (configurator).
+The configurator uses MAVLink system ID 254 (QGC uses 255).
 
-## Yapı
+## Layout
 
 ```
 configurator/
-├── catalog/components.yaml   # parça alanları + şablonlar + başlangıç yapısı  ← parça eklemek burada
+├── catalog/
+│   ├── parts/                # part fields (one file per category)          ← new field here
+│   ├── research/             # part templates with sources, drone types     ← new part here
+│   ├── options.yaml          # flight options
+│   └── starter.yaml          # the build a new user starts from
 ├── app/
-│   ├── rules.py              # özellik -> parametre kuralları                ← yeni kural burada
-│   ├── versions.py           # 4.5/4.6/4.7 isim-birim çevirisi + resmi listeyle doğrulama
-│   ├── vehicle.py            # MAVLink: parametre okuma, doğrulamalı yazma, reboot
-│   ├── catalog.py            # şema yükleme, tip dönüşümü, port eşlemesi
-│   ├── paramfile.py          # .param okuma/yazma
-│   └── main.py               # FastAPI uç noktaları
-├── data/metadata/            # ArduPilot resmi parametre tanımları (tools/build_metadata.py)
-├── web/                      # arayüz (derleme adımı yok)
-├── builds/                   # kayıtlı dron yapıları
-└── backups/                  # yazma öncesi otomatik yedekler (git dışı)
+│   ├── rules.py              # property -> parameter rules                  ← new rule here
+│   ├── versions.py           # 4.5/4.6/4.7 name and unit translation + validation against the official list
+│   ├── vehicle.py            # MAVLink: reading parameters, verified writing, reboot
+│   ├── flight.py  logs.py    # flight data, commands, missions; DataFlash logs
+│   ├── safety.py             # safety rules for commands, missions and web access
+│   ├── catalog.py            # schema loading, type conversion, port mapping
+│   ├── paramfile.py          # reading/writing .param
+│   ├── i18n.py  locales/     # server messages in the user's language
+│   └── main.py               # FastAPI endpoints
+├── data/metadata/            # official ArduPilot parameter definitions (tools/build_metadata.py)
+├── web/                      # user interface (no build step), web/locales: translations
+├── builds/                   # saved drone builds
+└── backups/                  # automatic backups before writing (not in git)
 ```
 
-### Yeni parça eklemek
-`catalog/components.yaml` içinde ilgili kategoriye bir `presets` girdisi ekleyin. Kod değişmez.
+### Adding a part
+Add a `presets` entry to `catalog/research/<category>.yaml`. No code changes. Format: `catalog/SCHEMA.md`.
 
-### Yeni özellik/kural eklemek
-1. Kategoriye bir `fields` girdisi ekleyin (form otomatik oluşur).
-2. `app/rules.py` içinde ilgili `rule_*` fonksiyonunda `b.set(PARAM, değer, kaynak, gerekçe)` çağırın.
-   Parametre adını **4.7 (kanonik)** adıyla yazın; eski sürümlerde adı/birimi farklıysa
-   `versions.py` → `RENAMES` tablosuna ekleyin.
-3. `pytest tests` — tüm şablonlar her sürümün resmi parametre listesine karşı test edilir.
+### Adding a property/rule
+1. Add a `fields` entry to `catalog/parts/<category>.yaml` (the form is generated).
+2. Call `b.set(PARAM, value, source, reason)` in the matching `rule_*` function in `app/rules.py`.
+   Use the **4.7 (canonical)** parameter name; if the name/unit differs in older versions,
+   add it to the `RENAMES` table in `versions.py`.
+3. `pytest tests` — every template is tested against the official parameter list of each version.
 
-### Firmware sürümleri
-Araç bağlıyken sürüm araçtan okunur (`AUTOPILOT_VERSION`), en yakın metadata seçilir.
-Yeni sürüm eklemek: `python tools/build_metadata.py 4.8=stable-4.8.0`.
+### Firmware versions
+When a vehicle is connected its version is read from it (`AUTOPILOT_VERSION`) and the closest metadata is used.
+To add a version: `python tools/build_metadata.py 4.8=stable-4.8.0`.
 
-## Kaynaklar ve sınırlar
+## Sources and limits
 
-- Başlangıç ayarı formülleri (ivme limitleri, gyro filtresi, itki eğrisi, batarya eşikleri)
-  Mission Planner'ın *Initial Parameters* hesaplayıcısıyla aynı matematiği kullanır.
-- Şimdilik yalnız **ArduCopter**. Plane/QuadPlane için `Q_` önekleri ve ayrı kurallar gerekir.
-- Port eşlemeleri ve güç modülü katsayıları şablonlarda örnek değerlerdir; kartınızın ve
-  modülünüzün dökümanından doğrulayın. Analog güç modülü her zaman kalibre edilmelidir.
-- Harmonik notch frekansı (`INS_HNTCH_FREQ/BW`), PID'ler ve hover gazı ilk uçuş logundan
-  ayarlanır. Bu modül güvenli bir başlangıç noktası üretir, AutoTune'un yerini tutmaz.
+- The initial tune formulas (acceleration limits, gyro filter, thrust curve, battery thresholds)
+  use the same maths as Mission Planner's *Initial Parameters* calculator.
+- **ArduCopter** only for now. Plane/QuadPlane would need the `Q_` prefixes and separate rules.
+- Port mappings and power module multipliers in the templates are example values; check them against the
+  documentation of your board and module. An analog power module must always be calibrated.
+- The harmonic notch frequency (`INS_HNTCH_FREQ/BW`), the PIDs and the hover throttle are set from the first
+  flight log. This module gives a safe starting point; it does not replace AutoTune.
 
-## Katalog v2 (parça özellikleri, çoklu parça, özel ayarlar)
+## Catalog v2 (part properties, multiple parts, custom settings)
 
-- **Alan şemaları:** `catalog/parts/<kategori>.yaml` (biçim: `catalog/SCHEMA.md`). Bir alanın `param:` anahtarı varsa
-  değer doğrudan o parametreye yazılır. Yer tutucular: `{n}` örnek no (GPS1/GPS2), `{b}` batarya öneki
-  (BATT / BATT2), `{s}` parçanın bağlı olduğu SERIAL numarası.
-- **Şablonlar:** `catalog/research/<kategori>.yaml` — araştırılmış gerçek parçalar (kaynaklı). Verisi bulunamayan
-  alanlar `need_input` listesindedir: arayüzde sarı işaretlenir, sunucu varsayılanı sessizce kullanmaz.
-  `verify: true` olanlar kaynağı zayıf olanlardır.
-- **Çoklu parça:** GPS, batarya, güç modülü, telemetri, mesafe sensörü 2 adede kadar.
-- **Gelişmiş ayarlar:** her parçada katlanır grup; boş bırakılan alan araca yazılmaz.
-- **Özel parametreler:** her parçada `AD=değer` satırları. Öncelik: özel > alan > türetilmiş kural
-  (ezilen değer not olarak gösterilir). Eski sürümlere ad çevirisi bunlara da uygulanır.
-- **Özel gövde:** Gövde sınıfı "Özel (Lua)" → motor açısı/mesafe/yön/gaz tablosu; `APM/scripts/gcs_frame.lua`
-  üretilir (katsayılar AP_MotorsMatrix::add_motor ile aynı: roll=cos(açı+90°), pitch=cos(açı), CCW=+1, CW=-1).
-  SITL'de Quad-X matrisiyle kalkış/10 m hover doğrulandı.
-- **GPS:** UART / DroneCAN (CAN1/CAN2) / dahili; tip, hız, uydu sistemleri, anten konumu, moving baseline
-  (17/18, 22/23, 25/26) ve ofsetleri, DroneCAN düğüm sabitleme (`GPSn_CAN_OVRIDE`).
-- Özel gövde notları: `catalog/research/custom_frame_notes.md`.
+- **Field schemas:** `catalog/parts/<category>.yaml` (format: `catalog/SCHEMA.md`). If a field has a `param:` key
+  its value is written directly to that parameter. Placeholders: `{n}` instance number (GPS1/GPS2), `{b}` battery
+  prefix (BATT / BATT2), `{s}` number of the SERIAL port the part is on.
+- **Templates:** `catalog/research/<category>.yaml` — researched real parts (with sources). Fields without
+  data are in the `need_input` list: they are marked yellow in the UI and the server never silently uses the default.
+  `verify: true` marks parts with weak sources.
+- **Multiple parts:** up to 2 GPS units, batteries, power modules, telemetry links and distance sensors.
+- **Advanced settings:** a collapsible group in every part; a field left empty is not written to the vehicle.
+- **Custom parameters:** `NAME=value` lines in every part. Priority: custom > field > derived rule
+  (an overridden value is shown as a note). Names from older versions are translated here too.
+- **Custom frame:** frame class "Custom (Lua)" → table of motor angle/distance/direction/throttle;
+  `APM/scripts/gcs_frame.lua` is generated (factors equal AP_MotorsMatrix::add_motor: roll=cos(angle+90°),
+  pitch=cos(angle), CCW=+1, CW=-1). Takeoff and a 10 m hover were verified in SITL with a Quad-X matrix.
+- **GPS:** UART / DroneCAN (CAN1/CAN2) / built-in; type, rate, satellite systems, antenna position, moving baseline
+  (17/18, 22/23, 25/26) and its offsets, DroneCAN node pinning (`GPSn_CAN_OVRIDE`).
+- Notes on custom frames: `catalog/research/custom_frame_notes.md`.

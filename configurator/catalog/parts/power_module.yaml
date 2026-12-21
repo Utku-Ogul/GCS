@@ -1,28 +1,28 @@
 id: power_module
-title: Güç Modülü / Batarya Ölçümü
+title: "Power Module / Battery Monitor"
 required: true
 max_instances: 2
 fields:
-  - {id: monitor, label: Ölçüm tipi, type: select, default: 4, options: [
-      {value: 4, label: Analog gerilim + akım}, {value: 3, label: Yalnız analog gerilim},
-      {value: 21, label: "Dijital I2C (INA226/INA2xx)"}, {value: 8, label: DroneCAN BatteryInfo},
-      {value: 7, label: SMBus akıllı batarya}, {value: 9, label: ESC telemetrisi toplamı},
-      {value: 0, label: Yok}]}
-  - {id: use_board_sensor, label: "Uçuş kontrolcüsünün dahili sensörü (FC katsayılarını kullan)", type: bool, default: false, show_if: {monitor: [3, 4]}}
+  - {id: monitor, label: "Measurement type", type: select, default: 4, options: [
+      {value: 4, label: "Analog voltage + current"}, {value: 3, label: "Analog voltage only"},
+      {value: 21, label: "Digital I2C (INA226/INA2xx)"}, {value: 8, label: DroneCAN BatteryInfo},
+      {value: 7, label: "SMBus smart battery"}, {value: 9, label: "Sum of ESC telemetry"},
+      {value: 0, label: "None"}]}
+  - {id: use_board_sensor, label: "Built-in sensor of the flight controller (use the FC multipliers)", type: bool, default: false, show_if: {monitor: [3, 4]}}
   - {id: volt_mult, label: BATT_VOLT_MULT, type: number, default: null, required: true, min: 0, max: 100, step: 0.001, show_if: {monitor: [3, 4], use_board_sensor: false}}
   - {id: amp_per_volt, label: BATT_AMP_PERVLT, type: number, default: null, min: 0, max: 500, step: 0.001, unit: A/V, show_if: {monitor: 4, use_board_sensor: false}}
-  - {id: amp_offset, label: "BATT_AMP_OFFSET (boş = 0)", type: number, default: null, min: -5, max: 5, step: 0.001, unit: V, show_if: {monitor: 4, use_board_sensor: false}}
-  - {id: volt_pin, label: "Gerilim pini (boş = kart varsayılanı)", type: number, default: null, min: -1, max: 127, step: 1, show_if: {monitor: [3, 4]}}
-  - {id: curr_pin, label: "Akım pini (boş = kart varsayılanı)", type: number, default: null, min: -1, max: 127, step: 1, show_if: {monitor: 4}}
-  - {id: can_port, label: CAN portu, type: select, default: 1, show_if: {monitor: 8}, options: [{value: 1, label: CAN1}, {value: 2, label: CAN2}]}
-  - {id: max_current_a, label: Max akım (bilgi), type: number, default: null, min: 1, max: 1000, step: 1, unit: A}
-  - {id: max_cells, label: Max hücre (bilgi), type: number, default: null, min: 1, max: 24, step: 1}
-  - {id: needs_calibration, label: "Kalibre edilmedi (uyar)", type: bool, default: true, show_if: {monitor: [3, 4]}}
-  # --- gelişmiş
-  - {id: i2c_bus, label: "I2C veri yolu", type: number, default: null, advanced: true, min: 0, max: 3, step: 1, param: "BATT{b}_I2C_BUS", show_if: {monitor: 21}}
-  - {id: i2c_addr, label: "I2C adresi (ondalık)", type: number, default: null, advanced: true, min: 0, max: 127, step: 1, param: "BATT{b}_I2C_ADDR", show_if: {monitor: 21}}
-  - {id: serial_num, label: "DroneCAN batarya kimliği", type: number, default: null, advanced: true, min: -1, max: 255, step: 1, param: "BATT{b}_SERIAL_NUM", show_if: {monitor: 8},
-     help: "Birden fazla CAN güç modülü varsa hangisinin bu batarya olduğunu seçer."}
+  - {id: amp_offset, label: "BATT_AMP_OFFSET (empty = 0)", type: number, default: null, min: -5, max: 5, step: 0.001, unit: V, show_if: {monitor: 4, use_board_sensor: false}}
+  - {id: volt_pin, label: "Voltage pin (empty = board default)", type: number, default: null, min: -1, max: 127, step: 1, show_if: {monitor: [3, 4]}}
+  - {id: curr_pin, label: "Current pin (empty = board default)", type: number, default: null, min: -1, max: 127, step: 1, show_if: {monitor: 4}}
+  - {id: can_port, label: "CAN port", type: select, default: 1, show_if: {monitor: 8}, options: [{value: 1, label: CAN1}, {value: 2, label: CAN2}]}
+  - {id: max_current_a, label: "Max current (info)", type: number, default: null, min: 1, max: 1000, step: 1, unit: A}
+  - {id: max_cells, label: "Max cells (info)", type: number, default: null, min: 1, max: 24, step: 1}
+  - {id: needs_calibration, label: "Not calibrated (warn)", type: bool, default: true, show_if: {monitor: [3, 4]}}
+  # --- advanced
+  - {id: i2c_bus, label: "I2C bus", type: number, default: null, advanced: true, min: 0, max: 3, step: 1, param: "BATT{b}_I2C_BUS", show_if: {monitor: 21}}
+  - {id: i2c_addr, label: "I2C address (decimal)", type: number, default: null, advanced: true, min: 0, max: 127, step: 1, param: "BATT{b}_I2C_ADDR", show_if: {monitor: 21}}
+  - {id: serial_num, label: "DroneCAN battery ID", type: number, default: null, advanced: true, min: -1, max: 255, step: 1, param: "BATT{b}_SERIAL_NUM", show_if: {monitor: 8},
+     help: "If there is more than one CAN power module, selects which one is this battery."}
 presets:
-  - {id: pm_3dr, name: 3DR tipi analog PM (90A), verify: true, notes: "10.1 / 17.0 eski APM/Pixhawk hwdef varsayılanıdır; klon modüllerde farklı olabilir, multimetreyle kalibre edin.", values: {monitor: 4, volt_mult: 10.1, amp_per_volt: 17.0}, sources: []}
-  - {id: sitl_pm, name: SITL (simülasyon), values: {monitor: 4, volt_mult: 10.1, amp_per_volt: 17.0, needs_calibration: false}, sources: []}
+  - {id: pm_3dr, name: 3DR type analog PM (90A), verify: true, notes: "10.1 / 17.0 is the default of the old APM/Pixhawk hwdef; clone modules may differ, calibrate with a multimeter.", values: {monitor: 4, volt_mult: 10.1, amp_per_volt: 17.0}, sources: []}
+  - {id: sitl_pm, name: "SITL (simulation)", values: {monitor: 4, volt_mult: 10.1, amp_per_volt: 17.0, needs_calibration: false}, sources: []}
