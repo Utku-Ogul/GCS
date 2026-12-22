@@ -30,7 +30,8 @@ TURKISH = re.compile(r"[çğıöşüÇĞİÖŞÜ]")
 # Translatable keys in the part catalog (rendered through tt() by the wizard)
 CATALOG_KEYS = {"title", "label", "help", "notes", "description", "hint"}
 CATALOG_FILES = [ROOT / "catalog" / "options.yaml", *sorted((ROOT / "catalog" / "parts").glob("*.yaml")),
-                 *sorted((ROOT / "catalog" / "research").glob("*.yaml"))]
+                 *sorted((ROOT / "catalog" / "research").glob("*.yaml")),
+                 *sorted((ROOT / "catalog" / "extended").glob("*.yaml"))]
 CATALOG_NAMES = {"name", "unit"}      # mostly product names: translated only when the catalog has an entry
 # Files allowed to contain Turkish: the catalogs themselves and the language name
 TURKISH_OK = {WEB / "locales" / "tr.js", APP / "locales" / "tr.py", WEB / "i18n.js",
@@ -38,6 +39,10 @@ TURKISH_OK = {WEB / "locales" / "tr.js", APP / "locales" / "tr.py", WEB / "i18n.
 
 JS_T = re.compile(r"""\b(?:tt|N_)\(\s*(?:"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'|`((?:[^`\\$]|\\.)*)`)\s*[,)]""")
 PY_F = re.compile(r"""\b_\(\s*f["']""")
+
+
+def _yaml(path: Path):
+    return yaml.load(path.read_text(encoding="utf-8"), Loader=getattr(yaml, "CSafeLoader", yaml.SafeLoader))
 
 
 def js_catalog() -> dict[str, str]:
@@ -94,14 +99,14 @@ def web_strings() -> set[str]:
         out |= p.out
     for f in CATALOG_FILES:
         if f.exists():
-            _walk_yaml(yaml.safe_load(f.read_text(encoding="utf-8")), out)
+            _walk_yaml(_yaml(f), out)
     return out
 
 
 def catalog_names() -> set[str]:
     out: set[str] = set()
     for f in CATALOG_FILES:
-        _walk_yaml(yaml.safe_load(f.read_text(encoding="utf-8")), out, CATALOG_NAMES)
+        _walk_yaml(_yaml(f), out, CATALOG_NAMES)
     return out
 
 

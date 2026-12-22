@@ -19,6 +19,23 @@ export function presetValues(cat, presetId) {
   return v;
 }
 
+const MINE = "gcs-my-parts";       // parts the user saved: {category: [{id, name, values}]}, only in this browser
+const SHOWN = 80;                  // rows drawn at once in the part picker
+
+function loadMine() {
+  try { return JSON.parse(localStorage.getItem(MINE)) || {}; } catch { return {}; }
+}
+
+/** Every word of the query must occur in the name, vendor or values ("2207 1950", "gnb 6s 1300"). */
+export function searchPresets(presets, query, vendor) {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  return presets.filter((p) => {
+    if (vendor && p.vendor !== vendor) return false;
+    const text = `${p.name} ${p.vendor || ""} ${Object.values(p.specs || {}).join(" ")} ${p.values?.hwdef || ""}`.toLowerCase();
+    return words.every((w) => text.includes(w));
+  });
+}
+
 /** The whole build: {category: [instance, ...]} */
 export class PartsForm {
   constructor(host, catalog, onChange) {
@@ -30,13 +47,26 @@ export class PartsForm {
     this.only = null;
     this.paramNames = [];
     this.open = new Set();   // "advanced" / "custom parameters" sections left open
+    this.shut = new Set();   // sections open by default that the user closed
+    this.pick = null;        // open part picker: {cat, i, q, vendor}
+    this.derived = [];       // values the server calculated from the label fields
+    const mine = loadMine();
+    for (const c of catalog.categories) c.presets.unshift(...(Array.isArray(mine[c.id]) ? mine[c.id] : []).map((p) => ({ ...p, mine: true })));
     host.addEventListener("toggle", (e) => {
       const k = e.target.dataset?.key;
-      if (k) e.target.open ? this.open.add(k) : this.open.delete(k);
+      if (k) e.target.open ? (this.open.add(k), this.shut.delete(k)) : (this.open.delete(k), this.shut.add(k));
     }, true);
     host.addEventListener("change", (e) => this.onInput(e, true));
     host.addEventListener("input", (e) => this.onInput(e, false));
     host.addEventListener("click", (e) => this.onClick(e));
+    host.addEventListener("keydown", (e) => {
+      if (!this.pick) return;
+      if (e.key === "Escape") { this.closePick(); return; }
+      if (e.key === "Enter" && e.target.dataset?.pickq !== undefined) {
+        e.preventDefault();
+        host.querySelector("[data-choose]:not([data-choose=''])")?.click();
+      }
+    });
   }
 
   cat(id) { return this.catalog.categories.find((c) => c.id === id); }
@@ -59,6 +89,114 @@ export class PartsForm {
     this.host.scrollTop = scroll;
     if (focus && document.getElementById(focus)) document.getElementById(focus).focus();
     for (const svg of this.host.querySelectorAll("svg[data-motors]")) this.drawMotors(svg);
+    this.showDerived();
+  }
+
+  /** Values calculated on the server from the label fields: shown at the field they fill. */
+  setDerived(list) {
+    this.derived = list || [];
+    this.showDerived();
+  }
+
+  showDerived() {
+    for (const el of this.host.querySelectorAll(".derived")) {
+      const box = el.closest(".field");
+      if (el.missing) { box.classList.add("missing"); box.append(el.missing); }     // calculated no longer: required again
+      el.remove();
+    }
+    for (const d of this.derived) {
+      const input = document.getElementById(`f-${d.cat}-${d.i}-${d.field}`);
+      const box = input?.closest(".field");
+      if (!box) continue;
+      const f = this.cat(d.cat).fields.find((x) => x.id === d.field);
+      const opt = f.options?.find((o) => String(o.value) === String(d.value));
+      const note = document.createElement("span");
+      note.missing = box.querySelector(".need");
+      note.missing?.remove();
+      box.classList.remove("missing");
+      note.className = "derived";
+      note.textContent = `${tt("Calculated:")} ${opt ? opt.label : d.value}${f.unit ? ` ${f.unit}` : ""} — ${d.how}`;
+      box.append(note);
+    }
+  }
+
+  // ---------------------------------------------------------------- part picker
+  pickerHTML(cat, i, preset) {
+    const open = this.pick?.cat === cat.id && this.pick.i === i;
+    const button = `<div class="preset-row"><button type="button" class="pick-btn" data-pick="${cat.id}" data-i="${i}" aria-expanded="${open}">
+      <span>${preset ? `${esc(preset.name)}${preset.verify ? " ⚠" : ""}` : tt("No-name part / own values")}</span>
+      <span class="count">${tt("Search {n} parts", { n: cat.presets.length })} ▾</span></button></div>`;
+    if (!open) return button;
+    const vendors = [...new Set(cat.presets.map((p) => p.vendor).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+    return `${button}<div class="picker">
+      <div class="pick-tools"><input type="search" id="pick-q" data-pickq placeholder="${tt("Name, size, KV, cells…")}" value="${esc(this.pick.q)}" autocomplete="off" spellcheck="false">
+        <select data-pickv aria-label="${tt("Manufacturer")}"><option value="">${tt("All manufacturers")}</option>${vendors.map((v) =>
+          `<option ${v === this.pick.vendor ? "selected" : ""}>${esc(v)}</option>`).join("")}</select></div>
+      <div class="pick-list">${this.pickListHTML(cat, preset)}</div></div>`;
+  }
+
+  pickListHTML(cat, preset) {
+    const found = searchPresets(cat.presets, this.pick.q, this.pick.vendor);
+    const row = (p) => `<button type="button" class="pick-item${p.id === preset?.id ? " on" : ""}" data-choose="${esc(p.id)}">
+      <span>${esc(p.name)}${p.verify ? " ⚠" : ""}</span><span class="count">${p.mine ? tt("my part") : p.extended || p.verify ? "" : tt("checked")}</span></button>`;
+    return `<button type="button" class="pick-item own" data-choose="">${tt("No-name part / own values")}</button>
+      ${found.slice(0, SHOWN).map(row).join("")}
+      <p class="help">${found.length > SHOWN ? tt("{n} more — type more of the name", { n: found.length - SHOWN })
+        : found.length ? "" : tt("Nothing found. Choose \"No-name part\" and enter what is on the label.")}</p>`;
+  }
+
+  closePick() {
+    const p = this.pick;
+    this.pick = null;
+    this.render();
+    if (p) this.host.querySelector(`[data-pick="${p.cat}"][data-i="${p.i}"]`)?.focus();
+  }
+
+  choose(id) {
+    const { cat: catId, i } = this.pick;
+    const cat = this.cat(catId);
+    const old = this.components[catId][i];
+    this.components[catId][i] = { ...presetValues(cat, id || null), _overrides: old?._overrides || "" };
+    this.pick = null;
+    this.open.delete(`lbl:${catId}:${i}`);
+    this.shut.delete(`lbl:${catId}:${i}`);
+    if (catId === "flight_controller") this.fixPorts();
+    this.commit(true);
+  }
+
+  saveMine(catId, i) {
+    const cat = this.cat(catId);
+    const name = window.prompt(tt("Name of this part"), "")?.trim();
+    if (!name) return;
+    const { _preset, _overrides, ...values } = structuredClone(this.components[catId][i]);
+    const part = { id: `my_${Date.now().toString(36)}`, name: name.slice(0, 80), values };
+    const mine = loadMine();
+    mine[catId] = [...(Array.isArray(mine[catId]) ? mine[catId] : []), part];
+    try { localStorage.setItem(MINE, JSON.stringify(mine)); } catch { return; }
+    cat.presets.unshift({ ...part, mine: true });
+    this.components[catId][i]._preset = part.id;
+  }
+
+  forgetMine(catId, i) {
+    const cat = this.cat(catId), id = this.components[catId][i]._preset;
+    const mine = loadMine();
+    mine[catId] = (mine[catId] || []).filter((p) => p.id !== id);
+    try { localStorage.setItem(MINE, JSON.stringify(mine)); } catch { return; }
+    cat.presets = cat.presets.filter((p) => p.id !== id);
+    for (const inst of this.components[catId]) if (inst._preset === id) inst._preset = null;     // the values stay
+  }
+
+  /** Fields for what is printed on the part; the server calculates the real fields from them. */
+  labelHTML(cat, i, values, preset) {
+    const fields = cat.fields.filter((f) => f.helper && visible(f, values));
+    if (!fields.length) return "";
+    const key = `lbl:${cat.id}:${i}`;
+    const filled = fields.some((f) => values[f.id] !== null && values[f.id] !== undefined && values[f.id] !== "");
+    const open = this.open.has(key) || ((!preset || filled) && !this.shut.has(key));
+    return `<details class="adv label" data-key="${key}" ${open ? "open" : ""}>
+      <summary>${tt("Calculate from the label or a measurement")}</summary>
+      <p class="help">${tt("Fill in only what you know. The fields above are calculated from it; a value you typed there yourself is kept.")}</p>
+      <div class="fields">${fields.map((f) => this.fieldHTML(cat.id, i, f, values, false)).join("")}</div></details>`;
   }
 
   cardHTML(cat) {
@@ -79,24 +217,24 @@ export class PartsForm {
   instanceHTML(cat, values, i, total) {
     const preset = cat.presets.find((p) => p.id === values._preset);
     const need = new Set(preset?.need_input || []);
-    const fields = cat.fields.filter((f) => visible(f, values) && !f.advanced);
+    const fields = cat.fields.filter((f) => visible(f, values) && !f.advanced && !f.helper);
     const adv = cat.fields.filter((f) => visible(f, values) && f.advanced);
     const advSet = adv.filter((f) => values[f.id] !== null && values[f.id] !== undefined && values[f.id] !== "").length;
     const advKey = `adv:${cat.id}:${i}`;
-    const presetOpts = cat.presets.map((p) =>
-      `<option value="${esc(p.id)}" ${p.id === values._preset ? "selected" : ""}>${esc(p.vendor ? `${p.name}` : p.name)}${p.verify ? " ⚠" : ""}</option>`).join("");
     return `<div class="instance" data-i="${i}">
       ${total > 1 || !cat.required ? `<div class="inst-head"><span>${total > 1 ? `#${i + 1}` : ""}</span>
         <button class="ghost small danger" data-remove="${cat.id}" data-i="${i}" title="${tt("Remove this part")}">${tt("Remove")}</button></div>` : ""}
-      <div class="preset-row"><select data-preset="${cat.id}" data-i="${i}">
-        <option value="">${tt("— Choose a template or enter manually —")}</option>${presetOpts}</select></div>
+      ${this.pickerHTML(cat, i, preset)}
       ${preset ? this.presetInfoHTML(preset) : ""}
       <div class="fields">${fields.map((f) => this.fieldHTML(cat.id, i, f, values, need.has(f.id))).join("")}</div>
+      ${this.labelHTML(cat, i, values, preset)}
       ${adv.length ? `<details class="adv" data-key="${advKey}" ${this.open.has(advKey) ? "open" : ""}>
         <summary>${tt("Advanced settings")} <span class="count">${tt("{n} fields", { n: adv.length })}${advSet ? ` · ${tt("{n} filled in", { n: advSet })}` : ""}</span></summary>
         <p class="help">${tt("Fields left empty are not written to the vehicle; the current value on the vehicle is kept.")}</p>
         <div class="fields">${adv.map((f) => this.fieldHTML(cat.id, i, f, values, need.has(f.id))).join("")}</div></details>` : ""}
       ${this.overridesHTML(cat.id, i, values._overrides || "")}
+      <div class="mine-row">${preset?.mine ? `<button type="button" class="ghost small danger" data-forget="${cat.id}" data-i="${i}">${tt("Delete from my parts")}</button>`
+        : `<button type="button" class="ghost small" data-save="${cat.id}" data-i="${i}">${tt("Save as my part")}</button>`}</div>
     </div>`;
   }
 
@@ -226,11 +364,23 @@ export class PartsForm {
     const t = e.target.closest("button");
     if (!t) return;
     const d = t.dataset;
-    if (d.add) {
+    if (d.pick) {
+      e.preventDefault();
+      if (this.pick?.cat === d.pick && this.pick.i === +d.i) return this.closePick();
+      this.pick = { cat: d.pick, i: +d.i, q: "", vendor: "" };
+      this.render();
+      $("#pick-q").focus();
+      return;
+    }
+    if (d.choose !== undefined) { e.preventDefault(); return this.choose(d.choose); }
+    if (d.save) this.saveMine(d.save, +d.i);
+    else if (d.forget) this.forgetMine(d.forget, +d.i);
+    else if (d.add) {
       const cat = this.cat(d.add);
       (this.components[cat.id] ||= []).push(presetValues(cat, null));
     } else if (d.remove) {
       this.components[d.remove].splice(+d.i, 1);
+      this.pick = null;
     } else if (d.motorAdd) {
       const inst = this.components[d.motorAdd][+d.i];
       (inst.motors ||= []).push({ angle: 0, dist: 1, dir: inst.motors.length % 2 ? "cw" : "ccw", throttle: 1 });
@@ -261,16 +411,16 @@ export class PartsForm {
     if (d.toggle) {
       if (!committed) return;
       const cat = this.cat(d.toggle);
+      this.pick = null;
       this.components[cat.id] = el.checked ? [presetValues(cat, cat.presets[0]?.id)] : [];
       return this.commit(true);
     }
-    if (d.preset !== undefined) {
-      if (!committed) return;
-      const cat = this.cat(d.preset);
-      const old = this.components[cat.id][+d.i];
-      this.components[cat.id][+d.i] = { ...presetValues(cat, el.value || null), _overrides: old?._overrides || "" };
-      if (cat.id === "flight_controller") this.fixPorts();
-      return this.commit(true);
+    if (d.pickq !== undefined || d.pickv !== undefined) {
+      if (d.pickq !== undefined) this.pick.q = el.value; else this.pick.vendor = el.value;
+      const cat = this.cat(this.pick.cat);
+      const id = this.components[cat.id][this.pick.i]._preset;
+      this.host.querySelector(".pick-list").innerHTML = this.pickListHTML(cat, cat.presets.find((p) => p.id === id));
+      return;
     }
     if (d.motor !== undefined) {
       const m = this.inst(el).motors[+d.motor];

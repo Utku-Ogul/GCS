@@ -22,6 +22,10 @@ fields:
      help: "If the motors do not start at output 1 (e.g. AUX1 = 9 on a Cube). With 1 the ArduPilot default is kept."}
   - {id: wheelbase_mm, label: "Wheelbase (info)", type: number, default: null, min: 50, max: 3000, step: 1, unit: mm}
   - {id: auw_g, label: "Takeoff weight (info)", type: number, default: null, min: 50, max: 50000, step: 10, unit: g}
+  - {id: prop_max_in, label: "Largest propeller that fits (info)", type: number, default: null, min: 1, max: 60, step: 0.1, unit: in}
+  # --- from the label: helper fields, turned into the fields above by app/partspec.py
+  - {id: arm_mm, label: "Centre to motor shaft", type: number, default: null, helper: true, min: 25, max: 1500, step: 1, unit: mm, help: "Gives the wheelbase (twice this length)"}
+  - {id: side_mm, label: "Between neighbouring motor shafts", type: number, default: null, helper: true, min: 25, max: 2000, step: 1, unit: mm, help: "Gives the wheelbase of a frame with equally spaced arms"}
   # --- advanced
   - {id: safe_time, label: "Safe disarm time", type: number, default: null, advanced: true, min: 0, max: 5, step: 0.1, unit: s, param: MOT_SAFE_TIME}
 presets:

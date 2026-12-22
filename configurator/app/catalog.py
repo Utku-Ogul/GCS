@@ -1,4 +1,5 @@
-"""Part catalog (v2): field schemas in catalog/parts/*.yaml + templates in catalog/research/*.yaml.
+"""Part catalog (v2): field schemas in catalog/parts/*.yaml + templates in catalog/research/*.yaml (checked by hand)
+and catalog/extended/*.yaml (large lists from product listings, ArduPilot board definitions and documentation).
 
 In a build every category holds an *instance list* (e.g. 2 GPS units, 2 batteries):
     components = {"gps": [{...fields..., "_overrides": "GPS_SAVE_CFG=0"}, {...}], ...}
@@ -21,9 +22,12 @@ ORDER = ["frame", "vtol_frame", "flight_controller", "esc", "motor", "propeller"
          "gps", "rc_receiver", "telemetry", "companion", "rangefinder", "optical_flow"]
 
 
+_Loader = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
+
+
 def _load_yaml(path: Path):
     with open(path, encoding="utf-8") as f:
-        return yaml.safe_load(f) or {}
+        return yaml.load(f, Loader=_Loader) or {}      # nosec B506 - the safe loader, in C where available
 
 
 @lru_cache(maxsize=1)
@@ -34,14 +38,19 @@ def load_catalog() -> dict:
         c["presets"] = c.get("presets") or []
         c.setdefault("max_instances", 1)
         cats[c["id"]] = c
-    # Add the research templates (research data wins if the id already exists)
-    for p in sorted((CATALOG_DIR / "research").glob("*.yaml")):
+    # Add the templates. Research data wins over parts/, an extended entry never replaces a checked one.
+    for p in [*sorted((CATALOG_DIR / "research").glob("*.yaml")), *sorted((CATALOG_DIR / "extended").glob("*.yaml"))]:
+        extended = p.parent.name == "extended"
         cat = cats.get(p.stem)
         if not cat:
             continue
         fields = {f["id"] for f in cat["fields"]}
         by_id = {x["id"]: x for x in cat["presets"]}
         for preset in _load_yaml(p).get("presets") or []:
+            if extended:
+                if preset["id"] in by_id:
+                    continue
+                preset["extended"] = True
             values = preset.get("values") or {}
             preset["values"] = {k: v for k, v in values.items() if k in fields}
             preset["dropped"] = sorted(set(values) - fields)
@@ -88,8 +97,13 @@ def category(cat_id: str) -> dict:
     raise KeyError(cat_id)
 
 
+@lru_cache(maxsize=1)
+def _preset_index() -> dict[tuple[str, str], dict]:
+    return {(c["id"], p["id"]): p for c in load_catalog()["categories"] for p in c["presets"]}
+
+
 def preset(cat_id: str, preset_id: str) -> dict | None:
-    return next((p for p in category(cat_id)["presets"] if p["id"] == preset_id), None)
+    return _preset_index().get((cat_id, preset_id)) if isinstance(preset_id, str) else None
 
 
 # --------------------------------------------------------------------------- normalize

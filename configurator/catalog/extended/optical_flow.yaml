@@ -1,0 +1,8 @@
+# Facts from the ArduPilot documentation and shop listings (source link in each entry).
+# A value the source does not state is left out.
+presets:
+  - {id: ark_flow_mr_dronecan, name: ARK Flow MR (DroneCAN), vendor: ARK, specs: {range: 50 m}, values: {flow_type: 6}, sources: ['https://ardupilot.org/copter/docs/common-arkflow_mr.html']}
+  - {id: holybro_h_flow_dronecan, name: Holybro H-Flow (DroneCAN), vendor: Holybro, specs: {sensor: PAA3905, range: 0.08-30 m}, values: {flow_type: 6}, sources: ['https://holybro.com/products/h-flow']}
+  - {id: mechflow_v1_msp, name: MechFlow V1 (MSP), vendor: MechFlow, values: {flow_type: 7, baud: 115, fxscaler: -800, fyscaler: -800}, sources: ['https://ardupilot.org/copter/docs/common-mechflow-v1.html']}
+  - {id: openmv_cam_optical_flow, name: OpenMV Cam (optical flow), vendor: OpenMV, values: {flow_type: 5, baud: 115}, sources: ['https://ardupilot.org/copter/docs/common-openmv-optflow.html']}
+  - {id: px4flow_i2c, name: PX4FLOW (I2C), vendor: PX4, values: {flow_type: 1}, sources: ['https://ardupilot.org/copter/docs/common-px4flow-overview.html']}
