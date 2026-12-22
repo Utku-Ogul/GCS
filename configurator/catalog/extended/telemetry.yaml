@@ -1,0 +1,9 @@
+# Facts from the ArduPilot documentation and shop listings (source link in each entry).
+# A value the source does not state is left out.
+presets:
+  - {id: blicube_rlink_p900, name: Blicube RLINK P900, vendor: Blicube, values: {protocol: 2, baud: 57, range_km: 60}, sources: ['https://ardupilot.org/copter/docs/common-blicube-rlink.html']}
+  - {id: cuav_pw_link_wifi, name: CUAV PW-Link (WiFi), vendor: CUAV, values: {protocol: 2, baud: 57}, sources: ['https://ardupilot.org/copter/docs/common-cuav-pwlink.html']}
+  - {id: digi_xbee, name: Digi XBee, vendor: Digi, values: {protocol: 2, baud: 230}, sources: ['https://ardupilot.org/copter/docs/common-telemetry-xbee.html']}
+  - {id: esp8266_wifi_module, name: ESP8266 WiFi module, vendor: Espressif, values: {protocol: 2, baud: 921}, sources: ['https://ardupilot.org/copter/docs/common-esp8266-telemetry.html']}
+  - {id: rockblock_iridium_satellite, name: RockBLOCK (Iridium satellite), vendor: Ground Control, values: {protocol: 43}, need_input: [baud], sources: ['https://ardupilot.org/copter/docs/common-telemetry-rockblock.html']}
+  - {id: sky_drones_airlink_lte, name: Sky-Drones AIRLink LTE, vendor: Sky-Drones, values: {protocol: 2, baud: 57}, sources: ['https://ardupilot.org/copter/docs/common-airlink-telemetry.html']}

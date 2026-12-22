@@ -231,6 +231,7 @@ async function generate() {
   }
   if (my !== genSeq) return;
   state.result = r;
+  state.form.setDerived(r.derived);
   renderResult();
 }
 

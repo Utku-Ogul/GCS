@@ -5,12 +5,20 @@ max_instances: 2
 fields:
   - {id: chemistry, label: "Chemistry", type: select, default: lipo, options: [
       {value: lipo, label: "LiPo (4.20 / 3.30 V)"}, {value: lipohv, label: "LiPo HV (4.35 / 3.30 V)"},
-      {value: liion, label: "Li-Ion (4.10 / 2.80 V)"}]}
+      {value: liion, label: "Li-Ion (4.10 / 2.80 V)"},
+      {value: lifepo4, label: "LiFePO4 (3.65 / 2.80 V)"}]}
   - {id: cells, label: "Cell count (S)", type: number, default: null, required: true, min: 1, max: 24, step: 1}
   - {id: capacity_mah, label: "Capacity", type: number, default: null, required: true, min: 100, max: 200000, step: 50, unit: mAh}
   - {id: cell_max_v, label: "Cell max (empty = from chemistry)", type: number, default: null, min: 3, max: 4.5, step: 0.01, unit: V}
   - {id: cell_min_v, label: "Cell min (empty = from chemistry)", type: number, default: null, min: 2.5, max: 4.0, step: 0.01, unit: V}
   - {id: c_rating, label: "C rating (info)", type: number, default: null, min: 1, max: 200, step: 1}
+  # --- from the label: helper fields, turned into the fields above by app/partspec.py
+  - {id: nominal_v, label: "Nominal voltage", type: number, default: null, helper: true, min: 1, max: 110, step: 0.1, unit: V, help: "Gives the cell count: 22.2 V LiPo = 6S"}
+  - {id: energy_wh, label: "Energy", type: number, default: null, helper: true, min: 0.1, max: 20000, step: 0.1, unit: Wh, help: "Gives the capacity when only Wh is printed"}
+  - {id: cell_mah, label: "Capacity of one cell (self-built pack)", type: number, default: null, helper: true, min: 100, max: 100000, step: 10, unit: mAh, help: "The number printed on the 18650/21700 cell"}
+  - {id: parallel, label: "Cells in parallel (P)", type: number, default: null, helper: true, min: 1, max: 40, step: 1}
+  - {id: max_discharge_a, label: "Max continuous current of the pack", type: number, default: null, helper: true, min: 1, max: 2000, step: 1, unit: A, help: "Gives the C rating"}
+  - {id: charge_v, label: "Full charge voltage of the pack", type: number, default: null, helper: true, min: 2, max: 110, step: 0.01, unit: V, help: "For cells with an unusual limit, e.g. semi-solid or 4.45 V LiPo HV"}
   # --- advanced ({b} = BATT or BATT2)
   - {id: low_mah, label: "Remaining capacity for low level", type: number, default: null, advanced: true, min: 0, max: 200000, step: 50, unit: mAh, param: "BATT{b}_LOW_MAH"}
   - {id: crt_mah, label: "Remaining capacity for critical level", type: number, default: null, advanced: true, min: 0, max: 200000, step: 50, unit: mAh, param: "BATT{b}_CRT_MAH"}

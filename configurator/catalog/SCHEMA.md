@@ -52,8 +52,16 @@ Field options:
 - `show_if: {field: value | [values]}` conditional visibility
 - `param: "GPS{n}_RATE_MS"` the field is written directly to this parameter (`{n}` = instance number 1, 2...).
   The name is canonical (ArduCopter 4.7); names in older versions are in RENAMES in `app/versions.py`.
+- `helper: true` the field holds what is printed on the part or measured (22.2 V, 12N14P, 1045). `app/partspec.py`
+  calculates the real fields from it; the rule engine never reads helper fields.
 - `scale: 0.01` factor applied when writing the parameter
 - `default: null` + `required: true` -> the build is invalid until the user enters a value
+
+## Where a template goes
+- `catalog/research/<category>.yaml`: checked by hand, with notes and specifications.
+- `catalog/extended/<category>.yaml`: large lists, one entry per line, facts taken from product listings, the ArduPilot
+  board definitions and the ArduPilot documentation. No `notes`. An id that also exists in `research/` or `parts/` is
+  ignored here. A value the source does not state is left out; two shops that contradict each other also leave it out.
 
 ## Categories and field ids
 The current field lists are in the `fields` section of each `parts/<category>.yaml`.

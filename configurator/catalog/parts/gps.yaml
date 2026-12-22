@@ -13,8 +13,10 @@ fields:
       {value: 5, label: NMEA}, {value: 10, label: Septentrio (SBF)}, {value: 26, label: "Septentrio dual antenna (SBF)"},
       {value: 11, label: Trimble (GSOF)}, {value: 24, label: Unicore NMEA}, {value: 25, label: "Unicore Moving Baseline (UM982 dual antenna)"},
       {value: 9, label: DroneCAN}, {value: 22, label: DroneCAN Moving Baseline BASE}, {value: 23, label: DroneCAN Moving Baseline ROVER},
-      {value: 14, label: "MAVLink (from the companion computer)"}]}
+      {value: 14, label: "MAVLink (from the companion computer)"},
+      {value: 13, label: "Emlid Reach (ERB)"}, {value: 15, label: "NovAtel (NOVA)"}, {value: 8, label: "Swift Navigation (SBP)"}, {value: 20, label: "Allystar"}, {value: 16, label: "Hemisphere NMEA"}, {value: 19, label: MSP}]}
   - {id: baud, label: Baud, type: select, default: 230, show_if: {interface: uart}, options: [
+      {value: 9, label: "9600"}, {value: 19, label: "19200"},
       {value: 38, label: "38400"}, {value: 57, label: "57600"}, {value: 115, label: "115200"},
       {value: 230, label: "230400"}, {value: 460, label: "460800"}, {value: 921, label: "921600"}]}
   - {id: rate_ms, label: "Update rate", type: select, default: null, param: "GPS{n}_RATE_MS", options: [
@@ -31,7 +33,15 @@ fields:
   - {id: pos_x, label: "Antenna position X (forward +)", type: number, default: null, min: -5, max: 5, step: 0.01, unit: m, param: "GPS{n}_POS_X"}
   - {id: pos_y, label: "Antenna position Y (right +)", type: number, default: null, min: -5, max: 5, step: 0.01, unit: m, param: "GPS{n}_POS_Y"}
   - {id: pos_z, label: "Antenna position Z (down +)", type: number, default: null, min: -5, max: 5, step: 0.01, unit: m, param: "GPS{n}_POS_Z"}
+  # --- from the label: helper fields, turned into the fields above by app/partspec.py
+  - {id: chip, label: "Receiver chip", type: select, default: null, helper: true, show_if: {interface: uart}, help: "Printed on the module or in the listing. Gives the receiver type.", options: [
+      {value: ublox, label: "u-blox (M6, M8, M9, M10, F9P, F10, X20)"}, {value: nmea, label: "NMEA only (Quectel, MediaTek, CASIC AT6558, ...)"},
+      {value: um980, label: "Unicore UM980 / UM981 (one antenna)"}, {value: um982, label: "Unicore UM982 (two antennas)"}, {value: mosaic, label: "Septentrio mosaic-X5 / G5 (one antenna)"},
+      {value: mosaic_h, label: "Septentrio mosaic-H (two antennas)"}, {value: trimble, label: "Trimble BD/PX"}, {value: novatel, label: NovAtel OEM}]}
   # --- advanced
+  - {id: compass_orient, label: "Orientation of the external compass", type: select, default: null, advanced: true, param: COMPASS_ORIENT, show_if: {compass: true}, options: [
+      {value: 0, label: "None (arrow forward)"}, {value: 2, label: "Yaw 90°"}, {value: 4, label: "Yaw 180°"}, {value: 6, label: "Yaw 270°"},
+      {value: 8, label: "Roll 180° (upside down)"}, {value: 10, label: "Roll 180° + Yaw 90°"}, {value: 12, label: "Pitch 180°"}, {value: 14, label: "Roll 180° + Yaw 270°"}]}
   - {id: delay_ms, label: "Delay (empty = automatic)", type: number, default: null, advanced: true, min: 0, max: 250, step: 1, unit: ms, param: "GPS{n}_DELAY_MS"}
   - {id: sbas, label: SBAS, type: select, default: null, advanced: true, param: GPS_SBAS_MODE, options: [
       {value: 0, label: "Off"}, {value: 1, label: "On"}, {value: 2, label: "Do not change"}]}

@@ -7,6 +7,9 @@ fields:
       {value: 4, label: "Analog voltage + current"}, {value: 3, label: "Analog voltage only"},
       {value: 21, label: "Digital I2C (INA226/INA2xx)"}, {value: 8, label: DroneCAN BatteryInfo},
       {value: 7, label: "SMBus smart battery"}, {value: 9, label: "Sum of ESC telemetry"},
+      {value: 31, label: "Analog current only"}, {value: 25, label: "Analog voltage + estimated current"}, {value: 10, label: "Sum of the other monitors"},
+      {value: 26, label: "Digital SPI (INA239)"}, {value: 22, label: "Digital I2C (LTC2946)"}, {value: 30, label: "Digital I2C (INA3221)"},
+      {value: 16, label: "SMBus Maxell"}, {value: 19, label: "SMBus Rotoye"}, {value: 13, label: "SMBus SUI, 3 cells"}, {value: 14, label: "SMBus SUI, 6 cells"},
       {value: 0, label: "None"}]}
   - {id: use_board_sensor, label: "Built-in sensor of the flight controller (use the FC multipliers)", type: bool, default: false, show_if: {monitor: [3, 4]}}
   - {id: volt_mult, label: BATT_VOLT_MULT, type: number, default: null, required: true, min: 0, max: 100, step: 0.001, show_if: {monitor: [3, 4], use_board_sensor: false}}
@@ -18,9 +21,21 @@ fields:
   - {id: max_current_a, label: "Max current (info)", type: number, default: null, min: 1, max: 1000, step: 1, unit: A}
   - {id: max_cells, label: "Max cells (info)", type: number, default: null, min: 1, max: 24, step: 1}
   - {id: needs_calibration, label: "Not calibrated (warn)", type: bool, default: true, show_if: {monitor: [3, 4]}}
+  # --- from the label: helper fields, turned into the fields above by app/partspec.py
+  - {id: mv_per_a, label: "Current sensor sensitivity", type: number, default: null, helper: true, min: 0.1, max: 1000, step: 0.1, unit: mV/A, show_if: {monitor: 4, use_board_sensor: false}}
+  - {id: full_scale_a, label: "Current at 3.3 V output", type: number, default: null, helper: true, min: 1, max: 5000, step: 1, unit: A, show_if: {monitor: 4, use_board_sensor: false}, help: "e.g. \"264 A, 3.3 V ADC\""}
+  - {id: bf_current_scale, label: "Betaflight/INAV current scale", type: number, default: null, helper: true, min: 1, max: 10000, step: 1, show_if: {monitor: 4, use_board_sensor: false}, help: "Printed on most 4-in-1 ESC pages as \"current scale\""}
+  - {id: bf_vbat_scale, label: "Betaflight/INAV voltage scale", type: number, default: null, helper: true, min: 10, max: 10000, step: 1, show_if: {monitor: [3, 4], use_board_sensor: false}, help: "Betaflight 110 or INAV 1100 = 11.0"}
+  - {id: divider, label: "Voltage divider", type: text, default: "", helper: true, show_if: {monitor: [3, 4], use_board_sensor: false}, help: "The two resistors, e.g. 1K:20K"}
+  - {id: shown_v, label: "Voltage shown by the autopilot", type: number, default: null, helper: true, min: 0.1, max: 200, step: 0.01, unit: V, show_if: {monitor: [3, 4], use_board_sensor: false}, help: "Calibration: with the multiplier above written to the vehicle"}
+  - {id: real_v, label: "Voltage on the multimeter", type: number, default: null, helper: true, min: 0.1, max: 200, step: 0.01, unit: V, show_if: {monitor: [3, 4], use_board_sensor: false}}
+  - {id: shown_a, label: "Current shown by the autopilot", type: number, default: null, helper: true, min: 0.1, max: 2000, step: 0.1, unit: A, show_if: {monitor: 4, use_board_sensor: false}}
+  - {id: real_a, label: "Current on the clamp meter", type: number, default: null, helper: true, min: 0.1, max: 2000, step: 0.1, unit: A, show_if: {monitor: 4, use_board_sensor: false}}
   # --- advanced
-  - {id: i2c_bus, label: "I2C bus", type: number, default: null, advanced: true, min: 0, max: 3, step: 1, param: "BATT{b}_I2C_BUS", show_if: {monitor: 21}}
-  - {id: i2c_addr, label: "I2C address (decimal)", type: number, default: null, advanced: true, min: 0, max: 127, step: 1, param: "BATT{b}_I2C_ADDR", show_if: {monitor: 21}}
+  - {id: shunt_mohm, label: "Shunt resistor", type: number, default: null, advanced: true, min: 0.01, max: 100, step: 0.01, unit: mΩ, scale: 0.001, param: "BATT{b}_SHUNT", show_if: {monitor: [21, 26]}}
+  - {id: max_amps, label: "Max current of the sensor", type: number, default: null, advanced: true, min: 1, max: 400, step: 1, unit: A, param: "BATT{b}_MAX_AMPS", show_if: {monitor: [21, 26]}}
+  - {id: i2c_bus, label: "I2C bus", type: number, default: null, advanced: true, min: 0, max: 3, step: 1, param: "BATT{b}_I2C_BUS", show_if: {monitor: [21, 22, 30, 7, 16, 19, 13, 14]}}
+  - {id: i2c_addr, label: "I2C address (decimal)", type: number, default: null, advanced: true, min: 0, max: 127, step: 1, param: "BATT{b}_I2C_ADDR", show_if: {monitor: [21, 22, 30]}}
   - {id: serial_num, label: "DroneCAN battery ID", type: number, default: null, advanced: true, min: -1, max: 255, step: 1, param: "BATT{b}_SERIAL_NUM", show_if: {monitor: 8},
      help: "If there is more than one CAN power module, selects which one is this battery."}
 presets:
