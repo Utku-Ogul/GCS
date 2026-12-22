@@ -8,6 +8,7 @@ import { initSecurity } from "./security.js";
 import { initReplay } from "./replay.js";
 import { initTraffic } from "./adsb.js";
 import { Workspace, PRESETS } from "./widgets.js";
+import { POPUP, initWindows, mainAlive } from "./windows.js";
 import { initPlan } from "./plan.js";
 import { initGeo } from "./geo.js";
 import { initPanels } from "./panels.js";
@@ -15,7 +16,7 @@ import { initSettings } from "./settings.js";
 import { initParams } from "./params.js";
 import { initRc } from "./rc.js";
 import { initLogs } from "./logs.js";
-import { U, label as uLabel, fmtU, fmtDist, readSI, toDisp, initUnits } from "./units.js";
+import { U, label as uLabel, fmtU, fmtDist, readSI, toDisp, initUnits, setUnits } from "./units.js";
 translateDom();          // before the panels and units read the page texts
 langSwitch($("#lang"));
 initUnits();
@@ -51,7 +52,8 @@ for (const el of document.querySelectorAll("#panel-src > [data-panel]")) {
 const hooks = { resize: {}, show: {} };
 const ws = new Workspace($("#ws"), defs, (id) => {
   hooks.resize[id]?.();
-});
+}, POPUP);
+const windows = initWindows({ ws, defs, toast, onOut: (id, away) => hooks.out?.[id]?.(away) });
 
 // ======================================================================= HUD
 const hud = $("#hud");
@@ -115,7 +117,7 @@ function drawHUD(t = {}, st = {}) {
     if (h % 5) continue;
     const x = cx + (h - hdg) * pph, hh = ((h % 360) + 360) % 360;
     g.beginPath(); g.moveTo(x, 26); g.lineTo(x, h % 10 ? 21 : 17); g.stroke();
-    if (h % 30 === 0) g.fillText({ 0: "K", 90: "D", 180: "G", 270: "B" }[hh] ?? String(hh), x, 9);
+    if (h % 30 === 0) g.fillText({ 0: tt("N"), 90: tt("E"), 180: tt("S"), 270: tt("W") }[hh] ?? String(hh), x, 9);
   }
   g.restore();
   g.fillStyle = "#000"; g.fillRect(cx - 22, 26, 44, 18); g.fillStyle = "#fff"; g.font = "bold 13px system-ui";
@@ -355,6 +357,11 @@ $("#quick").addEventListener("dblclick", (e) => {
   localStorage.setItem("gcs-quick", JSON.stringify(quickFields));
   renderQuick();
 });
+// Another window of this browser changed the gauges or the units
+window.addEventListener("storage", (e) => {
+  if (e.key === "gcs-quick") { const q = loadJSON("gcs-quick", null); if (Array.isArray(q) && q.every((x) => typeof x === "string")) { quickFields = q; renderQuick(); } }
+  if (e.key === "gcs-units") setUnits(loadJSON("gcs-units", {}) || {});
+});
 
 // ======================================================================= messages, status
 function renderMsgs() {
@@ -437,13 +444,14 @@ document.addEventListener("pointerdown", (e) => {
 });
 $("#btn-panels").onclick = (e) => {
   const render = () => `<div class="h">${tt("Panels (show / hide)")}</div>` + Object.entries(defs).map(([id, d]) =>
-    `<label><input type="checkbox" data-p="${id}" ${ws.isVisible(id) ? "checked" : ""}> ${esc(d.title)}</label>`).join("") +
+    `<label><input type="checkbox" data-p="${id}" ${ws.isVisible(id) || ws.out[id] ? "checked" : ""}> ${esc(d.title)}${ws.out[id] ? ` <span class="away" title="${tt("In a separate window")}">⧉</span>` : ""}</label>`).join("") + windows.menuHtml() +
     `<div class="sep"></div><div class="h">${tt("Send to background")}</div>` + Object.entries(defs).map(([id, d]) =>
     `<button data-bg="${id}">⛶ ${esc(d.title)}</button>`).join("");
   dropdown(e.currentTarget, render(), (ev) => {
-    const p = ev.target.dataset.p, bg = ev.target.dataset.bg;
+    const p = ev.target.dataset.p, bg = ev.target.dataset.bg, w = ev.target.dataset.w;
+    if (w) { windows.menuClick(w); dd.classList.add("hidden"); }
     if (p) ws.setVisible(p, ev.target.checked);
-    if (bg) { ws.dock(bg, "bg"); dd.classList.add("hidden"); }
+    if (bg) { if (ws.out[bg]) windows.back([bg]); ws.dock(bg, "bg"); dd.classList.add("hidden"); }
   });
 };
 $("#btn-layouts").onclick = (e) => {
@@ -614,7 +622,7 @@ let polling = false;
 async function poll() {
   if (polling) return;            // requests must not overlap (slow server / suspended PC)
   polling = true;
-  try { S.st = await api("/api/flight", { timeout: 1000 }); S.lastOk = performance.now(); S.refused = false; }
+  try { S.st = await api(mainAlive() ? "/api/flight" : "/api/flight?observer=1", { timeout: 1000 }); S.lastOk = performance.now(); S.refused = false; }
   catch (e) {
     S.refused = e.status === 423 || e.status === 401;          // the server answers, but we are not admitted
     if (S.refused) { S.st = null; S.lastOk = performance.now(); }
@@ -648,6 +656,7 @@ function renderLink() {
   let msg = "", cls = "warn";
   if (age > 1.5) { msg = `${tt("GCS SERVER UNREACHABLE — the data is")} ${isFinite(age) ? age.toFixed(0) + " " + tt("s") : ""} ${tt("old. Commands are disabled.")}`; cls = "crit"; }
   else if (S.refused) msg = "";
+  else if (!mainAlive()) { msg = tt("The main flight screen is closed: this window alone does not count as an operator"); cls = "crit"; }
   else if (st.connected === false && st.link_age_s != null) { msg = tt("VEHICLE LINK LOST — last data {link_age_s} s ago", { link_age_s: st.link_age_s.toFixed(0) }); cls = "crit"; }
   else if (st.replay) msg = "";
   else if (st.connected && st.signing?.vehicle_signed && !st.signing?.key_stored) {
@@ -686,7 +695,7 @@ $("#sig-pill").onclick = () => settings.open("security");
 
 // Warn if the tab/browser is closed while the vehicle is ARMED (heartbeat stops within ~3 s of closing → GCS failsafe on the vehicle)
 window.addEventListener("beforeunload", (e) => {
-  if (OBSERVER || S.st?.replay) return;
+  if (OBSERVER || POPUP || S.st?.replay) return;
   if (S.st?.armed || params.pendingCount()) { e.preventDefault(); e.returnValue = ""; }   // ARMED or unwritten parameters
 });
 // Refresh at once when the tab comes back from the background; until then the view counts as stale
@@ -701,7 +710,7 @@ function frame() {
 (async function main() {
   loadConn();
   await plan.init();
-  if (["#plan", "#params", "#rc", "#logs"].includes(location.hash)) setView(location.hash.slice(1));
+  if (!POPUP && ["#plan", "#params", "#rc", "#logs"].includes(location.hash)) setView(location.hash.slice(1));
   await poll();
   setInterval(poll, 150);
   requestAnimationFrame(frame);

@@ -90,6 +90,13 @@ Warnings of the vehicle appear on the screen as they arrive.
 
 In the picture at the top, the simulated copter is flying the mission from step 6.
 
+**Two monitors:** press **⧉** in the title of a panel to open it in a window of its own and drag that window to the other monitor. With
+**⋮ > Add to the shared separate window** you collect several panels in one window. **⛶** fills the monitor, **↩** brings the panel back. The
+separate windows work like the main screen, commands included, and close together with it. If the browser blocks the window, allow pop-ups for
+this address.
+
+![HUD, gauges and actions together in a separate window](docs/images/separate-window.jpg)
+
 ### 8. Change single parameters
 
 **Parameters** lists everything on the vehicle with unit, range and description. You can search by name or by meaning, mark favourites,

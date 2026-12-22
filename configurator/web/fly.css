@@ -46,7 +46,7 @@ body.fly { height: 100vh; display: flex; flex-direction: column; overflow: hidde
 .wmenu button:hover, .dropdown button:hover, .dropdown label:hover { background: var(--panel-2); }
 .dropdown .sep { border-top: 1px solid var(--line); margin: 4px 0; }
 .dropdown .h { color: var(--muted); font-size: 11px; padding: 4px 10px; text-transform: uppercase; letter-spacing: .04em; }
-.dropdown { position: fixed; }
+.dropdown { position: fixed; max-height: calc(100vh - 64px); overflow-y: auto; }
 
 /* ---------------------------------------------------------------- panels */
 .wbody > [data-panel] { height: 100%; box-sizing: border-box; }
@@ -394,3 +394,16 @@ body.replay .p-actions .wbody, body.replay [data-panel=actions], body.replay [da
 /* observers: only the flight picture */
 .observer #tabs, .observer .vehicle-box > :not(#veh-pill), .observer #btn-settings, .observer [data-id=actions], .observer [data-id=servo],
 .observer [data-id=gimbal], .observer [data-id=calib], .observer [data-id=params], .observer [data-id=checklist] { display: none !important; }
+
+/* Panels in a separate window (windows.js) */
+.ws > .win.out { display: none !important; }
+.ws.plan-mode > .win.out[data-id="map"] { display: flex !important; }      /* the plan needs its map here as well */
+.away { color: var(--accent); }
+.wmenu .sep { border-top: 1px solid var(--line); margin: 4px 0; }
+body.popup .topbar, body.popup .replay-bar { display: none; }
+body.popup .link-banner { top: 32px; max-width: 94vw; }
+body.popup [data-wact="hide"], body.popup [data-wmenu], body.popup [data-wact="clear"], body.popup [data-wact="op"] { display: none; }
+body.popup .win.bg .whead { position: static; opacity: 1; cursor: default; }
+body.popup .win.bg .cam-bar { position: static; opacity: 1; }
+body.popup .ws.single .wresize { display: none; }
+body.popup .sim-banner:not([hidden]) { position: static; transform: none; border-radius: 0; text-align: center; padding: 2px 12px; font-size: 11px; }      /* a strip below the panels, never on the data */
