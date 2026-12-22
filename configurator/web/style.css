@@ -66,7 +66,20 @@ button.primary { background: var(--ok); border-color: var(--ok); color: #08140e;
 .badge { font-size: 10px; text-transform: uppercase; letter-spacing: .04em; padding: 2px 6px; border-radius: 4px; background: #262b33; color: var(--muted); }
 .badge.req { background: #13283d; color: var(--accent); }
 .card-body { padding: 0 12px 12px; display: grid; gap: 8px; }
-.preset-row select { width: 100%; }
+.preset-row { margin-bottom: 8px; }
+.pick-btn { width: 100%; background: var(--panel-2); border-color: var(--line); color: var(--text); font-weight: 500; display: flex; justify-content: space-between; gap: 10px; align-items: center; text-align: left; }
+.pick-btn > span:first-child, .pick-item > span:first-child { min-width: 0; overflow-wrap: anywhere; }
+.pick-btn .count, .pick-item .count { color: var(--muted); font-size: 11px; flex: none; }
+.picker { border: 1px solid var(--line); border-radius: 6px; padding: 8px; margin: 6px 0; background: var(--panel-2); }
+.pick-tools { display: flex; flex-wrap: wrap; gap: 6px; }
+.pick-tools input { flex: 2 1 160px; min-width: 0; }
+.pick-tools select { flex: 1 1 120px; min-width: 0; }
+.pick-list { max-height: 320px; overflow-y: auto; margin-top: 6px; }
+.pick-item { width: 100%; color: var(--text); font-weight: 400; display: flex; justify-content: space-between; gap: 10px; text-align: left; background: none; border: 0; border-radius: 4px; padding: 6px 8px; }
+.pick-item:hover, .pick-item:focus-visible, .pick-item.on { background: var(--line); }
+.pick-item.own { font-weight: 600; }
+.field .derived { color: var(--ok); font-size: 11px; }
+.mine-row { margin-top: 8px; }
 .fields { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 10px; }
 .field { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .field.wide { grid-column: 1 / -1; }

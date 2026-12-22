@@ -11,21 +11,34 @@ fields:
       {value: 21, label: "Garmin LidarLite v3HP (I2C)"}, {value: 11, label: "Ainstein US-D1 radar (serial)"},
       {value: 33, label: "Ainstein US-D1 radar (CAN)"}, {value: 37, label: "Nooploop TOFSense (serial)"},
       {value: 35, label: "TeraRanger (serial)"}, {value: 14, label: "TeraRanger (I2C)"},
-      {value: 10, label: MAVLink}, {value: 24, label: DroneCAN}, {value: 34, label: Benewake CAN}]}
-  - {id: port, label: "Serial port", type: port, default: GPS2, show_if: {rng_type: [20, 19, 27, 8, 11, 37, 35, 32]}}
-  - {id: baud, label: Baud, type: select, default: 115, show_if: {rng_type: [20, 19, 27, 8, 11, 37, 35, 32]}, options: [
-      {value: 115, label: "115200"}, {value: 921, label: "921600"}, {value: 57, label: "57600"}, {value: 19, label: "19200"}]}
+      {value: 10, label: MAVLink}, {value: 24, label: DroneCAN}, {value: 34, label: Benewake CAN},
+      {value: 46, label: "Benewake TFS20-L (I2C)"}, {value: 45, label: "LightWare GRF-250 / GRF-500 (serial)"}, {value: 48, label: "LightWare GRF-250 / GRF-500 (I2C)"},
+      {value: 47, label: "DTS6012M (serial)"}, {value: 42, label: "Ainstein LR-D1 radar (serial)"}, {value: 41, label: "JAE JRE-30 radar (serial)"},
+      {value: 43, label: "Benewake RDS02UF radar (serial)"}, {value: 44, label: "Hexsoon 24G radar (CAN)"}, {value: 39, label: "NanoRadar NRA24 (CAN)"},
+      {value: 38, label: "Nooploop TOFSense P (CAN)"}, {value: 40, label: "Nooploop TOFSense F (I2C)"}, {value: 26, label: "Lanbao PSK-CM8JL65 (serial)"},
+      {value: 12, label: "LeddarOne (serial)"}, {value: 29, label: "LeddarVu8 (serial)"}, {value: 18, label: "Wasp 200 LRF (serial)"}, {value: 28, label: "VL53L1X short range (I2C)"},
+      {value: 3, label: "LidarLite v1 / v2 (I2C)"}, {value: 2, label: "MaxBotix sonar (I2C)"}, {value: 13, label: "MaxBotix sonar (serial)"}, {value: 31, label: "GY-US42 sonar (serial)"},
+      {value: 30, label: "HC-SR04 sonar (trigger / echo)"}, {value: 17, label: "NMEA depth sounder (serial)"},
+      {value: 1, label: "Any sensor with an analog output"}, {value: 5, label: "Any sensor with a PWM output"}]}
+  - {id: pin, label: "Input pin", type: number, default: null, required: true, min: -1, max: 127, step: 1, param: "RNGFND{n}_PIN", show_if: {rng_type: [1, 5, 30]},
+     help: "Analog: ADC pin number of the board. PWM / echo: GPIO number, AUX1 = 50 on most boards."}
+  - {id: stop_pin, label: "Trigger pin", type: number, default: null, required: true, min: -1, max: 127, step: 1, param: "RNGFND{n}_STOP_PIN", show_if: {rng_type: 30}}
+  - {id: port, label: "Serial port", type: port, default: GPS2, show_if: {rng_type: [20, 19, 27, 8, 11, 37, 35, 32, 42, 45, 47, 41, 43, 26, 12, 29, 13, 17, 31, 18]}}
+  - {id: baud, label: Baud, type: select, default: 115, show_if: {rng_type: [20, 19, 27, 8, 11, 37, 35, 32, 42, 45, 47, 41, 43, 26, 12, 29, 13, 17, 31, 18]}, options: [
+      {value: 115, label: "115200"}, {value: 9, label: "9600"}, {value: 230, label: "230400"}, {value: 460, label: "460800"}, {value: 921, label: "921600"}, {value: 57, label: "57600"}, {value: 19, label: "19200"}]}
   - {id: addr, label: "I2C address (decimal, empty = default)", type: number, default: null, min: 0, max: 127, step: 1,
-     param: "RNGFND{n}_ADDR", show_if: {rng_type: [25, 7, 16, 15, 21, 14]}}
-  - {id: can_port, label: "CAN port", type: select, default: 1, show_if: {rng_type: [24, 33, 34]}, options: [{value: 1, label: CAN1}, {value: 2, label: CAN2}]}
+     param: "RNGFND{n}_ADDR", show_if: {rng_type: [25, 7, 16, 15, 21, 14, 46, 48, 40, 28, 3, 2]}}
+  - {id: can_port, label: "CAN port", type: select, default: 1, show_if: {rng_type: [24, 33, 34, 44, 39, 38]}, options: [{value: 1, label: CAN1}, {value: 2, label: CAN2}]}
   - {id: min_m, label: "Min distance", type: number, default: null, required: true, min: 0, max: 50, step: 0.01, unit: m, param: "RNGFND{n}_MIN"}
   - {id: max_m, label: "Max distance", type: number, default: null, required: true, min: 0.1, max: 700, step: 0.1, unit: m, param: "RNGFND{n}_MAX"}
   - {id: orient, label: "Orientation", type: select, default: 25, param: "RNGFND{n}_ORIENT", options: [
       {value: 25, label: "Down"}, {value: 0, label: "Forward"}, {value: 4, label: "Back"}, {value: 2, label: "Right"}, {value: 6, label: "Left"}, {value: 24, label: "Up"}]}
   - {id: gnd_clear_m, label: "Distance measured on the ground (empty = default)", type: number, default: null, min: 0, max: 1, step: 0.01, unit: m,
      param: "RNGFND{n}_GNDCLR", show_if: {orient: 25}}
+  - {id: scaling, label: "Scale (m per volt, or PWM factor)", type: number, default: null, min: 0, max: 100, step: 0.01, param: "RNGFND{n}_SCALING", show_if: {rng_type: [1, 5]}}
+  # --- from the label: helper fields, turned into the fields above by app/partspec.py
+  - {id: analog_v_max, label: "Output voltage at the max distance", type: number, default: null, helper: true, min: 0.1, max: 10, step: 0.01, unit: V, show_if: {rng_type: 1}, help: "Gives the scale: max distance / voltage"}
   # --- advanced
-  - {id: scaling, label: "Scale (analog)", type: number, default: null, advanced: true, min: 0, max: 100, step: 0.01, param: "RNGFND{n}_SCALING"}
   - {id: offset, label: "Offset (analog)", type: number, default: null, advanced: true, min: -10, max: 10, step: 0.01, unit: V, param: "RNGFND{n}_OFFSET"}
   - {id: pos_x, label: "Position X (forward +)", type: number, default: null, advanced: true, min: -5, max: 5, step: 0.01, unit: m, param: "RNGFND{n}_POS_X"}
   - {id: pos_y, label: "Position Y (right +)", type: number, default: null, advanced: true, min: -5, max: 5, step: 0.01, unit: m, param: "RNGFND{n}_POS_Y"}

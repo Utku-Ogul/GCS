@@ -31,6 +31,12 @@ Add every change under **Unreleased** as you work; `make release-patch|minor|maj
 - 82 more parts and 6 QuadPlane airframes in the research catalogue, with sources.
 - README with a step-by-step tour and pictures.
 - GPLv3 licence, `THIRD_PARTY.md`, own artwork, pull request checks.
+- About 2,800 more parts (1,136 motors, 559 batteries, 318 propellers, 256 frames, 179 flight controllers, 131 ESCs, 103 receivers,
+  GPS units, distance sensors ...), each with its source. The part list is now searchable by name, size, KV and manufacturer.
+- No-name parts: enter what is on the label or what you measured, the missing fields are calculated and the calculation is
+  shown. Own parts can be saved in the browser.
+- 24 more distance sensor types, LiFePO4, OneShot and brushed ESCs, more GPS, receiver, telemetry and battery monitor types.
+- Thrust check (max thrust against takeoff weight), hover throttle start value from the thrust, propeller limit of the frame.
 
 ### Changed
 - The packaged program keeps builds, logs, recordings and backups in a folder of the user; started from source nothing moves.
@@ -40,6 +46,7 @@ Add every change under **Unreleased** as you work; `make release-patch|minor|maj
 - With MAVLink2 signing on, a forged packet with a future timestamp could block the messages of the real vehicle (a flaw in pymavlink).
 - After **Reboot autopilot** on the flight screen the parameters were not read again, and arming and takeoff stayed blocked.
 - Closing the program window (or a crash on Windows) could leave the simulator running in the background.
+- The GCS failsafe is no longer switched on when the only telemetry link does not speak MAVLink.
 - The flight display could freeze after rebooting the vehicle, because the telemetry was not requested again.
 - Takeoff directly after arming was ignored by ArduCopter (arming delay).
 - A GPS on `SERIAL4` was not found when nothing was connected to `SERIAL3`: empty ports in front of the receiver are now cleared.

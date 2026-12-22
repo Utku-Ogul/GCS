@@ -14,18 +14,19 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, field
 
-from . import catalog, quadplane, versions
+from . import catalog, partspec, quadplane, versions
 from .i18n import N_, _, catalog_text
 
 PRIO_RULE, PRIO_FIELD, PRIO_OVERRIDE = 1, 2, 3
 
 MOTOR_COUNT = {1: 4, 2: 6, 3: 8, 4: 8, 5: 6, 7: 3, 12: 12, 14: 10}
-MOT_PWM_TYPE = {"pwm": 0, "oneshot125": 2, "dshot150": 4, "dshot300": 5, "dshot600": 6}
+MOT_PWM_TYPE = {"pwm": 0, "oneshot": 1, "oneshot125": 2, "brushed": 3, "dshot150": 4, "dshot300": 5, "dshot600": 6}
 DSHOT = {"dshot150", "dshot300", "dshot600"}
-CHEMISTRY = {"lipo": (4.2, 3.3), "lipohv": (4.35, 3.3), "liion": (4.1, 2.8)}
+CHEMISTRY = {"lipo": (4.2, 3.3), "lipohv": (4.35, 3.3), "liion": (4.1, 2.8), "lifepo4": (3.65, 2.8)}
 
-SERIAL_RANGEFINDERS = {20, 19, 27, 8, 11, 37, 35}
-CAN_RANGEFINDERS = {24, 33, 34}
+SERIAL_RANGEFINDERS = {20, 19, 27, 8, 11, 37, 35, 42, 45, 47, 41, 43, 26, 12, 29, 13, 17, 31, 18}
+CAN_RANGEFINDERS = {24: 1, 33: 7, 34: 11, 38: 13, 39: 14, 44: 14}     # type -> CAN protocol
+RADAR_CAN_BITRATE = 500000       # NanoRadar and Hexsoon radars (ArduPilot wiki)
 RC_OPTIONS_DEFAULT = 32          # ArduPilot default: bit5
 YAW_GPS_TYPES = {17, 18, 22, 23, 25, 26}   # GPS roles that provide a heading
 
@@ -59,6 +60,7 @@ class Builder:
     ports: dict[str, int] = field(default_factory=dict)
     vehicle: str = "copter"
     gps_ports: list[int] = field(default_factory=list)
+    derived: list[dict] = field(default_factory=list)     # values calculated from the part labels
 
     def set(self, name: str, value, source: str, reason: str, prio: int = PRIO_RULE) -> None:
         if self.vehicle == "plane" and prio != PRIO_OVERRIDE:     # the user types the real name
@@ -160,7 +162,7 @@ def apply_overrides(b: Builder, part: Part, raw: dict) -> None:
         b.set(name, v, _("{label} (custom)", label=part.label), _("User-defined parameter"), PRIO_OVERRIDE)
 
 
-CAN_PROTO_NAME = {1: "DroneCAN", 7: "Ainstein USD1", 11: "Benewake"}
+CAN_PROTO_NAME = {1: "DroneCAN", 7: "Ainstein USD1", 11: "Benewake", 13: "TOFSense", 14: "Radar"}
 
 
 def _require_can(b: Builder, fc: Part, port: int, source: str, protocol: int = 1) -> int | None:
@@ -289,16 +291,22 @@ def rule_esc_motor(b: Builder, frame: Part, esc: Part, motor: Part, fc: Part) ->
             b.set("MOT_PWM_MIN", esc["pwm_min"], "ESC", _("ESC lower limit"))
         if esc.get("pwm_max"):
             b.set("MOT_PWM_MAX", esc["pwm_max"], "ESC", _("ESC upper limit"))
-        b.notes.append(_("PWM ESCs need an ESC calibration."))
+        if proto == "brushed":
+            b.notes.append(_("Brushed motors: the outputs switch the motor directly, no ESC calibration is needed."))
+        else:
+            b.notes.append(_("PWM ESCs need an ESC calibration."))
         return
 
     edt = bool(esc.get("edt"))
-    b.set("SERVO_DSHOT_ESC", {"blheli32": 3 if edt else 1, "blheli_s": 4 if edt else 2}[esc["firmware"]],
+    b.set("SERVO_DSHOT_ESC", {"blheli32": 3 if edt else 1, "blheli_s": 4 if edt else 2, "unknown": 0}[esc["firmware"]],
           "ESC", _("ESC firmware {v}{edt}", v=esc['firmware'], edt=' + EDT' if edt else ''))
     if fc.get("iomcu"):
         if max(outs) <= 8:
             b.set("BRD_IO_DSHOT", 1, _("Flight controller"), _("DShot on the MAIN outputs (IO processor)"))
     reversed_ = catalog.parse_motor_list(esc.get("reversed", ""))
+    if reversed_ and esc["firmware"] == "unknown":
+        b.warnings.append(_("ESC: reversing with DShot commands needs a known ESC firmware; swap two motor wires instead"))
+        reversed_ = []
     if reversed_:
         bad = [m for m in reversed_ if not 1 <= m <= len(outs)]
         if bad:
@@ -455,7 +463,13 @@ def initial_tune_values(d: float) -> tuple[float, float, float, float]:
     return round(acc_p, -1), round(acc_y), float(round(gyro)), round(expo, 2)
 
 
-def rule_initial_tune(b: Builder, prop: Part, motor: Part, esc: Part, opts: dict) -> None:
+def hover_share(frame: Part, motor: Part) -> float | None:
+    """Share of the max thrust needed to hover, if weight and thrust are known."""
+    auw, thrust = frame.get("auw_g"), motor.get("max_thrust_g")
+    return auw / (thrust * motor_count(frame)) if auw and thrust else None
+
+
+def rule_initial_tune(b: Builder, prop: Part, motor: Part, esc: Part, opts: dict, hover: float | None = None) -> None:
     if not opts.get("initial_tune"):
         return
     d = float(prop["diameter_in"])
@@ -480,7 +494,12 @@ def rule_initial_tune(b: Builder, prop: Part, motor: Part, esc: Part, opts: dict
     b.set("ATC_RAT_YAW_FLTT", flt, src, _("Yaw target filter"))
     b.set("ATC_RAT_YAW_FLTE", 2, src, _("Yaw error filter"))
     b.set("ATC_THR_MIX_MAN", 0.1, src, _("For the first flight; 0.5 afterwards"))
-    b.set("MOT_THST_HOVER", 0.2, src, _("Initial value; learned in flight"))
+    if hover:
+        # On the low side on purpose: a start value above the real one makes the vehicle jump at takeoff.
+        b.set("MOT_THST_HOVER", round(min(0.5, max(0.125, hover * 0.8)), 2), "Motor",
+              _("80 % of weight / max thrust ({share:.0f} %); learned in flight", share=hover * 100))
+    else:
+        b.set("MOT_THST_HOVER", 0.2, src, _("Initial value; learned in flight"))
     if motor.get("tmotor_curve"):
         b.set("MOT_THST_EXPO", 0.2, "Motor", _("T-Motor thrust curve"))
         if esc["protocol"] in ("pwm", "oneshot125"):
@@ -606,7 +625,9 @@ def rule_rangefinders(b: Builder, rfs: list[Part], fc: Part) -> None:
         elif t in SERIAL_RANGEFINDERS:
             b.serial(rf["port"], P_RANGEFINDER, rf.get("baud"), rf.label, _("Distance sensor"))
         if t in CAN_RANGEFINDERS:
-            _require_can(b, fc, rf.get("can_port", 1), rf.label, {33: 7, 34: 11}.get(t, 1))
+            _require_can(b, fc, rf.get("can_port", 1), rf.label, CAN_RANGEFINDERS[t])
+            if CAN_RANGEFINDERS[t] == 14:
+                b.set(f"CAN_P{int(rf.get('can_port', 1) or 1)}_BITRATE", RADAR_CAN_BITRATE, rf.label, _("Bit rate of the CAN radar"))
 
 
 def rule_flow(b: Builder, flow: Part | None, fc: Part, gpss: list[Part] | None = None, nav_flow: bool = False) -> None:
@@ -639,7 +660,7 @@ def rule_safety(b: Builder, comps: dict[str, list[Part]], opts: dict) -> None:
     if opts.get("failsafes") and comps["power_module"] and int(comps["power_module"][0]["monitor"]) != 0:
         b.set("BATT_FS_LOW_ACT", 2, _("Options"), _("Low battery -> RTL"))
         b.set("BATT_FS_CRT_ACT", 1, _("Options"), _("Critical battery -> Land"))
-    if opts.get("failsafes") and comps["telemetry"]:
+    if opts.get("failsafes") and any(int(t["protocol"]) in (1, 2) for t in comps["telemetry"]):
         # In the GCS failsafe the vehicle only watches the heartbeat of the station with ID MAV_GCS_SYSID (formerly SYSID_MYGCS).
         # This GCS talks as 254; if the default 255 is kept the vehicle does not notice when this GCS closes.
         b.set("FS_GCS_ENABLE", 1, _("Options"), _("RTL when the telemetry/GCS link is lost"))
@@ -671,6 +692,8 @@ def generate(components: dict, options: dict | None = None, version: str | None 
     Returns: {"version", "params", "errors", "warnings", "notes", "files"}"""
     version = versions.closest_version(version)
     b = Builder()
+    components, derived, label_messages = partspec.apply(components)
+    b.derived = derived
     comps: dict[str, list[Part]] = {}
     raws: list[tuple[Part, dict]] = []
 
@@ -694,6 +717,7 @@ def generate(components: dict, options: dict | None = None, version: str | None 
             except (ValueError, TypeError) as e:
                 b.errors.append(f"{label}: {e}")
                 continue
+            b.warnings += [f"{label}: {m}" for c, k, m in label_messages if c == cat["id"] and k == i - 1]
             for m in missing:
                 b.errors.append(_("{label}: '{m}' is required", label=label, m=m))
             # Fields without data in the template: the default is not used if the user did not enter a value
@@ -735,7 +759,7 @@ def generate(components: dict, options: dict | None = None, version: str | None 
         rule_frame(b, frame, esc)
     rule_esc_motor(b, frame, esc, motor, fc)
     rule_power(b, comps["battery"], comps["power_module"], fc, esc, motor)
-    rule_initial_tune(b, prop, motor, esc, opts)
+    rule_initial_tune(b, prop, motor, esc, opts, None if plane else hover_share(frame, motor))
     rule_gps(b, comps["gps"], fc, opts)
     rule_rc(b, one("rc_receiver"))
     rule_links(b, comps["telemetry"], one("companion"))
@@ -776,7 +800,7 @@ def _result(b: Builder, version: str) -> dict:
               + [{"level": "critical", "blocking": False, "msg": m, "step": _step_of(m)} for m in critical]
               + [{"level": "caution", "blocking": False, "msg": m, "step": _step_of(m)} for m in warnings])
     return {"version": version, "vehicle": b.vehicle, "firmware": versions.FIRMWARE[b.vehicle], "params": out, "errors": b.errors, "warnings": warnings, "critical": critical,
-            "alerts": alerts, "notes": list(dict.fromkeys(b.notes)), "files": b.files}
+            "alerts": alerts, "notes": list(dict.fromkeys(b.notes)), "files": b.files, "derived": b.derived}
 
 
 # The wizard step a warning belongs to (from the part name at the start of the message)
@@ -834,6 +858,13 @@ def rule_consistency(b: Builder, frame: Part | None, esc: Part | None, motor: Pa
             elif dia > sp * 0.93:
                 b.warnings.append(_("Propeller: very little clearance between the tips ({dia:.0f} mm); efficiency and "
                                     "vibration may get worse", dia=sp - dia))
+        if frame.get("prop_max_in") and prop["diameter_in"] > frame["prop_max_in"] * 1.005:
+            b.warnings.append(_("Propeller: {prop:g}\" is larger than the {mx:g}\" the frame is made for", prop=prop["diameter_in"], mx=frame["prop_max_in"]))
+    if frame and motor and frame.cat == "frame" and (share := hover_share(frame, motor)):
+        if share > 0.77:
+            b.critical.append(_("Motor: thrust is only {x:.1f} times the takeoff weight — the vehicle cannot be controlled safely", x=1 / share))
+        elif share > 0.56:
+            b.warnings.append(_("Motor: thrust is {x:.1f} times the takeoff weight; at least 2 times is recommended", x=1 / share))
     if esc and motor and esc.get("max_current_a") and motor.get("max_current_a"):
         e, m = esc["max_current_a"], motor["max_current_a"]
         if e < m:

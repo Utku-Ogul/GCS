@@ -6,10 +6,12 @@ fields:
   - {id: port, label: "Serial port", type: port, default: TELEM1}
   - {id: protocol, label: "Protocol", type: select, default: 2, options: [
       {value: 2, label: MAVLink2}, {value: 1, label: MAVLink1}, {value: 43, label: "MAVLink High Latency (satellite/LTE)"},
-      {value: 10, label: FrSky SPort Passthrough}]}
+      {value: 10, label: FrSky SPort Passthrough},
+      {value: 4, label: "FrSky SPort"}, {value: 3, label: "FrSky D"}, {value: 25, label: "LTM (light telemetry)"}, {value: 17, label: "Devo"}, {value: 27, label: "Graupner HoTT"}]}
   - {id: baud, label: Baud, type: select, default: 57, options: [
+      {value: 9, label: "9600"}, {value: 19, label: "19200"}, {value: 38, label: "38400"},
       {value: 57, label: "57600"}, {value: 115, label: "115200"}, {value: 230, label: "230400"},
-      {value: 460, label: "460800"}, {value: 921, label: "921600"}]}
+      {value: 460, label: "460800"}, {value: 500, label: "500000"}, {value: 921, label: "921600"}, {value: 1500, label: "1.5M"}]}
   - {id: rtscts, label: "Hardware flow control (RTS/CTS)", type: select, default: null, options: [
       {value: 2, label: "Automatic"}, {value: 1, label: "On"}, {value: 0, label: "Off"}]}
   - {id: range_km, label: "Range (info)", type: number, default: null, min: 0, max: 500, step: 0.1, unit: km}

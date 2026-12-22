@@ -4,11 +4,13 @@ required: true
 max_instances: 1
 fields:
   - {id: protocol, label: "Protocol", type: select, default: pwm, options: [
-      {value: pwm, label: "PWM (standard)"}, {value: oneshot125, label: OneShot125},
+      {value: pwm, label: "PWM (standard)"}, {value: oneshot125, label: OneShot125}, {value: oneshot, label: OneShot},
       {value: dshot150, label: DShot150}, {value: dshot300, label: DShot300}, {value: dshot600, label: DShot600},
-      {value: dronecan, label: DroneCAN (CAN ESC)}]}
+      {value: dronecan, label: DroneCAN (CAN ESC)}, {value: brushed, label: "Brushed motor driver"}],
+     help: "Unknown ESC: PWM works with practically every ESC."}
   - {id: firmware, label: "ESC firmware", type: select, default: blheli32, show_if: {protocol: [dshot150, dshot300, dshot600]}, options: [
-      {value: blheli32, label: BLHeli32 / AM32 / Kiss}, {value: blheli_s, label: BLHeli_S / Bluejay}]}
+      {value: blheli32, label: BLHeli32 / AM32 / Kiss}, {value: blheli_s, label: BLHeli_S / Bluejay},
+      {value: unknown, label: "Unknown (no DShot commands)"}]}
   - {id: bidir, label: "Bidirectional DShot (RPM telemetry)", type: bool, default: false, show_if: {protocol: [dshot150, dshot300, dshot600]}}
   - {id: edt, label: Extended DShot Telemetry (EDT), type: bool, default: false, show_if: {protocol: [dshot150, dshot300, dshot600]}}
   - {id: reversed, label: "Reversed motors (with DShot, e.g. 2,4)", type: text, default: "", show_if: {protocol: [dshot150, dshot300, dshot600]}}
@@ -16,10 +18,14 @@ fields:
   - {id: telem_port, label: "ESC telemetry port", type: port, default: "", show_if: {serial_telem: true}}
   - {id: can_port, label: "CAN port", type: select, default: 1, show_if: {protocol: dronecan}, options: [{value: 1, label: CAN1}, {value: 2, label: CAN2}]}
   - {id: hobbywing_can, label: "Hobbywing DroneCAN ESC (X6/X8/X9 Plus etc.)", type: bool, default: false, show_if: {protocol: dronecan}}
-  - {id: pwm_min, label: "PWM min (0 = default)", type: number, default: 0, min: 0, max: 2000, step: 1, unit: µs, show_if: {protocol: [pwm, oneshot125]}}
-  - {id: pwm_max, label: "PWM max (0 = default)", type: number, default: 0, min: 0, max: 2200, step: 1, unit: µs, show_if: {protocol: [pwm, oneshot125]}}
+  - {id: pwm_min, label: "PWM min (0 = default)", type: number, default: 0, min: 0, max: 2000, step: 1, unit: µs, show_if: {protocol: [pwm, oneshot125, oneshot]}}
+  - {id: pwm_max, label: "PWM max (0 = default)", type: number, default: 0, min: 0, max: 2200, step: 1, unit: µs, show_if: {protocol: [pwm, oneshot125, oneshot]}}
   - {id: max_current_a, label: "Continuous current (info)", type: number, default: null, min: 1, max: 500, step: 1, unit: A}
   - {id: cells_max, label: "Max supported cells (S)", type: number, default: null, min: 1, max: 24, step: 1}
+  # --- from the label: helper fields, turned into the fields above by app/partspec.py
+  - {id: total_current_a, label: "Total current of a 4-in-1 / 6-in-1 board", type: number, default: null, helper: true, min: 1, max: 2000, step: 1, unit: A, help: "Only when the label gives the sum of all channels"}
+  - {id: channels, label: "Channels on the board", type: number, default: null, helper: true, min: 1, max: 12, step: 1}
+  - {id: input_v_max, label: "Max input voltage", type: number, default: null, helper: true, min: 3, max: 110, step: 0.1, unit: V, help: "Gives the max cell count (4.2 V per cell)"}
   # --- advanced (empty = the value on the vehicle is kept)
   - {id: spool_time, label: "Motor spool-up time", type: number, default: null, advanced: true, min: 0, max: 2, step: 0.05, unit: s, param: MOT_SPOOL_TIME}
   - {id: safe_disarm, label: "PWM when disarmed", type: select, default: null, advanced: true, param: MOT_SAFE_DISARM, options: [

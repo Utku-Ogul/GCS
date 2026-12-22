@@ -1,0 +1,7 @@
+# Facts from the ArduPilot documentation and shop listings (source link in each entry).
+# A value the source does not state is left out.
+presets:
+  - {id: aerotate_smart_battery_dronecan, name: Aerotate smart battery (DroneCAN), vendor: Aerotate, values: {monitor: 8}, sources: ['https://ardupilot.org/copter/docs/common-aerotate-dronecan-battery.html']}
+  - {id: rotoye_batmon_smbus, name: Rotoye BatMon (SMBus), vendor: Rotoye, values: {monitor: 19}, sources: ['https://ardupilot.org/copter/docs/common-smart-battery-rotoye.html']}
+  - {id: smartap_pdb, name: SmartAP PDB, vendor: SmartAP, values: {monitor: 4, volt_mult: 18.4615, amp_per_volt: 37.23, amp_offset: 0.63, needs_calibration: true}, sources: ['https://ardupilot.org/copter/docs/common-smartap-pdb.html']}
+  - {id: tattu_plus_smart_battery_dronecan, name: Tattu Plus smart battery (DroneCAN), vendor: Tattu, values: {monitor: 8}, sources: ['https://ardupilot.org/copter/docs/common-tattu-dronecan-battery.html']}

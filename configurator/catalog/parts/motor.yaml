@@ -3,7 +3,7 @@ title: Motor
 required: true
 max_instances: 1
 fields:
-  - {id: kv, label: KV, type: number, default: null, required: true, min: 50, max: 5000, step: 1, unit: rpm/V}
+  - {id: kv, label: KV, type: number, default: null, required: true, min: 50, max: 40000, step: 1, unit: rpm/V}
   - {id: poles, label: "Number of magnet poles", type: number, default: 14, min: 2, max: 60, step: 2,
      help: "12N14P -> 14. Needed for RPM telemetry / the notch filter"}
   - {id: tmotor_curve, label: "T-Motor thrust curve (MOT_THST_EXPO=0.2)", type: bool, default: false}
@@ -12,6 +12,14 @@ fields:
   - {id: max_current_a, label: "Max current (info)", type: number, default: null, min: 1, max: 300, step: 0.1, unit: A}
   - {id: cells_min, label: "Recommended min cells (info)", type: number, default: null, min: 1, max: 24, step: 1}
   - {id: cells_max, label: "Recommended max cells (info)", type: number, default: null, min: 1, max: 24, step: 1}
+  - {id: max_thrust_g, label: "Max thrust of one motor (info)", type: number, default: null, min: 5, max: 200000, step: 1, unit: g,
+     help: "From the thrust table for your propeller and voltage. With the takeoff weight the thrust reserve is checked."}
+  # --- from the label: helper fields, turned into the fields above by app/partspec.py
+  - {id: winding, label: "Winding, e.g. 12N14P", type: text, default: "", helper: true, help: "Gives the pole count (the number before P). Or count the magnets in the bell."}
+  - {id: noload_rpm, label: "No-load speed", type: number, default: null, helper: true, min: 100, max: 200000, step: 10, unit: rpm, help: "KV = speed / voltage. Measure it without a propeller."}
+  - {id: noload_v, label: "Voltage of that measurement", type: number, default: null, helper: true, min: 1, max: 110, step: 0.1, unit: V}
+  - {id: max_power_w, label: "Max power", type: number, default: null, helper: true, min: 1, max: 50000, step: 1, unit: W, help: "Gives the max current together with the voltage"}
+  - {id: power_v, label: "Voltage of the max power", type: number, default: null, helper: true, min: 1, max: 110, step: 0.1, unit: V}
   # --- advanced
   - {id: spin_max, label: "MOT_SPIN_MAX", type: number, default: null, advanced: true, min: 0.9, max: 1, step: 0.01, param: MOT_SPIN_MAX}
   - {id: thst_expo, label: "Thrust curve (manual)", type: number, default: null, advanced: true, min: -1, max: 1, step: 0.01, param: MOT_THST_EXPO,

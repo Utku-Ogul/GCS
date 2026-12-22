@@ -106,6 +106,7 @@ the Logs tab. ADS-B traffic is optional and needs a receiver on the vehicle.
 configurator/
 ├── catalog/
 │   ├── parts/                # part fields (one file per category)          ← new field here
+│   ├── extended/             # large part lists (one line per part)
 │   ├── research/             # part templates with sources, drone types     ← new part here
 │   ├── options.yaml          # flight options
 │   └── starter.yaml          # the build a new user starts from
@@ -157,7 +158,11 @@ To add a version: `python tools/build_metadata.py 4.8=stable-4.8.0`.
 - **Field schemas:** `catalog/parts/<category>.yaml` (format: `catalog/SCHEMA.md`). If a field has a `param:` key
   its value is written directly to that parameter. Placeholders: `{n}` instance number (GPS1/GPS2), `{b}` battery
   prefix (BATT / BATT2), `{s}` number of the SERIAL port the part is on.
-- **Templates:** `catalog/research/<category>.yaml` — researched real parts (with sources). Fields without
+- **No-name parts:** choose "No-name part / own values" and enter what is on the label (22.2 V, 111 Wh, 12N14P, 1045,
+  40 mV/A, arm length). The missing fields are calculated and the calculation is shown (`app/partspec.py`). "Save as my
+  part" keeps the part in the browser.
+- **Templates:** `catalog/research/<category>.yaml` — researched real parts (with sources); `catalog/extended/` — about
+  2,800 more from product listings, the ArduPilot board definitions and documentation. Fields without
   data are in the `need_input` list: they are marked yellow in the UI and the server never silently uses the default.
   `verify: true` marks parts with weak sources.
 - **Multiple parts:** up to 2 GPS units, batteries, power modules, telemetry links and distance sensors.

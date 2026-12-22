@@ -24,7 +24,7 @@ import time
 import urllib.request
 from pathlib import Path
 
-from . import catalog, platform_files, quadplane, rules
+from . import catalog, partspec, platform_files, quadplane, rules
 from .i18n import N_, _, start_thread
 
 HOST = "https://firmware.ardupilot.org/"
@@ -207,6 +207,8 @@ def _positions(plan: Plan, layout, dist=None) -> None:
 def make_plan(components: dict | None, options: dict | None = None, firmware: str | None = None) -> tuple[Plan, dict | None]:
     """The simulated airframe for a build. Returns the plan and the generated parameters (None: without a usable build)."""
     plan = Plan()
+    if components:                         # the same calculated values as in the rule engine
+        components = partspec.apply(components)[0]
     result = rules.generate(components, options, firmware) if components else None
     if result and result["errors"]:
         plan.notes.append(_("The build still has errors, so a standard quadcopter is simulated"))
