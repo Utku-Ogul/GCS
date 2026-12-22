@@ -48,6 +48,14 @@ export function initPlan(C) {
     row?.scrollIntoView({ block: "nearest" });
   }
 
+  // The same plan is shown in another window of this browser (separate map window)
+  window.addEventListener("storage", (e) => {
+    if (e.key !== "gcs-plan") return;
+    P.items = cleanPlan(loadJSON("gcs-plan", []));
+    P.sel = Math.min(P.sel, P.items.length - 1);
+    render();
+  });
+
   function addAt(ll, command) {
     const it = newItem(ll, command ?? ($("#def-spline").checked ? 82 : 16));
     if ($("#ins-after").checked && P.sel >= 0) { P.items.splice(P.sel + 1, 0, it); P.sel += 1; }

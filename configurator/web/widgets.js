@@ -5,6 +5,7 @@ import { esc, loadJSON, saveJSON } from "./util.js";
 
 const KEY = "gcs-fly-layout-v1";
 const SNAP = 16;          // edge snapping distance (px)
+const $src = () => document.getElementById("panel-src");      // panels that are in no window
 const MIN_W = 160, MIN_H = 90;
 
 export const PRESETS = {
@@ -35,15 +36,19 @@ export const PRESETS = {
 };
 
 export class Workspace {
-  /** host: window area; defs: {id: {title, el}}; onChange(id) after a resize */
-  constructor(host, defs, onChange) {
+  /** host: window area; defs: {id: {title, el}}; onChange(id) after a resize; popup: name of this separate window (windows.js) */
+  constructor(host, defs, onChange, popup = null) {
     this.host = host;
+    this.popup = popup;
+    this.key = popup ? `${KEY}-${popup}` : KEY;
+    this.out = {};                 // {panel: window} of the panels that are in a separate window now
+    this.windows = null;           // set by windows.js
     this.defs = defs;
     this.onChange = onChange || (() => {});
     this.layout = this.load();
     this.z = 10;
     this.wins = {};
-    for (const [id, d] of Object.entries(defs)) this.build(id, d);
+    if (!popup) for (const [id, d] of Object.entries(defs)) this.build(id, d);
     this.apply();
     new ResizeObserver(() => this.apply()).observe(host);
     document.addEventListener("pointerdown", (e) => {
@@ -53,17 +58,47 @@ export class Workspace {
 
   load() {
     try {
-      const saved = loadJSON(KEY, null);
+      const saved = loadJSON(this.key, null);
       if (saved && typeof saved === "object" && !Array.isArray(saved)) {          // only valid window entries (#8)
         const good = Object.fromEntries(Object.entries(saved).filter(([, c]) => c && typeof c === "object" && !Array.isArray(c)
           && ["x", "y", "w", "h", "op"].every((k) => c[k] === undefined || Number.isFinite(c[k]))));
-        return { ...structuredClone(PRESETS["Main map"]), ...good };
+        return this.popup ? good : { ...structuredClone(PRESETS["Main map"]), ...good };
       }
     } catch {}
+    if (this.popup) return {};
     return structuredClone(PRESETS["Main map"]);
   }
 
-  save() { saveJSON(KEY, this.layout); }
+  save() { saveJSON(this.key, this.layout); }
+
+  // -------------------------------------------------------------- separate windows
+  /** Main screen: these panels are shown elsewhere */
+  setOut(out) {
+    this.out = out;
+    for (const id of Object.keys(this.wins)) this.wins[id].classList.toggle("out", !!out[id]);
+    this.apply();
+  }
+
+  /** The panel is about to leave: it will come back visible, and its place counts as an empty slot */
+  reserve(id) {
+    const c = this.cfg(id);
+    c.hidden = false;
+    if (c.mode !== "bg") c.placed = true;
+    this.save();
+  }
+
+  /** Separate window: show exactly these panels. The arrangement of the last time is kept if the panels are the same. */
+  setPanels(ids, tile) {
+    for (const id of Object.keys(this.wins)) {
+      if (ids.includes(id)) continue;
+      $src().appendChild(this.defs[id].el);
+      this.wins[id].remove(); delete this.wins[id];
+    }
+    for (const id of ids) if (!this.wins[id]) this.build(id, this.defs[id]);
+    if (Object.keys(this.layout).sort().join() !== [...ids].sort().join()) { this.layout = tile(ids); this.save(); }
+    this.host.classList.toggle("single", ids.length === 1);
+    this.apply();
+  }
 
   preset(name) {
     const keep = this.layout;
@@ -85,6 +120,8 @@ export class Workspace {
           <button data-wact="clear" title="${tt("Make the background transparent (overlay)")}">◐</button>
           <input type="range" min="0.15" max="1" step="0.05" title="${tt("Opacity")}" data-wact="op">
           <button data-wmenu title="${tt("Placement")}">⋮</button>
+          ${this.popup ? `<button data-wact="full" title="${tt("Full screen")}">⛶</button><button data-wact="back" title="${tt("Back to the main window")}">↩</button>`
+    : `<button data-wact="detach" title="${tt("Open in a separate window (second monitor)")}">⧉</button>`}
           <button data-wact="hide" title="${tt("Close")}">✕</button>
         </span></div>
       <div class="wbody"></div>
@@ -107,6 +144,11 @@ export class Workspace {
     };
     w.querySelector('[data-wact="hide"]').onclick = () => this.setVisible(id, false);
     w.querySelector("[data-wmenu]").onclick = (e) => this.menu(e, id);
+    if (this.popup) {
+      w.querySelector('[data-wact="back"]').onclick = () => this.windows.back([id]);
+      w.querySelector('[data-wact="full"]').onclick = () =>
+        (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {});
+    } else w.querySelector('[data-wact="detach"]').onclick = () => this.windows.detach(id);
   }
 
   cfg(id) { return (this.layout[id] ||= { x: .33, y: .12, w: .34, h: .6, op: 1, hidden: true }); }
@@ -151,6 +193,11 @@ export class Workspace {
   }
 
   setVisible(id, on) {
+    if (this.popup && !this.wins[id]) return;
+    if (this.out[id]) {
+      if (on) return this.windows.focus(id);
+      this.windows.back([id]);
+    }
     if (!on && this.cfg(id).mode !== "bg") this.cfg(id).placed = true;   // a closed window leaves an empty slot
     this.cfg(id).hidden = !on;
     if (on) this.front(id);
@@ -159,10 +206,11 @@ export class Workspace {
   }
 
   // a window chosen in "also show" on the plan screen must be drawn even if it is closed in the normal layout
-  isVisible(id) { return !this.cfg(id).hidden || !!this.wins[id]?.classList.contains("plan-keep"); }
+  isVisible(id) { return !this.out[id] && (!this.cfg(id).hidden || !!this.wins[id]?.classList.contains("plan-keep")); }
 
   // -------------------------------------------------------------- drag / resize
   drag(e, id, kind) {
+    if (this.popup && Object.keys(this.wins).length < 2) return;        // a single panel fills its window
     const c = this.cfg(id);
     const W = this.host.clientWidth, H = this.host.clientHeight;
     const w = this.wins[id];
@@ -257,13 +305,18 @@ export class Workspace {
     this.host.querySelectorAll(".wmenu").forEach((m) => m.remove());
     const m = document.createElement("div");
     m.className = "wmenu";
-    m.innerHTML = [["bg", tt("⛶ Send to background (full screen)")], ["tl", tt("◸ Top left corner")], ["tr", tt("◹ Top right corner")],
+    m.innerHTML = `<button data-win="detach">${tt("⧉ Separate window")}</button><button data-win="share">${tt("⧉ Add to the shared separate window")}</button><div class="sep"></div>` + [["bg", tt("⛶ Send to background (full screen)")], ["tl", tt("◸ Top left corner")], ["tr", tt("◹ Top right corner")],
       ["bl", tt("◺ Bottom left corner")], ["br", tt("◿ Bottom right corner")], ["left", tt("▌ Left edge")], ["right", tt("▐ Right edge")]]
       .map(([k, l]) => `<button data-dock="${k}">${l}</button>`).join("");
     const r = e.target.getBoundingClientRect(), hr = this.host.getBoundingClientRect();
     m.style.left = `${Math.min(r.left - hr.left, hr.width - 220)}px`;
     m.style.top = `${r.bottom - hr.top + 4}px`;
-    m.onclick = (ev) => { const k = ev.target.dataset.dock; if (k) { this.dock(id, k); m.remove(); } };
+    m.onclick = (ev) => {
+      const { dock, win } = ev.target.dataset;
+      if (dock) this.dock(id, dock);
+      if (win) this.windows[win](id);
+      if (dock || win) m.remove();
+    };
     this.host.appendChild(m);
   }
 }

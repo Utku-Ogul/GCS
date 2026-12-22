@@ -81,7 +81,13 @@ export function initPanels(C) {
   $("#cam-start").onclick = camStart;
   $("#cam-stop").onclick = camStop;
   img.onerror = () => { if (img.getAttribute("src")) toast(tt("The MJPEG stream could not be opened"), "err"); };
-  if (cam.src === "device" && ws.isVisible("camera") && cam.device) camStart();
+  // A panel in another window: the picture moves with it
+  const camUsed = () => !!(stream || hls || img.getAttribute("src") || video.getAttribute("src") || $(".cam-view iframe"));
+  let resume = false;
+  (hooks.out ||= {}).camera = (away) => {
+    if (away) { resume = camUsed(); camStop(); } else if (resume) camStart();
+  };
+  if (ws.isVisible("camera") && (cam.src === "device" ? cam.device : ws.popup && cam.url)) camStart();
 
   // ================================================================ status
   function renderStatusGrid() {
@@ -114,6 +120,10 @@ export function initPanels(C) {
     G.fields = G.fields.filter((x) => x !== f); delete G.data[f];
     localStorage.setItem("gcs-graph", JSON.stringify(G.fields)); legend();
   };
+  window.addEventListener("storage", (e) => {
+    if (e.key !== "gcs-graph") return;
+    const f = loadJSON("gcs-graph", null); if (Array.isArray(f)) { G.fields = f.filter((x) => typeof x === "string"); legend(); }
+  });
   $("#graph-add-btn").onclick = () => { const v = $("#graph-add").value.trim(); if (v) { addGraph(v); $("#graph-add").value = ""; } };
   $("#graph-pause").onclick = (e) => { G.paused = !G.paused; e.target.textContent = G.paused ? tt("Resume") : tt("Pause"); };
   function sampleGraph(now) {
@@ -215,7 +225,13 @@ export function initPanels(C) {
   $("#checklist").addEventListener("change", (e) => {
     const i = e.target.dataset.m; if (i === undefined) return;
     manual[i] = e.target.checked; sessionStorage.setItem("gcs-check", JSON.stringify(manual));
+    ticks.postMessage(manual);
   });
+  const ticks = new BroadcastChannel("gcs-check");          // the list may be open in a separate window
+  ticks.onmessage = ({ data }) => {
+    if (!data || typeof data !== "object") return;
+    manual = { ...data }; sessionStorage.setItem("gcs-check", JSON.stringify(manual)); renderChecklist();
+  };
 
   // ================================================================ parameters
   let params = [];

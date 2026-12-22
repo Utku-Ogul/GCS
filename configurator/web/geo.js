@@ -62,6 +62,10 @@ export function initGeo(C) {
   const edit = () => C.isPlanView();
   const STYLE = { in: { color: "#3ecf8e", weight: 2, dashArray: "6 4", fillOpacity: 0.04 }, out: { color: "#ff6b6b", weight: 2, fillOpacity: 0.18 } };
 
+  window.addEventListener("storage", (e) => {          // changed in another window of this browser
+    if (e.key === "gcs-geo") { Object.assign(G, clean(loadJSON("gcs-geo", {}))); render(); }
+  });
+
   // ---------------------------------------------------------------- drawing
   function render() {
     layer.clearLayers();
