@@ -75,6 +75,7 @@ Add every change under **Unreleased** as you work; `make release-patch|minor|maj
 - Without attitude data the HUD showed level flight; old battery values are marked with their age.
 - Tricopter outputs are 1, 2 and 4; `.param` files keep the exact 32-bit value.
 - Builds with similar names could overwrite each other.
+- On Windows the link to the parameter backup did not work after writing.
 
 ## [0.1.0] - 2026-12-22
 

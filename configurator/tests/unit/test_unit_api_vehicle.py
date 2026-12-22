@@ -1,11 +1,12 @@
 """Connection, parameters, bulk write with backup, reboot, signing, flight logs."""
 import math
-import stat
 from types import SimpleNamespace
 
 import pytest
 
 from test_unit_api_support import (H, PARAMS, REPLAY, VEHICLE, args, clean, client, clock, connect, need_confirm, post, refusal, seen)  # noqa: F401
+
+from platform_checks import assert_private
 
 from app import logs, main, paramfile, vehicle
 from app.adsb import TRAFFIC
@@ -316,8 +317,9 @@ def test_backup_is_complete_before_the_first_write(client, connect, tmp_path):
     v.on_message = look
     j = bulk(client, ("WPNAV_SPEED", 600)).json()
     assert len(seen_files) == 1 and paramfile.loads(seen_files[0]) == PARAMS          # the old values
-    name = j["backup"].rsplit("/", 1)[-1]
-    assert stat.S_IMODE((tmp_path / "backups" / name).stat().st_mode) == 0o600
+    name = j["backup"]
+    assert [p.name for p in (tmp_path / "backups").iterdir()] == [name], "only the file name: the page makes a link of it, also on Windows"
+    assert_private(tmp_path / "backups" / name)
     r = client.get(f"{P}backups/{name}", headers=H)
     assert r.status_code == 200 and r.text == seen_files[0] and name in r.headers["content-disposition"]
 

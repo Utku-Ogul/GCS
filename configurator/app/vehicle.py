@@ -174,7 +174,8 @@ class WriteJob:
     kept: list[dict] = field(default_factory=list)      # not written on purpose (simulator), with the reason
 
     def as_dict(self) -> dict:
-        return self.__dict__.copy()
+        """For the browser: the backup as a file name (/api/vehicle/backups/<name>), not as a path of this computer."""
+        return {**self.__dict__, "backup": Path(self.backup).name if self.backup else None}
 
 
 class Vehicle:

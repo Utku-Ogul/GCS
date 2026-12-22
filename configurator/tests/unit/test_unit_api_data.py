@@ -1,13 +1,14 @@
 """Builds, generated parameters and export, settings, operator and observers, playback control, reference data."""
 import json
 import os
-import stat
 import struct
 from types import SimpleNamespace
 
 import pytest
 
 from test_unit_api_support import (A, B, H, M, PARAMS, REPLAY, VEHICLE, clean, client, clock, connect, need_confirm, post, refusal, seen)  # noqa: F401
+
+from platform_checks import assert_private
 
 from app import main, paramfile, telemetry, versions
 from app.adsb import TRAFFIC
@@ -69,7 +70,8 @@ def test_save_load_delete(client, name, tmp_path):
     assert names(client) == [shown]
     assert client_get(client, f"/api/builds/{name}").json() == {**BUILD, "name": shown}        # the name of the address counts, not the body
     files = list((tmp_path / "builds").iterdir())
-    assert len(files) == 1 and stat.S_IMODE(files[0].stat().st_mode) == 0o600
+    assert len(files) == 1
+    assert_private(files[0])
     assert client.delete(f"/api/builds/{name}", headers=H).json() == {"ok": True}
     assert names(client) == [] and client_get(client, f"/api/builds/{name}").status_code == 404
 

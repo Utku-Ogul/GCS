@@ -402,7 +402,7 @@ async function writeToVehicle() {
   const label = { written: tt("written"), same: tt("same"), failed: tt("Error"), not_on_vehicle: tt("not on vehicle") };
   const counts = job.results.reduce((a, x) => ((a[x.status] = (a[x.status] || 0) + 1), a), {});
   const missing = counts.not_on_vehicle || 0;
-  const backupName = job.backup ? job.backup.split("/").pop() : null;
+  const backupName = job.backup ? job.backup.split(/[\\/]/).pop() : null;
   const html = job.state === "failed"
     ? `<div class="msg error">${esc(job.error)}</div>`
     : `<p>${Object.entries(counts).map(([k, n]) => `${label[k] || k}: <b>${n}</b>`).join(" · ")}</p>
