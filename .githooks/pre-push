@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# Enabled with `make hooks`. Skip once (emergency): git push --no-verify
+set -euo pipefail
+# Variables such as GIT_DIR of the calling git must not reach the tests, which use git themselves
+unset $(git rev-parse --local-env-vars)
+python3 scripts/check_private.py origin/main..HEAD      # keys, e-mail addresses, recordings... in files and new commits
+make test-unit
+make test-web

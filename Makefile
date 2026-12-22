@@ -9,7 +9,7 @@ UV    := $(shell command -v uv 2>/dev/null)
 PY    := $(CFG)/.venv/bin/python
 
 .DEFAULT_GOAL := help
-.PHONY: version version-check release-patch release-minor release-major help setup setup-dev test test-fast run sitl lock lock-check audit package measure qgc qgc-debug qgc-clean qgc-run ardupilot clean
+.PHONY: version version-check release-patch release-minor release-major help setup setup-dev test test-fast test-unit test-web coverage private-check hooks run sitl lock lock-check audit package measure qgc qgc-debug qgc-clean qgc-run ardupilot clean
 
 help:  ## This help
 	@grep -hE '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  \033[1m%-12s\033[0m %s\n", $$1, $$2}'
@@ -31,6 +31,21 @@ test: setup  ## All tests (those that need SITL are skipped without it)
 
 test-fast: setup  ## Fast tests, without the fuzz test
 	cd $(CFG) && .venv/bin/python -m pytest -q --ignore=tests/test_fuzz_api.py
+
+test-unit: setup  ## Unit tests only (no simulator, network or hardware)
+	cd $(CFG) && .venv/bin/python -m pytest -q tests/unit
+
+test-web:  ## Unit tests of the browser code (needs Node.js 22.15 or newer)
+	cd $(CFG)/tests/web && npm ci --silent --no-audit --no-fund && npm test
+
+coverage: setup  ## All Python tests with a line and branch coverage report
+	cd $(CFG) && .venv/bin/python -m pytest -q --cov --cov-report=term-missing
+
+private-check:  ## Look for keys, e-mail addresses, recordings... in the files and the commits not yet on main
+	python3 scripts/check_private.py origin/main..HEAD
+
+hooks:  ## Check for private data and run the unit and browser tests before every git push (this clone only)
+	git config core.hooksPath .githooks
 
 run: setup  ## Start the web GCS: http://127.0.0.1:8080
 	./scripts/configurator.sh

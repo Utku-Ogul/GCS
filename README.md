@@ -170,7 +170,8 @@ Everything runs through the `Makefile` in the root (`make help` lists all target
 
 ```bash
 make setup        # web GCS Python environment (exact versions from uv.lock)
-make test         # all tests
+make test         # all Python tests
+make test-web     # tests of the browser code (Node.js 22.15+)
 make sitl         # ArduPilot SITL (in a separate terminal)
 make run          # web GCS -> http://127.0.0.1:8080
 make qgc          # build the desktop GCS (first: ./scripts/setup_all.sh)
@@ -221,6 +222,19 @@ release with both packages, `SHA256SUMS.txt` and the source. If one system fails
 | Python dependencies (exact version + hash) | `configurator/uv.lock` | `make lock` → `make test` → commit |
 | For pip users | `configurator/requirements*.txt` | generated from `uv.lock`, not edited by hand |
 
+### Tests
+
+| Command | What it does |
+|---|---|
+| `make test` | all Python tests; flights are skipped without the simulator |
+| `make test-unit` | unit tests only (`configurator/tests/unit`), about a minute |
+| `make test-web` | tests of the browser code (`configurator/tests/web`, Node.js 22.15 or newer) |
+| `make coverage` | all Python tests with a coverage report |
+| `make private-check` | looks for keys, e-mail addresses, home folders and recordings in the files and the new commits |
+| `make hooks` | runs the private data check and the unit and browser tests before every `git push` of this clone |
+
+Rules for new tests: `configurator/tests/unit/README.md`. GitHub runs a quick check for every push to a branch (`push.yml`).
+
 ### How a change reaches `main`
 
 1. Work on a branch: `git switch -c feature/my-change`
@@ -229,7 +243,7 @@ release with both packages, `SHA256SUMS.txt` and the source. If one system fails
 4. Merge on the pull request page, or `gh pr merge --auto --squash` to let GitHub merge as soon as the checks pass.
 
 GitHub Actions runs for every pull request and every merge (`.github/workflows/ci.yml`): lock file consistency, all tests on
-Linux and Windows with Python 3.11 / 3.13 / 3.14, flights in the ArduPilot simulator on both systems, both end-user packages (built, self-tested, measured), the PowerShell scripts, a dependency vulnerability scan (pip-audit) and a code security scan (bandit).
+Linux and Windows with Python 3.11 / 3.13 / 3.14, the browser code tests, the private data check, flights in the ArduPilot simulator on both systems, both end-user packages (built, self-tested, measured), the PowerShell scripts, a dependency vulnerability scan (pip-audit) and a code security scan (bandit).
 
 ## Directory layout
 
@@ -267,7 +281,7 @@ gcs/
 │   ├── catalog/  data/       # part catalog, ArduPilot parameter metadata
 │   ├── tools/                # package build and measuring, metadata generation, translation check
 │   ├── docs/                 # research notes
-│   └── tests/                # >>> ALL TESTS (golden, security, faults, fuzz, SITL integration)
+│   └── tests/                # >>> ALL TESTS (unit, web, golden, security, faults, fuzz, SITL integration)
 ├── external/                 # (not in git) qgroundcontrol/, ardupilot/
 └── build/                    # (not in git) build output
 ```

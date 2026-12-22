@@ -134,11 +134,13 @@ def bump(part: str) -> None:
     unreleased = changelog_sections().get("Unreleased", "")
     if not re.search(r"(?m)^\s*[-*] ", unreleased):
         die('no release notes: add bullet points under "## [Unreleased]" in CHANGELOG.md first')
+    if UV_LOCK.exists() and not shutil.which("uv"):        # checked before anything is changed
+        die("uv is not installed: it is needed to update configurator/uv.lock")
 
     rel = f"release/v{new}"
     run("git", "switch", "-c", rel)
     today = dt.date.today().isoformat()
-    text = text.replace("## [Unreleased]\n", f"## [Unreleased]\n\n## [{new}] - {today}\n", 1)
+    text = re.sub(r"(?m)^## \[Unreleased\][^\n]*\n", f"## [Unreleased]\n\n## [{new}] - {today}\n", text, count=1)
     text = re.sub(r"(?m)^\[Unreleased\]: .*$",
                   f"[Unreleased]: {REPO_URL}/compare/v{new}...HEAD\n[{new}]: {REPO_URL}/compare/v{old}...v{new}", text)
     text = re.sub(r"\n{3,}", "\n\n", text)
@@ -146,10 +148,10 @@ def bump(part: str) -> None:
     VERSION_FILE.write_text(new + "\n", encoding="utf-8", newline="\n")
     py = PYPROJECT.read_text(encoding="utf-8")
     PYPROJECT.write_text(re.sub(r'(?m)^version\s*=\s*"[^"]+"', f'version = "{new}"', py, count=1), encoding="utf-8", newline="\n")
-    if shutil.which("uv"):
+    if UV_LOCK.exists():
         run("uv", "lock", "--offline", cwd=PYPROJECT.parent)
     check(None)
-    run("git", "add", "VERSION", "CHANGELOG.md", str(PYPROJECT), str(UV_LOCK))
+    run("git", "add", "VERSION", "CHANGELOG.md", str(PYPROJECT), *([str(UV_LOCK)] if UV_LOCK.exists() else []))
     run("git", "commit", "-m", f"Release v{new}")
     print(f"v{old} -> v{new}: commit created on branch {rel}\n"
           f"publish with:  git push -u origin {rel} && gh pr create --fill\n"

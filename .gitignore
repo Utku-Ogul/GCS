@@ -38,3 +38,8 @@ terrain/
 .idea/
 *.swp
 .DS_Store
+
+# --- tests
+.coverage
+.coverage.*
+node_modules/
