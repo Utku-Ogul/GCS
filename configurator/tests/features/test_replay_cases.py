@@ -1,7 +1,6 @@
 """operators_replay.yaml, area "replay": recording received packets and playing them back."""
 import errno
 import os
-import stat
 import struct
 import time
 
@@ -13,6 +12,7 @@ from app.settings import SETTINGS
 from app.telemetry import RECORDER, REPLAY
 from app.vehicle import VEHICLE, Vehicle
 from fakes import fake_vehicle
+from platform_checks import assert_private, symlink
 from feature_utils import A, Clock, Encoder, Peer, hdr, wait
 
 T0 = 1_700_000_000_000_000
@@ -131,9 +131,9 @@ def test_recording_default_tlog_layout(live, folder):
 def test_recording_owner_only_read(live, folder):
     v, p = live()
     (f,) = folder.glob("*.tlog")
-    assert stat.S_IMODE(f.stat().st_mode) == 0o600
+    assert_private(f)
     v.disconnect()
-    assert stat.S_IMODE(f.stat().st_mode) == 0o600
+    assert_private(f)
 
 
 def test_recording_disabled(live, folder):
@@ -291,7 +291,7 @@ def test_replay_filenames_confined_to_log_folder(client, clock, folder):
     outside = folder.parent / NAME
     outside.write_bytes(seconds(5, lambda i: 99))
     link_ = "20260101-140000_1.tlog"
-    (folder / link_).symlink_to(outside)
+    symlink(folder / link_, outside)
     for name in (f"../{NAME}", str(outside), link_, "..", "", "a\x00b"):
         assert open_(client, name).status_code in (404, 422), name
     assert link_ not in client.get("/api/replay/files", headers=hdr(A)).text

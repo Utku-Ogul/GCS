@@ -17,6 +17,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
+from . import platform_files
 from .i18n import LANG, _, lang_from_header
 from .operators import clean_name
 from .safety import CSP, SafetyError
@@ -49,7 +50,7 @@ class ObserverDoor:
         port = self.port
         if serve:
             s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-            s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            platform_files.listen_option(s)
             try:
                 s.bind(("0.0.0.0", port))      # nosec B104 — the purpose of this door; off by default, needs the code
                 s.listen(64)                   # visitors can connect from the moment we show the code

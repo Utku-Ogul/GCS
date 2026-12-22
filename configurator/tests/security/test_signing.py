@@ -12,10 +12,11 @@ from fastapi.testclient import TestClient
 from pymavlink import mavutil
 from pymavlink.dialects.v20 import ardupilotmega as mavlink2
 
-from app import vehicle as vmod
+from app import platform_files, vehicle as vmod
 from app.main import app
 from app.vehicle import VEHICLE, packet_signed, signing_timestamp
 from fakes import FakeMav, fake_vehicle
+from platform_checks import assert_private
 
 KEY = bytes(range(32))
 H = {"X-GCS-Request": "1"}
@@ -143,19 +144,19 @@ def test_our_outgoing_packets_are_signed():
 # ------------------------------------------------------------------ key file
 def test_key_file_private(keyfile):
     vmod.save_signing_keys({"1": KEY.hex()})
-    assert stat.S_IMODE(keyfile.stat().st_mode) == 0o600
-    assert stat.S_IMODE(keyfile.parent.stat().st_mode) & 0o077 == 0
+    assert_private(keyfile)
+    assert_private(keyfile.parent)
     assert vmod.load_signing_keys() == {"1": KEY.hex()}
 
 
 
 def test_default_key_location_outside_project():
     """The key is not written to the project folder (code that is shared/backed up)."""
-    import importlib
-    default = vmod.Path.home() / ".config" / "gcs-configurator" / "signing_keys.json"
     root = vmod.Path(__file__).resolve().parents[2]
-    assert root not in default.parents
-    assert 'Path.home() / ".config" / "gcs-configurator"' in (root / "app" / "vehicle.py").read_text()
+    for windows in (False, True):
+        assert root not in platform_files.config_dir(windows, {}).parents
+    assert platform_files.config_dir(False) == vmod.Path.home() / ".config" / "gcs-configurator"
+    assert 'platform_files.CONFIG_DIR / "signing_keys.json"' in (root / "app" / "vehicle.py").read_text(encoding="utf-8")
 
 
 # ------------------------------------------------------------------ enable / disable flow
@@ -254,5 +255,5 @@ def test_flight_state_reports_signing(client):
 
 def test_ui_shows_signing_state():
     web = vmod.Path(__file__).resolve().parents[2] / "web"
-    js = (web / "fly.js").read_text()
-    assert "renderSigning" in js and "No key" in js and "/api/vehicle/signing" in (web / "security.js").read_text()
+    js = (web / "fly.js").read_text(encoding="utf-8")
+    assert "renderSigning" in js and "No key" in js and "/api/vehicle/signing" in (web / "security.js").read_text(encoding="utf-8")

@@ -6,7 +6,6 @@ turns red, so somebody has to look at it.
 """
 import json
 import re
-import stat
 from pathlib import Path
 
 import pytest
@@ -18,6 +17,7 @@ from app import main
 from app.main import app
 from app.vehicle import VEHICLE
 from fakes import fake_vehicle
+from platform_checks import assert_private
 
 HERE = Path(__file__).parent
 ROOT = HERE.parents[1]
@@ -75,7 +75,7 @@ def client():
 
 
 def test_every_attack_is_mapped():
-    ids = [a["id"] for a in yaml.safe_load((HERE / "attacks.yaml").read_text())["attacks"]]
+    ids = [a["id"] for a in yaml.safe_load((HERE / "attacks.yaml").read_text(encoding="utf-8"))["attacks"]]
     assert len(ids) >= 30
     missing = [i for i in ids if i not in MAP]
     assert not missing, f"attacks in the catalog without a test/reason: {missing}"
@@ -85,7 +85,7 @@ def test_every_attack_is_mapped():
             f, name = ref.split("::", 1)
             path = (HERE / f) if not f.startswith("tests/") else ROOT / f
             assert path.exists(), ref
-            assert name.split()[0] in path.read_text(), ref
+            assert name.split()[0] in path.read_text(encoding="utf-8"), ref
 
 
 # ------------------------------------------------------------------ web_api
@@ -162,7 +162,7 @@ def test_export_filename_no_header_injection(client):
 # ------------------------------------------------------------------ browser (statik)
 def test_param_panel_escapes():
     """param_xss: the parameter name/description is escaped before going into HTML."""
-    js = (WEB / "panels.js").read_text()
+    js = (WEB / "panels.js").read_text(encoding="utf-8")
     rows = re.findall(r"`<tr[^`]*\$\{[^`]*`", js)
     for row in rows:
         for expr in re.findall(r"\$\{([^}]+)\}", row):
@@ -172,13 +172,13 @@ def test_param_panel_escapes():
 
 def test_plan_storage_is_sanitized():
     """storage_poison: a plan stored in the browser is loaded with numeric fields only."""
-    js = (WEB / "plan.js").read_text()
+    js = (WEB / "plan.js").read_text(encoding="utf-8")
     assert "cleanPlan(loadJSON(" in js and "Number.isFinite" in js
 
 
 def test_camera_url_scheme_checked():
     """camera_url: the camera address must be http/https; our own origin is never put in an iframe."""
-    js = (WEB / "panels.js").read_text()
+    js = (WEB / "panels.js").read_text(encoding="utf-8")
     assert "function mediaUrl" in js and "https?:" in js and "location.origin" in js
     assert "f.src = mediaUrl(cam.url, true)" in js and "img.src = mediaUrl(cam.url)" in js
 
@@ -229,5 +229,5 @@ def test_saved_files_owner_only(client, tmp_path, monkeypatch):
     monkeypatch.setattr(main, "BUILDS_DIR", tmp_path / "builds")
     assert client.put("/api/builds/trial", json={"name": "trial"}, headers=H).status_code == 200
     f = next((tmp_path / "builds").glob("*.json"))
-    assert stat.S_IMODE(f.stat().st_mode) == 0o600
-    assert "chmod(0o600)" in (ROOT / "app" / "vehicle.py").read_text()
+    assert_private(f)
+    assert "platform_files.write_private(path, paramfile" in (ROOT / "app" / "vehicle.py").read_text(encoding="utf-8")

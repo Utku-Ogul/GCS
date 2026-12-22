@@ -25,7 +25,7 @@ def turkish():
 
 def test_translations_complete():
     """No missing translation, no Turkish text outside the locale files."""
-    r = subprocess.run([sys.executable, "tools/i18n_check.py"], cwd=ROOT, capture_output=True, text=True)
+    r = subprocess.run([sys.executable, "tools/i18n_check.py"], cwd=ROOT, capture_output=True, encoding="utf-8")
     assert r.returncode == 0, r.stdout
 
 

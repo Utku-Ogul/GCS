@@ -42,7 +42,7 @@ def cmds(mav):
 def test_scenario_files_are_valid():
     ids = set()
     for f in ("gcs_security.yaml", "host_client.yaml"):
-        d = yaml.safe_load((SAFETY / f).read_text())
+        d = yaml.safe_load((SAFETY / f).read_text(encoding="utf-8"))
         for s in d["scenarios"]:
             assert s["id"] not in ids
             ids.add(s["id"])
@@ -292,13 +292,13 @@ def test_server_binds_loopback_by_default():
     script = (Path(__file__).resolve().parents[1] / "scripts" / "configurator.sh")
     if not script.exists():
         script = Path(__file__).resolve().parents[2] / "scripts" / "configurator.sh"
-    assert "127.0.0.1" in script.read_text()
+    assert "127.0.0.1" in script.read_text(encoding="utf-8")
 
 
 # ------------------------------------------------------------------ gcs: xss_from_vehicle_strings
 def test_frontend_escapes_vehicle_strings():
     web = Path(__file__).resolve().parents[1] / "web"
-    fly = (web / "fly.js").read_text()
+    fly = (web / "fly.js").read_text(encoding="utf-8")
     assert "`<option>${m}</option>`" not in fly
     assert "esc(x.text)" in fly
 
@@ -377,14 +377,14 @@ def test_jobs_endpoint_survives_reload(client):
 # ------------------------------------------------------------------ host: client-side checks (statik)
 def test_client_resilience_features_present():
     web = Path(__file__).resolve().parents[1] / "web"
-    fly, util, plan = ((web / f).read_text() for f in ("fly.js", "util.js", "plan.js"))
+    fly, util, plan = ((web / f).read_text(encoding="utf-8") for f in ("fly.js", "util.js", "plan.js"))
     assert "beforeunload" in fly                      # browser_closed_while_armed_on_ground
     assert "visibilitychange" in fly                  # hidden_tab_stale_telemetry_command
     assert "performance.now()" in fly                 # clock_jump_breaks_timeouts (client)
     assert "if (polling) return" in fly               # cpu_overload / server_frozen: istekler birikmez
     assert "AbortSignal.timeout" in util              # server_crash_in_flight: the request does not hang
     assert "catch" in util and "loadJSON" in plan     # localstorage_corrupt_or_cleared_plan
-    assert "link-banner" in (web / "fly.html").read_text()   # critical_alert_hidden_by_zoom: fixed band
+    assert "link-banner" in (web / "fly.html").read_text(encoding="utf-8")   # critical_alert_hidden_by_zoom: fixed band
 
 
 def test_param_range_check_accepts_list_metadata():

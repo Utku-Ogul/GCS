@@ -4,6 +4,9 @@ external/
 *.user
 .cache/
 
+# --- end-user packages (tools/build_package.py)
+configurator/dist/
+
 # --- personal settings
 config/local.env
 

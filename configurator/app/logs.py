@@ -6,7 +6,6 @@ downloading/erasing is only done while DISARMED. A downloaded log is stored on t
 """
 from __future__ import annotations
 
-import os
 import re
 import threading
 import time
@@ -16,11 +15,12 @@ from pathlib import Path
 
 from pymavlink import mavutil
 
+from . import platform_files
 from .vehicle import VEHICLE, Vehicle, VehicleError
 from .i18n import _, start_thread
 
 M = mavutil.mavlink
-LOG_DIR = Path(os.environ.get("GCS_LOG_DIR", Path(__file__).resolve().parent.parent / "logs"))
+LOG_DIR = platform_files.LOG_DIR
 CHUNK = 90
 NAME_RE = re.compile(r"^[0-9]{8}-[0-9]{6}_log[0-9]{1,5}\.bin$")
 MAX_LOG_BYTES = 2 * 1024 ** 3          # logs above 2 GB are not kept in memory
@@ -165,11 +165,9 @@ class Logs:
                     else:
                         retries = 0 if d["bytes"] else retries
                 v.conn.mav.log_request_end_send(v.target_system, v.target_component)
-            LOG_DIR.mkdir(parents=True, exist_ok=True)
             name = f"{time.strftime('%Y%m%d-%H%M%S')}_log{job.log_id}.bin"
             path = LOG_DIR / name
-            path.write_bytes(bytes(d["buf"]))
-            path.chmod(0o600)
+            platform_files.write_private(path, bytes(d["buf"]))
             job.done = size
             job.file = name
             try:
@@ -223,7 +221,11 @@ class Logs:
 def summarize(path: Path) -> dict:
     """Short summary of a DataFlash log for the operator: duration, altitude, battery, modes, errors, vibration."""
     from pymavlink import DFReader
-    r = DFReader.DFReader_binary(str(path), zero_time_base=True)
+    with DFReader.DFReader_binary(str(path), zero_time_base=True) as r:      # closed again: Windows cannot delete an open file
+        return _summary(r)
+
+
+def _summary(r) -> dict:
     want = {"BARO", "CTUN", "BAT", "MODE", "ERR", "MSG", "VIBE", "GPS", "EV"}
     t_first = t_last = None
     max_alt = None

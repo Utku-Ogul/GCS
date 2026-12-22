@@ -1,7 +1,7 @@
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+sys.path[:0] = [str(Path(__file__).resolve().parent.parent), str(Path(__file__).resolve().parent)]
 
 import pytest  # noqa: E402
 
@@ -31,3 +31,10 @@ def _isolated_server_state(tmp_path, monkeypatch):
 def _isolated_recordings(tmp_path, monkeypatch):
     from app import telemetry
     monkeypatch.setattr(telemetry, "TLOG_DIR", tmp_path / "tlogs")
+
+
+@pytest.fixture(autouse=True)
+def _isolated_backups(tmp_path, monkeypatch):
+    from app import main, vehicle
+    for module in (main, vehicle):
+        monkeypatch.setattr(module, "BACKUP_DIR", tmp_path / "backups")

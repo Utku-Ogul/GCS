@@ -17,7 +17,7 @@ from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, field_validator
 
-from . import catalog, paramfile, rules, safety, telemetry, versions
+from . import catalog, paramfile, platform_files, rules, safety, telemetry, versions
 from .adsb import TRAFFIC
 from .observers import DOOR
 from .operators import OPERATORS, clean_name, client_id
@@ -31,17 +31,19 @@ from .flight import FLIGHT, MISSION_COMMANDS
 from .logs import LOGS, summarize as summarize_log
 from .version import VERSION, version_info
 from .i18n import LANG, _, lang_from_header
-from .vehicle import VEHICLE, VehicleError, load_signing_keys, set_label
+from .vehicle import BACKUP_DIR, VEHICLE, VehicleError, load_signing_keys, set_label
 
 ROOT = Path(__file__).resolve().parent.parent
-BUILDS_DIR = ROOT / "builds"
+BUILDS_DIR = platform_files.DATA_DIR / "builds"
 WEB_DIR = ROOT / "web"
+platform_files.fix_mime_types()
 
 VEHICLE.hooks.append(TRAFFIC.handle)
 
 
 @asynccontextmanager
 async def lifespan(_app):
+    platform_files.stop_when_terminal_closes()
     if SETTINGS.get("observers"):          # switched on before the restart: open again, with a new code
         try:
             DOOR.open()
@@ -266,12 +268,12 @@ def _build_path(name: str) -> Path:
     safe = re.sub(r"[^\w.-]+", "_", name).strip("_")
     if not safe:
         _err(ValueError(_("Invalid build name")))
-    return BUILDS_DIR / f"{safe}.json"
+    return BUILDS_DIR / f"{platform_files.portable_stem(safe)}.json"
 
 
 @app.get("/api/builds")
 def list_builds():
-    BUILDS_DIR.mkdir(exist_ok=True)
+    platform_files.private_dir(BUILDS_DIR)
     return sorted(json.loads(p.read_text(encoding="utf-8")).get("name", p.stem) for p in BUILDS_DIR.glob("*.json"))
 
 
@@ -285,17 +287,15 @@ def get_build(name: str):
 
 @app.put("/api/builds/{name}")
 def save_build(name: str, build: Build):
-    BUILDS_DIR.mkdir(exist_ok=True)
     build.name = name
     p = _build_path(name)
-    p.write_text(build.model_dump_json(indent=2), encoding="utf-8")
-    p.chmod(0o600)                       # the build file is readable only by the owner (multi-user PC)
+    platform_files.write_private(p, build.model_dump_json(indent=2))      # readable only by the owner (multi-user PC)
     return {"ok": True}
 
 
 @app.delete("/api/builds/{name}")
 def delete_build(name: str):
-    _build_path(name).unlink(missing_ok=True)
+    platform_files.unlink(_build_path(name))
     return {"ok": True}
 
 
@@ -450,8 +450,8 @@ def vehicle_reboot():
 
 @app.get("/api/vehicle/backups/{name}")
 def vehicle_backup(name: str):
-    path = (ROOT / "backups" / Path(name).name)
-    if not path.exists():
+    path = BACKUP_DIR / Path(name).name
+    if platform_files.reserved_name(path.name) or not path.is_file():
         _err(FileNotFoundError(name), 404)
     return FileResponse(path, filename=path.name)
 
@@ -899,7 +899,8 @@ def signing_status():
 @app.post("/api/vehicle/signing")
 def signing_set(r: SigningReq):
     """Turns MAVLink2 signing on (random key, passphrase or 64 hex digits) or off. When on, the vehicle only accepts commands
-    signed with this key (except over USB); the key is stored on this computer in ~/.config/gcs-configurator/signing_keys.json."""
+    signed with this key (except over USB); the key is stored on this computer in signing_keys.json
+    in the settings folder of the user (Linux: ~/.config/gcs-configurator, Windows: AppData/Local/gcs-configurator)."""
     try:
         key = make_key(r.source, r.secret) if r.enable else None
     except VehicleError as e:
@@ -1091,7 +1092,10 @@ def replay_delete(name: str, confirm: bool = False):
         _err(TlogError(_("This recording is in use")), 409)
     if not confirm:
         _safe(SafetyError(_("The recording {name} will be deleted permanently", name=name), need_confirm=True))
-    p.unlink()
+    try:
+        platform_files.unlink(p)
+    except PermissionError:                  # Windows: another program has the file open
+        _err(TlogError(_("This recording is in use")), 409)
     return telemetry.files()
 
 

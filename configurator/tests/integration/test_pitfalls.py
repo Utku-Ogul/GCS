@@ -23,7 +23,7 @@ from fakes import fake_vehicle
 HERE = Path(__file__).parent
 ROOT = HERE.parents[1]
 M = mavutil.mavlink
-PIT = yaml.safe_load((HERE / "pitfalls.yaml").read_text())["pitfalls"]
+PIT = yaml.safe_load((HERE / "pitfalls.yaml").read_text(encoding="utf-8"))["pitfalls"]
 H = {"X-GCS-Request": "1"}
 
 MAP = {
@@ -145,7 +145,7 @@ def fresh():
 
 
 def test_our_heartbeat_is_gcs_type():
-    src = (ROOT / "app" / "vehicle.py").read_text()
+    src = (ROOT / "app" / "vehicle.py").read_text(encoding="utf-8")
     assert "heartbeat_send(mavutil.mavlink.MAV_TYPE_GCS" in src and "MAV_AUTOPILOT_INVALID" in src
 
 
@@ -177,17 +177,17 @@ def test_mode_change_verified_by_heartbeat(monkeypatch):
 
 
 def test_goto_uses_position_only_mask():
-    src = (ROOT / "app" / "flight.py").read_text()
+    src = (ROOT / "app" / "flight.py").read_text(encoding="utf-8")
     assert "set_position_target_global_int_send" in src and "0b110111111000" in src or "POSITION_TARGET_TYPEMASK" in src
 
 
 def test_mission_item0_is_home():
-    src = (ROOT / "app" / "flight.py").read_text()
+    src = (ROOT / "app" / "flight.py").read_text(encoding="utf-8")
     assert 'full = [{"command": 16, "frame": M.MAV_FRAME_GLOBAL, "lat": h["lat"]' in src
 
 
 def test_mission_uses_int_items():
-    src = (ROOT / "app" / "flight.py").read_text()
+    src = (ROOT / "app" / "flight.py").read_text(encoding="utf-8")
     assert "mission_item_int_send" in src and "mission_item_send(" not in src
 
 
@@ -198,7 +198,7 @@ def test_param_int_value_float_compare():
 
 def test_param_write_checks_echo_value():
     """The PARAM_SET echo is compared with the wanted value; if ArduPilot refuses and sends the old value it is an error."""
-    src = (ROOT / "app" / "vehicle.py").read_text()
+    src = (ROOT / "app" / "vehicle.py").read_text(encoding="utf-8")
     body = src[src.index("def set_param"):][:2500]
     assert "same_value" in body
 

@@ -33,6 +33,9 @@ audit = [
     "pip-audit>=2.7,<3",         # known vulnerabilities in dependencies
     "bandit>=1.7,<2",            # security scan of the Python code
 ]
+package = [
+    "pyinstaller>=6.22,<7",      # end-user packages (tools/build_package.py); GPLv2+ with an exception for the programs it packs
+]
 dev = [
     { include-group = "test" },
     { include-group = "audit" },

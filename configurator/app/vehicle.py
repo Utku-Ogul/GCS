@@ -3,10 +3,12 @@
 Example connection addresses (pymavlink format):
     udpin:127.0.0.1:14551      SITL / mavlink-router output (while QGC uses 14550)
     tcp:127.0.0.1:5762         SITL second serial port
-    /dev/ttyACM0               USB (baud is given separately)
+    /dev/ttyACM0, COM3         USB on Linux, on Windows (baud is given separately)
 """
 from __future__ import annotations
 
+import hashlib
+import hmac
 import json
 import os
 import secrets
@@ -20,7 +22,7 @@ from pathlib import Path
 os.environ.setdefault("MAVLINK20", "1")
 from pymavlink import mavutil  # noqa: E402
 
-from . import link, paramfile, versions  # noqa: E402
+from . import link, paramfile, platform_files, versions  # noqa: E402
 from .i18n import _, start_thread  # noqa: E402
 from .link import SOURCE_COMPONENT, SOURCE_SYSTEM  # noqa: E402, F401
 from .telemetry import RECORDER, Recorder  # noqa: E402
@@ -36,26 +38,20 @@ def clean_text(t) -> str:
 
 
 # MAVLink2 signing keys: outside the project, in a file readable only by the owner (vehicle sysid -> 32 byte hex)
-SIGNING_FILE = Path(os.environ.get("GCS_SIGNING_FILE",
-                                   Path.home() / ".config" / "gcs-configurator" / "signing_keys.json"))
+SIGNING_FILE = Path(os.environ.get("GCS_SIGNING_FILE") or platform_files.CONFIG_DIR / "signing_keys.json")
 UNSIGNED_OK = {mavutil.mavlink.MAVLINK_MSG_ID_RADIO_STATUS}   # a SiK telemetry radio cannot sign its own packets
 
 
 def _read_signing_file() -> dict:
     try:
-        data = json.loads(SIGNING_FILE.read_text())
+        data = json.loads(SIGNING_FILE.read_text(encoding="utf-8"))
         return data if isinstance(data, dict) else {}
     except (OSError, ValueError):
         return {}
 
 
 def _write_signing_file(data: dict) -> None:
-    SIGNING_FILE.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-    tmp = SIGNING_FILE.with_suffix(".tmp")
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w") as f:
-        json.dump(data, f)
-    os.replace(tmp, SIGNING_FILE)
+    platform_files.write_private(SIGNING_FILE, json.dumps(data))
 
 
 def load_signing_keys() -> dict[str, str]:
@@ -81,13 +77,28 @@ def signing_timestamp() -> int:
     return int((max(time.time(), 1420070400) - 1420070400) * 100_000)
 
 
+def verify_before_timestamp(mav) -> None:
+    """pymavlink stores the timestamp of a packet before it checks the signature. One forged packet with a timestamp in the future,
+    sent without knowing the key, would make it refuse everything the real vehicle sends afterwards as "old"."""
+    check = getattr(mav, "check_signature", None)
+    if check is None or getattr(check, "verifies_first", False):
+        return
+
+    def checked(msgbuf, system, component) -> bool:
+        key = mav.signing.secret_key
+        good = hashlib.sha256(bytes(key) + bytes(msgbuf[:-6])).digest()[:6]
+        return hmac.compare_digest(good, bytes(msgbuf[-6:])) and check(msgbuf, system, component)
+    checked.verifies_first = True
+    mav.check_signature = checked
+
+
 def packet_signed(msg) -> bool:
     """Works without a key: the 'signed' flag in the MAVLink2 header."""
     buf = getattr(msg, "_msgbuf", None)
     return bool(getattr(msg, "_signed", False)) or bool(buf and len(buf) > 2 and buf[0] == 0xFD and buf[2] & 0x01)
 
 
-BACKUP_DIR = Path(__file__).resolve().parent.parent / "backups"
+BACKUP_DIR = platform_files.DATA_DIR / "backups"
 
 # "Switch" parameters that make their sub-parameters visible when written first
 ENABLERS = ("BATT_MONITOR", "CAN_P1_DRIVER", "CAN_D1_PROTOCOL", "INS_HNTCH_ENABLE",
@@ -209,13 +220,17 @@ class Vehicle:
     def _allow_unsigned(self, mav, msg_id: int) -> bool:
         return msg_id in UNSIGNED_OK
 
+    def _setup_signing(self, key: bytes, **kw) -> None:
+        self.conn.setup_signing(key, **kw)
+        verify_before_timestamp(self.conn.mav)
+
     def _apply_signing(self) -> None:
         """If a key is stored for this vehicle: sign outgoing packets and reject unsigned incoming ones."""
         key = load_signing_keys().get(str(self.target_system))
         self.signing_key_stored = bool(key)
         self.signing_label = load_labels().get(str(self.target_system), "")
         if key and self.conn:
-            self.conn.setup_signing(bytes.fromhex(key), sign_outgoing=True,
+            self._setup_signing(bytes.fromhex(key), sign_outgoing=True,
                                     allow_unsigned_callback=self._allow_unsigned,
                                     initial_timestamp=signing_timestamp())
             self.signing_active = True
@@ -224,7 +239,7 @@ class Vehicle:
 
     def _adopt_key(self, key: bytes, timeout: float = 2.0) -> bool:
         """The vehicle already signs (set up on another computer): is this its key? Nothing is sent."""
-        self.conn.setup_signing(key, sign_outgoing=True, allow_unsigned_callback=self._allow_unsigned,
+        self._setup_signing(key, sign_outgoing=True, allow_unsigned_callback=self._allow_unsigned,
                                 initial_timestamp=signing_timestamp())
         if self._wait(lambda: self.conn.mav.signing.goodsig_count > 0, timeout):
             save_signing_keys({**load_signing_keys(), str(self.target_system): key.hex()})
@@ -252,7 +267,7 @@ class Vehicle:
         keys[str(self.target_system)] = key.hex()
         save_signing_keys(keys)
         self.signing_key_stored = True
-        self.conn.setup_signing(key, sign_outgoing=True, allow_unsigned_callback=self._allow_unsigned,
+        self._setup_signing(key, sign_outgoing=True, allow_unsigned_callback=self._allow_unsigned,
                                 initial_timestamp=ts + 1)
         self.signing_active = True
         with self._cv:
@@ -502,13 +517,26 @@ class Vehicle:
             self.params.clear()
             self.param_count = 0
             self.last_heartbeat = 0  # "not connected" until the heartbeat returns
+        start_thread(self._read_after_reboot, self.conn)
+
+    def _read_after_reboot(self, conn, settle: float = 3.0, timeout: float = 90.0) -> None:
+        """Arming and takeoff wait for the complete parameter list, so read it again whichever screen asked for the reboot."""
+        end = time.monotonic() + timeout
+        while self.conn is conn and time.monotonic() < end:
+            time.sleep(settle)                 # heartbeats sent just before the reboot do not count
+            if self.conn is not conn or not self.connected or self.params_loading:
+                continue
+            if self.param_count and len(self.params) >= self.param_count:
+                return
+            try:
+                self.fetch_params()
+            except (VehicleError, OSError, AttributeError):       # still booting, or the link was closed meanwhile
+                continue
 
     def backup(self) -> Path:
-        BACKUP_DIR.mkdir(parents=True, exist_ok=True)
         path = BACKUP_DIR / f"{time.strftime('%Y%m%d-%H%M%S')}_sys{self.target_system}.param"
         header = f"Backup: system {self.target_system}, {versions.FIRMWARE[self.kind]} {self.fw_version or '?'}"
-        path.write_text(paramfile.dumps(self.params, header), encoding="utf-8")
-        path.chmod(0o600)                    # the backup parameter file is readable only by the owner
+        platform_files.write_private(path, paramfile.dumps(self.params, header))     # readable only by the owner
         return path
 
     # ------------------------------------------------------------ bulk write

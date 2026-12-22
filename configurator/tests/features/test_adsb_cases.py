@@ -10,7 +10,7 @@ from app.settings import SETTINGS
 from fakes import fake_vehicle
 from feature_utils import Clock, Encoder, hdr, mav
 
-CASES = {c["id"]: c for c in yaml.safe_load((Path(__file__).parent / "quadplane_adsb.yaml").read_text())["cases"]}
+CASES = {c["id"]: c for c in yaml.safe_load((Path(__file__).parent / "quadplane_adsb.yaml").read_text(encoding="utf-8"))["cases"]}
 
 
 @pytest.fixture
@@ -157,7 +157,7 @@ def test_adsb_nearest_capacity(clock, own):
 def test_adsb_callsign_text(clock, own):
     report(ICAO_address=1, lon=300000, flags=19, callsign="<b>X</b>")
     assert view()[0][1]["callsign"] == "<b>X</b>"             # shown with esc() in web/adsb.js, checked in the browser
-    src = (Path(__file__).parents[2] / "web" / "adsb.js").read_text()
+    src = (Path(__file__).parents[2] / "web" / "adsb.js").read_text(encoding="utf-8")
     assert "esc(a.callsign" in src
 
 

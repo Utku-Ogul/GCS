@@ -33,7 +33,8 @@ CATALOG_FILES = [ROOT / "catalog" / "options.yaml", *sorted((ROOT / "catalog" / 
                  *sorted((ROOT / "catalog" / "research").glob("*.yaml"))]
 CATALOG_NAMES = {"name", "unit"}      # mostly product names: translated only when the catalog has an entry
 # Files allowed to contain Turkish: the catalogs themselves and the language name
-TURKISH_OK = {WEB / "locales" / "tr.js", APP / "locales" / "tr.py", WEB / "i18n.js"}
+TURKISH_OK = {WEB / "locales" / "tr.js", APP / "locales" / "tr.py", WEB / "i18n.js",
+              Path(__file__).resolve().parents[1] / "tests" / "test_windows_use.py"}          # Turkish folder names on purpose
 
 JS_T = re.compile(r"""\b(?:tt|N_)\(\s*(?:"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'|`((?:[^`\\$]|\\.)*)`)\s*[,)]""")
 PY_F = re.compile(r"""\b_\(\s*f["']""")
@@ -134,12 +135,12 @@ def py_strings() -> tuple[set[str], list[str]]:
 def repo_lines():
     """(relative path, line number, line) of every text file in the repository except the locale files."""
     import subprocess
-    files = subprocess.run(["git", "ls-files", "-co", "--exclude-standard"], cwd=REPO, capture_output=True, text=True,
+    files = subprocess.run(["git", "ls-files", "-co", "--exclude-standard"], cwd=REPO, capture_output=True, encoding="utf-8",
                            check=False).stdout.splitlines()
     skip = {*TURKISH_OK, Path(__file__).resolve()}
     for rel in files:
         p = REPO / rel
-        if p in skip or p.suffix in (".png", ".svg", ".lock", ".json") or not p.is_file():
+        if p in skip or p.suffix in (".png", ".jpg", ".svg", ".lock", ".json") or not p.is_file():
             continue
         try:
             lines = p.read_text(encoding="utf-8").splitlines()
@@ -176,6 +177,7 @@ def ascii_turkish(catalogs) -> list[str]:
 
 
 def main() -> int:
+    sys.stdout.reconfigure(encoding="utf-8")      # a Windows console or pipe may use an old code page
     web_tr, py_tr = js_catalog(), py_catalog()
     web_used = web_strings()
     py_used, fstrings = py_strings()

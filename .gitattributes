@@ -1,0 +1,7 @@
+# The same bytes on every system: shell scripts must not get Windows line ends, checksums and tests must agree
+* text=auto eol=lf
+*.sh  text eol=lf
+*.ps1 text eol=crlf
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.png binary

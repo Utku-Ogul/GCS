@@ -64,3 +64,24 @@ def test_takeoff_waits_for_the_arming_delay(fl, monkeypatch, armed, since, waits
     monkeypatch.setattr(flight.time, "sleep", slept.append)
     fl.takeoff(10)
     assert sent[-1][0] == 22 and (sent[-1][1] > 1.5) is waits
+
+
+def test_parameters_are_read_again_after_a_reboot(monkeypatch):
+    """Found while taking the README pictures: after "Reboot autopilot" on the flight screen the list stayed empty and arming stayed blocked."""
+    from app.vehicle import Vehicle, VehicleError
+    v, conn, tries = Vehicle(), object(), []
+    v.conn = conn
+    v.last_heartbeat = time.monotonic()
+
+    def fetch():
+        tries.append(1)
+        if len(tries) < 3:                     # the vehicle is still booting
+            raise VehicleError("incomplete")
+        v.params.update(A=1.0)
+        v.param_count = 1
+    monkeypatch.setattr(v, "fetch_params", fetch)
+    v._read_after_reboot(conn, settle=0.01, timeout=5)
+    assert len(tries) == 3
+    v.params.clear()
+    v._read_after_reboot(object(), settle=0.01, timeout=5)      # another link was opened meanwhile: not our vehicle
+    assert len(tries) == 3

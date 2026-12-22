@@ -246,8 +246,8 @@ def test_files_of_the_vehicle(fake_program):
     s = Simulator()
     s.start(build(), {}, None, lambda u: None)
     finish(s, "running")
-    assert json.loads((s.folder / "airframe.json").read_text())["mass"] == 1.8
-    text = (s.folder / "defaults.parm").read_text()
+    assert json.loads((s.folder / "airframe.json").read_text(encoding="utf-8"))["mass"] == 1.8
+    text = (s.folder / "defaults.parm").read_text(encoding="utf-8")
     assert "FRAME_CLASS 1\n" in text and "SERIAL4_PROTOCOL 5\n" in text and "BATT_VOLT_PIN" not in text
     s.stop()
 
@@ -317,3 +317,32 @@ def test_build_for_the_other_firmware_cannot_be_written(client, monkeypatch):
     monkeypatch.setattr(main.VEHICLE, "vehicle_type", 1)
     r = client.post("/api/generate", json={"components": build()}).json()
     assert r["vehicle"] is False and any("ArduPlane" in a["msg"] for a in r["alerts"])
+
+
+# ---------------------------------------------------------------- Windows specifics, checked on every system
+def test_windows_stops_the_whole_process_tree(monkeypatch):
+    """After a reboot of the vehicle the Cygwin program lives on in a child process: ending only the first one would leave it flying."""
+    calls = []
+    s = Simulator()
+    s.proc = type("P", (), {"pid": 4321, "poll": lambda self: None, "wait": lambda self, t: 0, "terminate": lambda self: calls.append("terminate")})()
+    monkeypatch.setattr(sim, "WINDOWS", True)
+    monkeypatch.setattr(sim.subprocess, "CREATE_NO_WINDOW", 0x08000000, raising=False)
+    monkeypatch.setattr(sim.subprocess, "run", lambda args, **kw: calls.append((args, kw["creationflags"])))
+    s._kill()
+    assert calls == [(["taskkill", "/PID", "4321", "/T", "/F"], 0x08000000)]
+
+
+def test_windows_starts_without_a_console_window(monkeypatch, tmp_path):
+    seen = {}
+    monkeypatch.setattr(sim, "WINDOWS", True)
+    monkeypatch.setattr(sim.subprocess, "CREATE_NO_WINDOW", 0x08000000, raising=False)
+    monkeypatch.setattr(sim.subprocess, "Popen", lambda args, **kw: seen.update(args=args, **kw) or type("P", (), {"_handle": 77})())
+    monkeypatch.setattr(sim.platform_files, "end_with_us", lambda handle: seen.update(job=handle))
+    Simulator()._launch(tmp_path / "ArduCopter.exe", make_plan(build())[0], [], sim.HOME, False)
+    assert seen["creationflags"] == 0x08000000 and seen["job"] == 77 and "start_new_session" not in seen
+    assert not [a for a in seen["args"][1:] if "\\" in a or re.match(r"^[A-Za-z]:[\\/]", a)]        # relative names only
+
+
+def test_simulator_files_are_in_the_folder_of_the_user(monkeypatch):
+    monkeypatch.delenv("GCS_DATA_DIR")
+    assert sim.REPO not in sim.data_dir().parents and Path(main.__file__).parent.parent not in sim.data_dir().parents

@@ -9,7 +9,7 @@ UV    := $(shell command -v uv 2>/dev/null)
 PY    := $(CFG)/.venv/bin/python
 
 .DEFAULT_GOAL := help
-.PHONY: version version-check release-patch release-minor release-major help setup setup-dev test test-fast run sitl lock lock-check audit qgc qgc-debug qgc-clean qgc-run ardupilot clean
+.PHONY: version version-check release-patch release-minor release-major help setup setup-dev test test-fast run sitl lock lock-check audit package measure qgc qgc-debug qgc-clean qgc-run ardupilot clean
 
 help:  ## This help
 	@grep -hE '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  \033[1m%-12s\033[0m %s\n", $$1, $$2}'
@@ -55,6 +55,14 @@ requirements:
 
 audit: setup-dev  ## Known vulnerability scan (pip-audit) + code scan (bandit)
 	cd $(CFG) && .venv/bin/pip-audit -r requirements.txt && .venv/bin/bandit -q -ll -r app -c pyproject.toml
+
+# ------------------------------------------------------------------ end-user package (Windows: scripts/package.ps1)
+package:  ## Build the package that needs no Python: configurator/dist/GCS-<version>-linux-x86_64.tar.gz
+	cd $(CFG) && export UV_PROJECT_ENVIRONMENT=dist/venv && \
+	  uv sync --frozen --no-default-groups --group package --python 3.13 --managed-python && dist/venv/bin/python tools/build_package.py
+
+measure:  ## Start-up time, memory, threads and CPU of the built package
+	cd $(CFG) && dist/venv/bin/python tools/measure.py dist/GCS-$$(cat ../VERSION)-linux-x86_64/gcs --package dist/GCS-$$(cat ../VERSION)-linux-x86_64.tar.gz
 
 # ------------------------------------------------------------------ versioning (VERSION, CHANGELOG.md, git tags)
 version:  ## Show the version and git build string

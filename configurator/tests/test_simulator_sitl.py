@@ -53,7 +53,7 @@ def station(tmp_path, monkeypatch):
         if program is None:
             pytest.fail("no simulator on this computer: a skipped flight must not look like a successful one")
         monkeypatch.setenv("GCS_SITL_DIR", str(program.parent))
-        monkeypatch.setenv("GCS_DATA_DIR", str(tmp_path / "data"))
+        monkeypatch.setenv("GCS_DATA_DIR", str(tmp_path / "Yer \u0130stasyonu \u00e7\u011f\u0131\u015f"))      # a user name with a space and Turkish letters
         monkeypatch.setattr(vehicle, "BACKUP_DIR", tmp_path / "backups")
         return client
     client = TestClient(main.app, base_url="http://127.0.0.1:8080", client=("127.0.0.1", 5000), headers=HEAD)
@@ -107,7 +107,7 @@ def test_operator_screen_closed_triggers_gcs_failsafe(station):
     """The screen closes -> the heartbeat stops -> the vehicle returns by itself after FS_GCS_TIMEOUT."""
     c = station("copter")
     start(c, {})
-    for name, val in (("FS_GCS_ENABLE", 1), ("MAV_GCS_SYSID", 254), ("FS_GCS_TIMEOUT", 5)):
+    for name, val in (("FS_GCS_ENABLE", 1), ("MAV_GCS_SYSID" if "MAV_GCS_SYSID" in main.VEHICLE.params else "SYSID_MYGCS", 254), ("FS_GCS_TIMEOUT", 5)):
         ok(c.post("/api/vehicle/param", json={"name": name, "value": val, "confirm": True}))
     assert wait(lambda: press(c, "/api/flight/takeoff", {"alt": 10}).status_code == 200, 70), main.VEHICLE.statustext[-5:]
     assert wait(lambda: (ok(c.get("/api/flight"))["telemetry"].get("alt") or 0) > 8, 30)
@@ -137,8 +137,7 @@ def test_upload_reboot_and_hover(name, station):
         ok(c.post("/api/vehicle/reboot"))
         time.sleep(3)
         assert wait(lambda: main.VEHICLE.connected, 25), "no link after the reboot"
-        ok(c.post("/api/vehicle/refresh"))
-        assert wait(main._params_complete, 25)
+        assert wait(main._params_complete, 60), "the parameters were not read again after the reboot"
     assert not todo, "still different on the vehicle: " + str([p["name"] for p in todo])
     # both paths end in the same takeoff command of the application
     if vehicle_kind == "plane":

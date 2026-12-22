@@ -66,7 +66,7 @@ def main(argv):
         with urllib.request.urlopen(url, timeout=60) as r:
             data = convert(r.read())
         dst = OUT / f"{vehicle.lower()}-{ver}.json"
-        dst.write_text(json.dumps({"source": tag, "params": data}, ensure_ascii=False, separators=(",", ":")))
+        dst.write_text(json.dumps({"source": tag, "params": data}, ensure_ascii=False, separators=(",", ":")), encoding="utf-8", newline="\n")
         print(f"  -> {dst.name}: {len(data)} parameters")
 
 

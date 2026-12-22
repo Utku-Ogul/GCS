@@ -1,0 +1,91 @@
+name: Packages
+
+# The end-user packages of the web GCS for Linux and Windows: built, tested (the program checks itself) and measured on the
+# system they are for. Used by ci.yml for every pull request and by release.yml; the files stay in the workflow run as artifacts.
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Package ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: ubuntu-latest, name: linux-x86_64, python: dist/venv/bin/python, program: gcs, archive: tar.gz}
+          - {os: windows-latest, name: windows-x64, python: dist/venv/Scripts/python.exe, program: GCS.exe, archive: zip}
+    defaults:
+      run:
+        shell: bash
+        working-directory: configurator
+    env:
+      UV_PROJECT_ENVIRONMENT: dist/venv
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+        with:
+          version: "0.12.7"
+      - name: Install (locked versions, without test tools)
+        run: uv sync --frozen --no-default-groups --group package --python 3.13 --managed-python
+      - name: Build and self-test
+        run: ${{ matrix.python }} tools/build_package.py
+      - name: Unpack the archive like a user, in a folder with a space, and test again
+        env:
+          NAME: ${{ matrix.name }}
+          PROGRAM: ${{ matrix.program }}
+          ARCHIVE: ${{ matrix.archive }}
+          PYTHON: ${{ matrix.python }}
+        run: |
+          folder="GCS-$(cat ../VERSION)-$NAME"
+          mkdir "dist/un packed"
+          "$PYTHON" -c "import shutil, sys; shutil.unpack_archive(sys.argv[1], sys.argv[2], filter='data' if sys.argv[1].endswith('gz') else None)" "dist/$folder.$ARCHIVE" "dist/un packed"
+          "dist/un packed/$folder/$PROGRAM" --version
+          "dist/un packed/$folder/$PROGRAM" --self-test
+      - name: Start-up time, memory, threads, CPU
+        env:
+          NAME: ${{ matrix.name }}
+          PROGRAM: ${{ matrix.program }}
+          ARCHIVE: ${{ matrix.archive }}
+          PYTHON: ${{ matrix.python }}
+        run: |
+          folder="GCS-$(cat ../VERSION)-$NAME"
+          "$PYTHON" tools/measure.py --check --json "dist/measure-$NAME.json" --package "dist/$folder.$ARCHIVE" "dist/$folder/$PROGRAM"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: package-${{ matrix.name }}
+          path: configurator/dist/GCS-*.${{ matrix.archive }}
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        if: always()
+        with:
+          name: measure-${{ matrix.name }}
+          path: configurator/dist/measure-*.json
+          if-no-files-found: ignore
+          retention-days: 7
+
+  compare:
+    name: Linux and Windows side by side
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          pattern: measure-*
+          path: results
+          merge-multiple: true
+      - name: Table in the job summary
+        run: |
+          { echo "### Resources of the packaged program"; echo
+            python3 configurator/tools/measure.py --table results/measure-*.json; } | tee -a "$GITHUB_STEP_SUMMARY"

@@ -7,7 +7,7 @@ import yaml
 
 from app import rules, versions
 
-CASES = [c for c in yaml.safe_load((Path(__file__).parent / "quadplane_adsb.yaml").read_text())["cases"] if c["area"] == "quadplane"]
+CASES = [c for c in yaml.safe_load((Path(__file__).parent / "quadplane_adsb.yaml").read_text(encoding="utf-8"))["cases"] if c["area"] == "quadplane"]
 LAYOUT = {"quad X": "quad_x", "quad plus": "quad_plus", "hexa X": "hexa_x", "octa X": "octa_x", "tricopter": "tri",
           "tiltrotor": "quad_x", "tailsitter": "quad_x"}        # both are described as quad X in hover
 
