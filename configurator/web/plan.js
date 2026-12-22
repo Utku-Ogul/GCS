@@ -7,26 +7,38 @@ import { U, label as uLabel, fmtU, fmtDist, readSI, toDisp, toSI } from "./units
 const FRAME_NAME = { 3: tt("Relative"), 10: tt("Terrain"), 0: "MSL" };
 
 // The plan stored in the browser may have been tampered with: take only numeric fields, drop non-numbers (RT-05)
+const DEFAULTS = { command: 16, frame: 3, p1: 0, p2: 0, p3: 0, p4: 0 };
 const NUM_FIELDS = ["command", "frame", "lat", "lon", "alt", "p1", "p2", "p3", "p4"];
 function cleanPlan(v) {
   if (!Array.isArray(v)) return [];
-  return v.filter((it) => it && typeof it === "object").map((it) => {
-    const o = {};
-    for (const k of NUM_FIELDS) if (it[k] !== undefined && it[k] !== null && it[k] !== "") o[k] = Number(it[k]);
-    return o;
-  }).filter((o) => NUM_FIELDS.every((k) => o[k] === undefined || Number.isFinite(o[k])) && Number.isFinite(o.command ?? 16));
+  // a point without a position or altitude is damaged: a missing altitude must never become 0 m
+  return v.filter((it) => it && typeof it === "object").map((it) => Object.fromEntries(NUM_FIELDS.map((k) => {
+    const x = it[k] ?? DEFAULTS[k];
+    return [k, typeof x === "number" || (typeof x === "string" && x.trim()) ? Number(x) : NaN];
+  }))).filter((o) => NUM_FIELDS.every((k) => Number.isFinite(o[k])));
 }
+// The *_INT frames (5, 6, 11) mean the same altitude reference as 0, 3, 10; frame 2 (MISSION) belongs to items without a position
+const FRAMES = { 5: 0, 6: 3, 11: 10 };
+const withFrame = (it) => ({ ...it, frame: it.frame === 2 && !it.lat && !it.lon ? 3 : FRAMES[it.frame] ?? it.frame });
+const ROI = [201, 195];               // looked at, not flown to
+const ON_GROUND = [21, 85, 94];       // LAND, VTOL_LAND, PAYLOAD_PLACE: their altitude is not a flying altitude
+const isGround = (it) => ON_GROUND.includes(Number(it.command));
+/** SI value of a data-u box; NaN if it is empty (an empty box must not count as 0) */
+const boxSI = (el) => (el.value.trim() === "" ? NaN : readSI(el));
 
 export function initPlan(C) {
   const { S, map, api, act, toast } = C;
+  const stored = loadJSON("gcs-plan", []);
   const P = {
-    items: cleanPlan(loadJSON("gcs-plan", [])),
+    items: cleanPlan(stored).map(withFrame),
     sel: -1,
     commands: {},
     survey: null,          // {pts: [[lat,lon]...]}
     wpSpeed: null,
     lastCur: null,
   };
+  const lost = Array.isArray(stored) ? stored.length - P.items.length : 0;
+  if (lost > 0) toast(tt("{n} damaged items of the saved plan were left out — check the plan", { n: lost }), "err");
   const layer = L.layerGroup().addTo(map);
   const pathLine = L.polyline([], { color: "#f2b84b", weight: 3 }).addTo(map);
   const svLayer = L.layerGroup().addTo(map);
@@ -37,6 +49,21 @@ export function initPlan(C) {
   const newItem = (ll, command = 16) => ({
     command, frame: Number($("#def-frame").value), p1: 0, p2: 0, p3: 0, p4: 0,
     lat: ll ? ll.lat : 0, lon: ll ? ll.lng : 0, alt: readSI($("#def-alt")) || 30,
+  });
+
+  /** Change the order or number of items; DO_JUMP (177) targets keep pointing to the same item. */
+  function reorder(fn) {
+    const jumps = P.items.filter((it) => Number(it.command) === 177).map((it) => [it, P.items[it.p1 - 1]]);
+    fn();
+    for (const [it, target] of jumps) {
+      if (!target || !P.items.includes(it)) continue;
+      it.p1 = P.items.indexOf(target) + 1;       // 0 = the target was deleted; such a mission is not written
+      if (!it.p1) toast(tt("The target of a jump (DO_JUMP) was deleted — enter a new target"), "err");
+    }
+  }
+  const remove = (i) => reorder(() => {
+    P.items.splice(i, 1);
+    if (i < P.sel || P.sel >= P.items.length) P.sel -= 1;
   });
 
   function select(i, pan = false) {
@@ -58,7 +85,7 @@ export function initPlan(C) {
 
   function addAt(ll, command) {
     const it = newItem(ll, command ?? ($("#def-spline").checked ? 82 : 16));
-    if ($("#ins-after").checked && P.sel >= 0) { P.items.splice(P.sel + 1, 0, it); P.sel += 1; }
+    if ($("#ins-after").checked && P.sel >= 0) { reorder(() => P.items.splice(P.sel + 1, 0, it)); P.sel += 1; }
     else { P.items.push(it); P.sel = P.items.length - 1; }
     save(); render();
   }
@@ -72,7 +99,7 @@ export function initPlan(C) {
 
   function iconFor(it, i) {
     const cur = S.st?.telemetry?.wp_current === i + 1 && S.st?.mode === "AUTO";
-    const roi = [201, 195].includes(Number(it.command));
+    const roi = ROI.includes(Number(it.command));
     const label = it.command == 22 ? "T" : it.command == 21 ? "L" : i + 1;
     return L.divIcon({ className: "", iconSize: [24, 24],
       html: `<div class="wp-icon ${roi ? "roi" : ""} ${cur ? "cur" : ""} ${P.sel === i ? "sel" : ""}">${label}</div>` });
@@ -88,14 +115,14 @@ export function initPlan(C) {
     let prevForMid = h && h.lat ? { ll: [h.lat, h.lon], i: -1 } : null;
     for (const [it, i] of pos) {
       const ll = [it.lat, it.lon];
-      const roi = [201, 195].includes(Number(it.command));
+      const roi = ROI.includes(Number(it.command));
       if (!roi) {
         // insert handle (between two consecutive points)
         if (edit && prevForMid) {
           const mid = [(prevForMid.ll[0] + ll[0]) / 2, (prevForMid.ll[1] + ll[1]) / 2];
-          const at = i;
+          const at = i, src = [it, P.items[prevForMid.i]].find((x) => x && !isGround(x));      // altitude and reference belong together
           L.marker(mid, { icon: L.divIcon({ className: "", html: `<div class="wp-mid" title="${tt("Insert a point here")}">+</div>`, iconSize: [14, 14] }) })
-            .on("click", (ev) => { L.DomEvent.stop(ev); const n = newItem({ lat: mid[0], lng: mid[1] }); n.alt = it.alt; P.items.splice(at, 0, n); P.sel = at; save(); render(); })
+            .on("click", (ev) => { L.DomEvent.stop(ev); const n = newItem({ lat: mid[0], lng: mid[1] }); if (src) { n.alt = src.alt; n.frame = src.frame; } reorder(() => P.items.splice(at, 0, n)); P.sel = at; save(); render(); })
             .addTo(layer);
         }
         pts.push(ll);
@@ -118,7 +145,7 @@ export function initPlan(C) {
   }
   function drawLines() {
     const h = S.st?.home;
-    const pts = (h && h.lat ? [[h.lat, h.lon]] : []).concat(posItems().filter(([it]) => ![201, 195].includes(Number(it.command))).map(([it]) => [it.lat, it.lon]));
+    const pts = (h && h.lat ? [[h.lat, h.lon]] : []).concat(posItems().filter(([it]) => !ROI.includes(Number(it.command))).map(([it]) => [it.lat, it.lon]));
     pathLine.setLatLngs(pts);
   }
 
@@ -135,7 +162,7 @@ export function initPlan(C) {
     let prev = h && h.lat ? { ll: [h.lat, h.lon], alt: 0 } : null;
     let total = 0;
     for (const it of P.items) {
-      if (hasPos(it) && (it.lat || it.lon) && ![201, 195].includes(Number(it.command))) {
+      if (hasPos(it) && (it.lat || it.lon) && !ROI.includes(Number(it.command))) {
         const ll = [it.lat, it.lon];
         if (prev) {
           const d = map.distance(prev.ll, ll);
@@ -151,7 +178,7 @@ export function initPlan(C) {
   const PCOLS = ["p1", "p2", "p3", "p4"];
   function render() {
     drawMap();
-    const cmdOpts = (sel) => Object.entries(P.commands).map(([id, c]) =>
+    const cmdOpts = (sel) => (P.commands[sel] ? "" : `<option value="${esc(sel)}" selected>MAV_CMD ${esc(sel)}</option>`) + Object.entries(P.commands).map(([id, c]) =>
       `<option value="${id}" ${Number(id) === Number(sel) ? "selected" : ""}>${esc(c.name)}</option>`).join("");
     const { out: lg, total } = legs();
     const cur = S.st?.telemetry?.wp_current;
@@ -173,7 +200,7 @@ export function initPlan(C) {
         <td class="ll">${showLL ? `<input type="number" step="any" data-k="lat" value="${Number(it.lat).toFixed(7)}">` : ""}</td>
         <td class="ll">${showLL ? `<input type="number" step="any" data-k="lon" value="${Number(it.lon).toFixed(7)}">` : ""}</td>
         <td class="alt"><input type="number" step="any" data-k="alt" value="${esc(+fmtU("alt", it.alt, 2))}" ${pos || it.command == 22 ? "" : "disabled"}></td>
-        <td class="fr"><select data-k="frame" ${pos ? "" : "disabled"}>${[3, 10, 0].map((f) => `<option value="${f}" ${Number(it.frame) === f ? "selected" : ""}>${FRAME_NAME[f]}</option>`).join("")}</select></td>
+        <td class="fr"><select data-k="frame" ${pos ? "" : "disabled"}>${[3, 10, 0].map((f) => `<option value="${f}" ${Number(it.frame) === f ? "selected" : ""}>${FRAME_NAME[f]}</option>`).join("")}${FRAME_NAME[it.frame] ? "" : `<option value="${esc(it.frame)}" selected>MAV_FRAME ${esc(it.frame)}</option>`}</select></td>
         <td class="d">${L_?.grad != null ? L_.grad.toFixed(1) : ""}</td>
         <td class="d">${L_ ? fmtDist(L_.d) : ""}</td>
         <td class="d">${L_?.az != null ? `${L_.az.toFixed(0)}°` : ""}</td>
@@ -188,10 +215,10 @@ export function initPlan(C) {
     const nWp = P.items.filter((x) => hasPos(x)).length;
     const maxAlt = Math.max(0, ...P.items.filter(hasPos).map((x) => Number(x.alt) || 0));
     const nLow = warnAlt > 0 ? P.items.filter((x) => hasPos(x) && x.command != 21 && Number(x.alt) < warnAlt).length : 0;
-    $("#plan-stats").innerHTML = `<span>${tt("Items")}</span><span>${P.items.length} (${nWp} konumlu)</span>
+    $("#plan-stats").innerHTML = `<span>${tt("Items")}</span><span>${tt("{items} ({n} with a position)", { items: P.items.length, n: nWp })}</span>
       <span>${tt("Route")}</span><span>${fmtDist(total)}</span>
       <span>${tt("Time")}</span><span>~${(total / spd / 60).toFixed(1)} ${tt("min")}</span>
-      <span>${tt("WP speed")}</span><span>${fmtU("speed", spd)} ${uLabel("speed")}${P.wpSpeed ? "" : " (vars.)"}</span>
+      <span>${tt("WP speed")}</span><span>${fmtU("speed", spd)} ${uLabel("speed")}${P.wpSpeed ? "" : ` ${tt("(default)")}`}</span>
       <span>${tt("Highest")}</span><span>${fmtU("alt", maxAlt, 0)} ${uLabel("alt")}</span>` +
       (warnAlt > 0 ? `<span>${tt("Below warning")}</span><span style="color:${nLow ? "var(--err)" : "inherit"}">${tt("{n} points", { n: nLow })} &lt; ${fmtU("alt", warnAlt, 0)} ${uLabel("alt")}</span>` : "");
     drawProfile(lg);
@@ -236,13 +263,15 @@ export function initPlan(C) {
   $("#wp-body").addEventListener("change", (e) => {
     const tr = e.target.closest("tr"); if (!tr) return;
     const it = P.items[+tr.dataset.i]; const k = e.target.dataset.k; if (!k) return;
+    if (e.target.value.trim() === "") { toast(tt("{name}: enter a valid number", { name: `#${+tr.dataset.i + 1}` }), "err"); return render(); }
     it[k] = k === "alt" ? toSI("alt", e.target.value) : Number(e.target.value);
     if (k === "command") {
       for (const p of ["p1", "p2", "p3", "p4"]) if (!P.commands[it.command]?.params?.[p]) it[p] = 0;
       if (hasPos(it) && !it.lat) {
-        const prev = [...P.items.slice(0, +tr.dataset.i)].reverse().find((x) => x.lat);
+        const prev = [...P.items.slice(0, +tr.dataset.i)].reverse().find((x) => x.lat && !ROI.includes(Number(x.command)));
         const c = map.getCenter();
         it.lat = prev?.lat ?? S.st?.telemetry?.lat ?? c.lat; it.lon = prev?.lon ?? S.st?.telemetry?.lon ?? c.lng;
+        if (!it.alt && !isGround(it) && !ROI.includes(it.command)) { const d = newItem(null); it.alt = d.alt; it.frame = d.frame; }      // RTL has altitude 0
       }
       if (!hasPos(it)) { it.lat = 0; it.lon = 0; }
     }
@@ -252,25 +281,25 @@ export function initPlan(C) {
     const tr = e.target.closest("tr"); if (!tr || tr.dataset.i === undefined) return;
     const i = +tr.dataset.i;
     const op = e.target.dataset.op;
-    if (op === "del") { P.items.splice(i, 1); if (P.sel >= P.items.length) P.sel = P.items.length - 1; save(); return render(); }
+    if (op === "del") { remove(i); save(); return render(); }
     if (op === "below") {
       const a = P.items[i], b = P.items.slice(i + 1).find((x) => hasPos(x) && (x.lat || x.lon));
       const n = newItem(null, Number(a.command) === 82 ? 82 : 16);
       if (hasPos(a) && (a.lat || a.lon)) {
         n.lat = b ? (a.lat + b.lat) / 2 : a.lat + 0.0002; n.lon = b ? (a.lon + b.lon) / 2 : a.lon;
-        n.alt = a.alt; n.frame = a.frame;
+        if (!isGround(a)) { n.alt = a.alt; n.frame = a.frame; }
       } else { const c = map.getCenter(); n.lat = c.lat; n.lon = c.lng; }
-      P.items.splice(i + 1, 0, n); P.sel = i + 1; save(); return render();
+      reorder(() => P.items.splice(i + 1, 0, n)); P.sel = i + 1; save(); return render();
     }
-    if (op === "up" && i > 0) { [P.items[i - 1], P.items[i]] = [P.items[i], P.items[i - 1]]; P.sel = i - 1; save(); return render(); }
-    if (op === "down" && i < P.items.length - 1) { [P.items[i + 1], P.items[i]] = [P.items[i], P.items[i + 1]]; P.sel = i + 1; save(); return render(); }
+    if (op === "up" && i > 0) { reorder(() => { [P.items[i - 1], P.items[i]] = [P.items[i], P.items[i - 1]]; }); P.sel = i - 1; save(); return render(); }
+    if (op === "down" && i < P.items.length - 1) { reorder(() => { [P.items[i + 1], P.items[i]] = [P.items[i], P.items[i + 1]]; }); P.sel = i + 1; save(); return render(); }
     if (e.target.closest("td.n") || (!e.target.closest("input,select,button") && P.sel !== i)) select(i, true);
     else if (P.sel !== i && e.target.closest("input,select")) { P.sel = i; drawMap(); markSel(); }
   });
   document.addEventListener("keydown", (e) => {
     // shortcuts must not work while a dialog is open or a button has focus; Backspace never deletes (#15)
     if (!C.isPlanView() || e.target.closest("input,select,textarea,button,dialog") || document.querySelector("dialog[open]")) return;
-    if (e.key === "Delete" && P.sel >= 0) { P.items.splice(P.sel, 1); P.sel = Math.min(P.sel, P.items.length - 1); save(); render(); }
+    if (e.key === "Delete" && P.sel >= 0) { remove(P.sel); save(); render(); }
     if (e.key === "ArrowDown" && P.sel < P.items.length - 1) select(P.sel + 1, true);
     if (e.key === "ArrowUp" && P.sel > 0) select(P.sel - 1, true);
   });
@@ -278,28 +307,32 @@ export function initPlan(C) {
   // ---------------------------------------------------------------- toolbar
   $("#btn-wp-takeoff").onclick = () => {
     const t = S.st?.telemetry || {}; const c = map.getCenter();
-    P.items.unshift({ ...newItem({ lat: t.lat ?? c.lat, lng: t.lon ?? c.lng }, 22), lat: 0, lon: 0 });
+    reorder(() => P.items.unshift({ ...newItem({ lat: t.lat ?? c.lat, lng: t.lon ?? c.lng }, 22), lat: 0, lon: 0 }));
     P.sel = 0; save(); render();
   };
   $("#btn-wp-rtl").onclick = () => { P.items.push({ ...newItem(null, 20), alt: 0 }); save(); render(); };
   $("#btn-wp-land").onclick = () => {
-    const last = [...P.items].reverse().find((x) => x.lat);
+    const last = [...P.items].reverse().find((x) => hasPos(x) && (x.lat || x.lon) && ![...ROI, 179].includes(Number(x.command)));      // 179: DO_SET_HOME
     P.items.push({ ...newItem(last ? { lat: last.lat, lng: last.lon } : null, 21), alt: 0 }); save(); render();
   };
   $("#btn-wp-alt-all").onclick = () => {
-    const alt = readSI($("#def-alt")), frame = Number($("#def-frame").value);
+    const alt = boxSI($("#def-alt")), frame = Number($("#def-frame").value);
+    if (!(alt > 0 || (frame === 0 && Number.isFinite(alt)))) return toast(tt("Enter a positive value"), "err");
     for (const it of P.items) if (hasPos(it) && ![21].includes(Number(it.command))) { it.alt = alt; it.frame = frame; }
     save(); render(); toast(tt("All points {alt} {unit} ({frame})", { alt: $("#def-alt").value, unit: uLabel("alt"), frame: FRAME_NAME[frame] }), "ok");
   };
   $("#btn-wp-reverse").onclick = () => {
-    const keepFirst = P.items[0]?.command == 22 ? [P.items.shift()] : [];
-    const keepLast = [20, 21].includes(Number(P.items[P.items.length - 1]?.command)) ? [P.items.pop()] : [];
-    P.items = [...keepFirst, ...P.items.reverse(), ...keepLast]; save(); render();
+    reorder(() => {
+      const keepFirst = P.items[0]?.command == 22 ? [P.items.shift()] : [];
+      const keepLast = [20, 21].includes(Number(P.items[P.items.length - 1]?.command)) ? [P.items.pop()] : [];
+      P.items = [...keepFirst, ...P.items.reverse(), ...keepLast];
+    });
+    save(); render();
   };
   $("#btn-wp-clear").onclick = () => { if (!P.items.length || confirm(tt("Clear the plan?"))) { P.items = []; P.sel = -1; save(); render(); } };
   $("#btn-wp-read").onclick = () => act(async () => {
     const r = await api("/api/flight/mission", { timeout: 120000 });
-    P.items = r.result.items.map((x) => ({ command: x.command, frame: x.frame, p1: x.p1, p2: x.p2, p3: x.p3, p4: x.p4, lat: x.lat, lon: x.lon, alt: x.alt }));
+    P.items = r.result.items.map((x) => withFrame({ command: x.command, frame: x.frame, p1: x.p1, p2: x.p2, p3: x.p3, p4: x.p4, lat: x.lat, lon: x.lon, alt: x.alt }));
     P.sel = -1; save(); render(); fit();
     return tt("{items} mission items read from the vehicle", { items: P.items.length });
   });
@@ -307,6 +340,8 @@ export function initPlan(C) {
     if (!P.items.length) throw new Error(tt("The plan is empty"));
     const bad = P.items.findIndex((it) => hasPos(it) && it.command != 22 && it.command != 21 && !it.lat && !it.lon);
     if (bad >= 0) throw new Error(tt("Item {bad} has no position", { bad: bad + 1 }));
+    const jump = P.items.findIndex((it) => Number(it.command) === 177 && !(Number.isInteger(it.p1) && it.p1 >= 1 && it.p1 <= P.items.length));
+    if (jump >= 0) throw new Error(tt("Item {n}: the target of the jump does not exist", { n: jump + 1 }));
     const r = await api("/api/flight/mission", { method: "POST", body: { items: P.items }, timeout: 120000 });
     // show the read-back verification and the server warnings (#2); add the takeoff warning to the message (#3)
     if (r.verified === false) throw new Error(tt("Mission written, but the mission read back from the vehicle is DIFFERENT — write it again and check"));
@@ -326,15 +361,20 @@ export function initPlan(C) {
     const text = "QGC WPL 110\n" + rows.map((r) => r.map((v, k) => (k >= 8 && k <= 9 ? Number(v).toFixed(8) : v)).join("\t")).join("\n") + "\n";
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([text], { type: "text/plain" }));
-    a.download = `gorev_${new Date().toISOString().slice(0, 16).replace(/[:T]/g, "")}.waypoints`; a.click();
+    a.download = `mission_${new Date().toISOString().slice(0, 16).replace(/[:T]/g, "")}.waypoints`; a.click();
   };
   $("#wp-file").onchange = async (e) => {
-    const f = e.target.files[0]; if (!f) return;
+    const f = e.target.files[0]; e.target.value = ""; if (!f) return;
     const lines = (await f.text()).split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
     if (!/^QGC WPL/.test(lines[0] || "")) return toast(tt("Supported format: QGC WPL 110 (.waypoints)"), "err");
-    const rows = lines.slice(1).map((l) => l.split(/\s+/).map(Number)).filter((r) => r.length >= 12);
-    P.items = rows.filter((r) => r[0] !== 0).map((r) => ({ command: r[3], frame: r[2], p1: r[4], p2: r[5], p3: r[6], p4: r[7], lat: r[8], lon: r[9], alt: r[10] }));
-    P.sel = -1; save(); render(); fit(); e.target.value = "";
+    // a mission with a missing or unreadable point must not be flown: all lines or nothing
+    const rows = lines.slice(1).map((l) => l.split(/\s+/).map(Number));
+    const bad = rows.findIndex((r) => r.length < 12 || !r.slice(0, 11).every(Number.isFinite));
+    if (bad >= 0) return toast(tt("The file is damaged: \"{line}\" cannot be read — nothing was loaded", { line: lines[bad + 1].slice(0, 60) }), "err");
+    const items = rows.filter((r) => r[0] !== 0).map((r) => withFrame({ command: r[3], frame: r[2], p1: r[4], p2: r[5], p3: r[6], p4: r[7], lat: r[8], lon: r[9], alt: r[10] }));
+    if (!items.length) return toast(tt("The file has no mission items"), "err");
+    P.items = items;
+    P.sel = -1; save(); render(); fit();
     toast(tt("{items} items loaded from the file", { items: P.items.length }), "ok");
   };
 
@@ -353,11 +393,9 @@ export function initPlan(C) {
     $("#btn-radius-write").disabled = !Object.keys(radiusParams).length;
   }
   $("#btn-radius-write").onclick = () => act(async () => {
-    const out = [];
-    for (const [k, id] of [["wp", "#wp-radius"], ["loiter", "#loiter-radius"]]) {
-      const rp = radiusParams?.[k]; if (!rp) continue;
-      const v = readSI($(id));
-      if (!(v >= 0)) throw new Error(tt("Invalid radius"));
+    const out = [], todo = [["wp", "#wp-radius"], ["loiter", "#loiter-radius"]].filter(([k]) => radiusParams?.[k]).map(([k, id]) => [radiusParams[k], boxSI($(id))]);
+    if (!todo.every(([, v]) => v >= 0)) throw new Error(tt("Invalid radius"));
+    for (const [rp, v] of todo) {
       await api("/api/vehicle/param", { method: "POST", body: { name: rp[0], value: v * rp[1] } });
       out.push(`${rp[0]}=${v * rp[1]}`);
     }
@@ -387,8 +425,8 @@ export function initPlan(C) {
       if (a === "rtl") $("#btn-wp-rtl").click();
       if (a === "jump") {
         const to = Number(prompt(tt("Jump to which point? (1–{items})", { items: P.items.length }), "1"));
-        if (!(to >= 1 && to <= P.items.length)) return toast(tt("Invalid point number"), "err");
-        const rep = Number(prompt(tt("How many times to repeat? (-1 = forever)"), "1"));
+        if (!(Number.isInteger(to) && to >= 1 && to <= P.items.length)) return toast(tt("Invalid point number"), "err");
+        const rep = Number(prompt(tt("How many times to repeat? (-1 = forever)"), "1")?.trim() || NaN);      // Cancel is not 0
         if (!Number.isInteger(rep) || rep < -1) return toast(tt("Invalid repeat count"), "err");
         P.items.push({ ...newItem(null, 177), lat: 0, lon: 0, alt: 0, p1: to, p2: rep }); P.sel = P.items.length - 1; save(); render();
       }

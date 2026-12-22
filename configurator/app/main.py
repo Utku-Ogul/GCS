@@ -9,10 +9,13 @@ import re
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Literal
+from urllib.parse import quote
 
 import math
 
 from fastapi import FastAPI, HTTPException, Request
+from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, field_validator
@@ -27,7 +30,7 @@ from .signing import make_key
 from .telemetry import REPLAY, TlogError
 from .safety import PRESENCE, SafetyError
 from .vehicle import SOURCE_SYSTEM
-from .flight import FLIGHT, MISSION_COMMANDS
+from .flight import FLIGHT, MISSION_COMMANDS, MISSION_FRAMES, NAV_WITHOUT_POS
 from .logs import LOGS, summarize as summarize_log
 from .version import VERSION, version_info
 from .i18n import LANG, _, lang_from_header
@@ -112,6 +115,21 @@ async def guard(request: Request, call_next):
     return resp
 
 
+def _finite(x):
+    """NaN and infinity cannot be written as JSON: they become null."""
+    if isinstance(x, dict):
+        return {k: _finite(v) for k, v in x.items()}
+    if isinstance(x, (list, tuple)):
+        return [_finite(v) for v in x]
+    return None if isinstance(x, float) and not math.isfinite(x) else x
+
+
+@app.exception_handler(RequestValidationError)
+async def _invalid_request(_request: Request, e: RequestValidationError):
+    """The standard answer, which repeats the refused value: that may be the NaN itself."""
+    return JSONResponse({"detail": _finite(jsonable_encoder(e.errors()))}, status_code=422)
+
+
 def _safe(e: SafetyError):
     raise HTTPException(status_code=e.code, detail={"msg": str(e), "need_confirm": e.need_confirm})
 
@@ -119,6 +137,26 @@ def _safe(e: SafetyError):
 def _view(request: Request, target_mode: str | None = None):
     safety.check_view(request.headers.get("x-gcs-seen-mode"), request.headers.get("x-gcs-seen-age-ms"),
                       FLIGHT.mode, target_mode)
+
+
+def _check_float32(*values: float) -> None:
+    """MAVLink sends 32-bit floats: a larger number cannot be packed. NaN/Inf have their own messages."""
+    if any(math.isfinite(v) and abs(v) > 3.4e38 for v in values):
+        raise SafetyError(_("The number is too large to be sent to the vehicle"), 422)
+
+
+def _ask_once(*checks) -> None:
+    """The page asks only once and then confirms everything: all questions belong into one message."""
+    questions = []
+    for check in checks:
+        try:
+            check()
+        except SafetyError as e:
+            if not e.need_confirm:
+                raise
+            questions.append(str(e))
+    if questions:
+        raise SafetyError("; ".join(questions), need_confirm=True)
 
 
 def _param(name: str) -> float | None:
@@ -260,42 +298,67 @@ def export(build: Build):
               "Mission Planner / MAVProxy / QGC can load it with 'Load from file'")
     text = paramfile.dumps({p["name"]: p["value"] for p in result["params"]}, header)
     fname = re.sub(r"[^\w.-]+", "_", build.name or "gcs") + ".param"
-    return PlainTextResponse(text, headers={"Content-Disposition": f'attachment; filename="{fname}"'})
+    ascii_name = re.sub(r"[^A-Za-z0-9_.-]", "_", fname)            # a header holds plain letters only; the real name goes along encoded
+    full = "" if ascii_name == fname else f"; filename*=UTF-8''{quote(fname)}"
+    return PlainTextResponse(text, headers={"Content-Disposition": f'attachment; filename="{ascii_name}"{full}'})
 
 
 # ----------------------------------------------------------------- saved builds
 def _build_path(name: str) -> Path:
-    safe = re.sub(r"[^\w.-]+", "_", name).strip("_")
-    if not safe:
+    safe = platform_files.portable_stem(re.sub(r"[^\w.-]+", "_", name).strip("_"))
+    if not safe or len(name) > 80 or len(safe.encode("utf-8")) > 240:         # 255 bytes is the limit of the file system
         _err(ValueError(_("Invalid build name")))
-    return BUILDS_DIR / f"{platform_files.portable_stem(safe)}.json"
+    return BUILDS_DIR / f"{safe}.json"
+
+
+def _read_build(path: Path) -> dict | None:
+    """None: the file is damaged or not a build."""
+    try:
+        b = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return b if isinstance(b, dict) else None
+
+
+def _stored_name(path: Path) -> str | None:
+    """The name inside the file: "Quad 5" and "Quad_5" (on Windows also "quad 5") lead to the same file."""
+    n = (_read_build(path) or {}).get("name")
+    return n if isinstance(n, str) and n else None
 
 
 @app.get("/api/builds")
 def list_builds():
     platform_files.private_dir(BUILDS_DIR)
-    return sorted(json.loads(p.read_text(encoding="utf-8")).get("name", p.stem) for p in BUILDS_DIR.glob("*.json"))
+    return sorted(_stored_name(p) or p.stem for p in BUILDS_DIR.glob("*.json"))
 
 
 @app.get("/api/builds/{name}")
 def get_build(name: str):
     path = _build_path(name)
-    if not path.exists():
+    if not path.exists() or (_stored_name(path) or name) != name:
         _err(FileNotFoundError(name), 404)
-    return json.loads(path.read_text(encoding="utf-8"))
+    build = _read_build(path)
+    if build is None:
+        _err(ValueError(_("The saved build {name} is damaged and cannot be opened", name=name)), 422)
+    return build
 
 
 @app.put("/api/builds/{name}")
 def save_build(name: str, build: Build):
     build.name = name
     p = _build_path(name)
+    other = _stored_name(p) if p.exists() else None
+    if other and other != name:
+        _err(ValueError(_("The name is too similar to the saved build {other}, which would be overwritten: choose another name", other=other)), 409)
     platform_files.write_private(p, build.model_dump_json(indent=2))      # readable only by the owner (multi-user PC)
     return {"ok": True}
 
 
 @app.delete("/api/builds/{name}")
 def delete_build(name: str):
-    platform_files.unlink(_build_path(name))
+    p = _build_path(name)
+    if (_stored_name(p) or name) == name:
+        platform_files.unlink(p)
     return {"ok": True}
 
 
@@ -568,10 +631,13 @@ def flight_command(r: CommandReq, request: Request):
             _view(request)
         if VEHICLE.params_loading:
             raise SafetyError(_("Loading parameters — commands are enabled once the full list has arrived"))
-        if r.command == safety.CMD_SET_HOME and (r.params[:1] or [0])[0] == 0 and len(r.params) >= 6:
+        _check_float32(*r.params[:7])
+        if r.command == safety.CMD_SET_HOME:
+            # missing ones would be sent as 0: home (and RTL) somewhere else or at sea level. 1: the current position, no coordinates needed
+            if r.params[:1] != [1] and len(r.params) < 7:
+                raise SafetyError(_("The home position needs latitude, longitude and altitude"), 422)
             t = FLIGHT.t
-            safety.check_far("home", (t["lat"], t["lon"]) if t.get("lat") is not None else None,
-                             (r.params[4], r.params[5]), r.confirm)
+            safety.check_set_home(r.params, (t["lat"], t["lon"]) if t.get("lat") is not None else None, r.confirm)
     except SafetyError as e:
         _safe(e)
     return _fly(FLIGHT.command, r.command, *r.params[:7])
@@ -581,7 +647,7 @@ def flight_command(r: CommandReq, request: Request):
 def vehicle_params():
     v = versions.closest_version(VEHICLE.fw_version) if VEHICLE.fw_version else versions.DEFAULT_VERSION
     meta = versions.metadata(v, VEHICLE.kind)
-    return [{"name": k, "value": val, **{x: meta.get(k, {}).get(x) for x in ("h", "u", "r", "v")}}
+    return [{"name": k, "value": _finite(val), **{x: meta.get(k, {}).get(x) for x in ("h", "u", "r", "v")}}
             for k, val in sorted(VEHICLE.params.items())]
 
 
@@ -590,6 +656,7 @@ def vehicle_param(r: ParamReq):
     try:
         if not VEHICLE.connected:
             raise VehicleError(_("Vehicle not connected"))
+        _check_float32(r.value)
         name = r.name.upper()
         if name not in VEHICLE.params:
             raise SafetyError(_("{name}: the vehicle has no such parameter", name=name), 404)
@@ -616,8 +683,8 @@ def mission_current(r: SeqReq, request: Request):
     try:
         _view(request)
         total = (FLIGHT.raw.get("MISSION_CURRENT") or {}).get("total")
-        if r.seq < 1 or (total and r.seq >= total):
-            raise SafetyError(_("WP {seq} is not in the mission (1..{last})", seq=r.seq, last=(total or 1) - 1), 422)
+        if not 1 <= r.seq < (total or 65536):
+            raise SafetyError(_("WP {seq} is not in the mission (1..{last})", seq=r.seq, last=(total or 65536) - 1), 422)
     except SafetyError as e:
         _safe(e)
     return _fly(FLIGHT.set_current, r.seq)
@@ -660,6 +727,7 @@ def flight_emergency_stop(r: EmergencyReq):
 def flight_takeoff(r: AltReq, request: Request):
     try:
         _view(request)
+        _check_float32(r.alt)
         safety.check_takeoff_alt(r.alt, _alt_limit(), r.confirm)
         if VEHICLE.params_loading:
             raise SafetyError(_("Loading parameters — takeoff on hold"))
@@ -668,14 +736,22 @@ def flight_takeoff(r: AltReq, request: Request):
     return _fly(FLIGHT.takeoff, r.alt)
 
 
+def _check_goto_alt(alt: float, confirm: bool) -> None:
+    limit = _alt_limit() or 120            # as for the takeoff
+    if alt > limit and not confirm:
+        raise SafetyError(_("Target altitude {alt:g} m, limit {limit:g} m — please confirm", alt=alt, limit=limit), need_confirm=True)
+
+
 @app.post("/api/flight/goto")
 def flight_goto(r: GotoReq, request: Request):
     try:
         _view(request)
-        t = FLIGHT.t
-        safety.check_far("goto", (t["lat"], t["lon"]) if t.get("lat") is not None else None, (r.lat, r.lon), r.confirm)
+        _check_float32(r.alt)
         if not math.isfinite(r.alt) or r.alt < 1:
             raise SafetyError(_("The target altitude must be at least 1 m"), 422)
+        t = FLIGHT.t
+        _ask_once(lambda: safety.check_far("goto", (t["lat"], t["lon"]) if t.get("lat") is not None else None, (r.lat, r.lon), r.confirm),
+                  lambda: _check_goto_alt(r.alt, r.confirm))
     except SafetyError as e:
         _safe(e)
     return _fly(FLIGHT.goto, r.lat, r.lon, r.alt)
@@ -685,6 +761,8 @@ def flight_goto(r: GotoReq, request: Request):
 def flight_mission_start(request: Request):
     try:
         _view(request)
+        if VEHICLE.params_loading and not VEHICLE.armed:          # it arms the vehicle; in flight it only changes the mode
+            raise SafetyError(_("Loading parameters — cannot ARM until this is complete"))
     except SafetyError as e:
         _safe(e)
     return _fly(FLIGHT.start_mission)
@@ -697,15 +775,46 @@ def mission_download():
     return r
 
 
+# Which parameters of a mission item ArduPilot stores and gives back (AP_Mission.cpp: mavlink_int_to_mission_cmd, mission_cmd_to_mavlink_int);
+# the others come back as 0 or with a fixed value. DECIMAL ones are floats, the rest is cut to a whole number.
+KEPT_PARAMS = {16: ("p1",), 17: ("p3",), 18: ("p1", "p3"), 19: ("p1",), 21: ("p1",), 22: ("p1",), 31: ("p2",), 82: ("p1",), 92: ("p1",),
+               93: ("p1", "p2", "p3", "p4"), 94: ("p1",), 112: ("p1",), 114: ("p1",), 115: ("p1", "p2", "p3", "p4"), 177: ("p1", "p2"),
+               178: ("p1", "p2"), 181: ("p1", "p2"), 182: ("p1", "p2", "p3"), 183: ("p1", "p2"), 184: ("p1", "p2", "p3", "p4"),
+               205: ("p1", "p2", "p3"), 206: ("p1",), 207: ("p1",), 208: ("p1",), 211: ("p1", "p2"), 215: ("p1",)}
+DECIMAL_PARAMS = {(93, "p1"), (94, "p1"), (112, "p1"), (114, "p1"), (115, "p1"), (115, "p2"), (178, "p2"), (182, "p3"), (184, "p4"),
+                  (205, "p1"), (205, "p2"), (205, "p3"), (206, "p1")}
+
+
+def _params_equal(cmd: int, x: dict, y: dict) -> bool:
+    for k in KEPT_PARAMS.get(cmd, ()):
+        a, b = float(x.get(k) or 0), float(y.get(k) or 0)
+        if cmd == 16 and VEHICLE.kind == "plane":            # ArduPlane has no waiting time at a waypoint
+            continue
+        if (cmd, k) in DECIMAL_PARAMS:
+            same = abs(a - b) <= 0.02 + 1e-6 * abs(a)
+        elif cmd == 18 and k == "p3" and abs(a) > 255:       # a large radius is stored in steps of 10 m
+            same = abs(a - b) < 10
+        else:
+            same = abs(a - b) < 1
+        if not same:
+            return False
+    return True
+
+
 def _items_equal(a: list[dict], b: list[dict]) -> bool:
     if len(a) != len(b):
         return False
     for x, y in zip(a, b):
-        if int(x.get("command", 16)) != int(y.get("command", 16)):
+        cmd = int(x.get("command", 16))
+        if cmd != int(y.get("command", 16)) or not _params_equal(cmd, x, y):
             return False
+        if cmd in NAV_WITHOUT_POS:         # the vehicle does not store a position for it and gives back 0
+            continue
         for k, tol in (("lat", 1e-6), ("lon", 1e-6), ("alt", 0.05)):
             if abs(float(x.get(k, 0) or 0) - float(y.get(k, 0) or 0)) > tol:
                 return False
+        if cmd in MISSION_COMMANDS and MISSION_FRAMES.get(x.get("frame", 3)) != MISSION_FRAMES.get(y.get("frame", 3)):
+            return False
     return True
 
 
@@ -714,6 +823,8 @@ def mission_upload(r: MissionReq):
     try:
         if not VEHICLE.connected:
             raise VehicleError(_("Vehicle not connected"))
+        if VEHICLE.params_loading:         # the altitude limit of the fence may not be known yet
+            raise SafetyError(_("Loading parameters — the mission can be written once the full list has arrived"))
         nopos = {k for k, (_, _, pos) in MISSION_COMMANDS.items() if not pos}
         terrain_ok = (_param("TERRAIN_ENABLE") or 0) >= 1 or (_param("RNGFND1_TYPE") or 0) >= 1 \
             or "TERRAIN_ENABLE" not in VEHICLE.params
@@ -727,6 +838,7 @@ def mission_upload(r: MissionReq):
             FLIGHT.last_mission = {"items": back, "home": FLIGHT.home}
         except VehicleError:
             verified = False
+            FLIGHT.last_mission = None         # observers must not see the replaced one
         return {"ok": True, "result": n, "verified": verified, "warnings": warnings}
     except SafetyError as e:
         _safe(e)
@@ -738,7 +850,9 @@ def mission_upload(r: MissionReq):
 def mission_clear(confirm: bool = False):
     if VEHICLE.armed and FLIGHT.mode == "AUTO" and not confirm:
         _safe(SafetyError(_("The vehicle is flying an AUTO mission: confirm to delete the mission"), need_confirm=True))
-    return _fly(FLIGHT.clear_mission)
+    r = _fly(FLIGHT.clear_mission)
+    FLIGHT.last_mission = None
+    return r
 
 
 # ---------------------------------------------------------------- geofence / rally (MAVLink mission types 1 and 2)
@@ -758,7 +872,10 @@ class GeoReq(StrictModel):
 def _geo_equal(a: list[dict], b: list[dict]) -> bool:
     return len(a) == len(b) and all(
         int(x["command"]) == int(y["command"]) and abs(x["lat"] - y["lat"]) < 1e-6 and abs(x["lon"] - y["lon"]) < 1e-6
-        and abs(float(x.get("p1", 0)) - float(y.get("p1", 0))) < 0.05 for x, y in zip(a, b))
+        and abs(float(x.get("p1", 0)) - float(y.get("p1", 0))) < 0.05
+        and (int(x["command"]) != safety.RALLY_POINT          # rally altitudes are stored in whole metres; a fence has none
+             or (abs(float(x.get("alt", 0)) - float(y.get("alt", 0))) < 1 and MISSION_FRAMES.get(y.get("frame", 3)) == 3))
+        for x, y in zip(a, b))
 
 
 def _geo_upload(r: GeoReq, mt: int, check):
@@ -768,8 +885,8 @@ def _geo_upload(r: GeoReq, mt: int, check):
         items = [i.model_dump() for i in r.items]
         warnings = check(items, FLIGHT.home)
         if VEHICLE.armed and not r.confirm:
-            raise SafetyError((_("Geofence") if mt == 1 else _("Rally points")) + _(" are being changed in flight — please confirm"),
-                              need_confirm=True)
+            changed = (_("Geofence") if mt == 1 else _("Rally points")) + _(" are being changed in flight — please confirm")
+            raise SafetyError("; ".join([changed, *warnings]), need_confirm=True)
         if warnings and not r.confirm:
             raise SafetyError("; ".join(warnings), need_confirm=True)
         if not items:

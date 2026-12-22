@@ -3,7 +3,11 @@ import { tt } from "./i18n.js";
 import { $, esc } from "./util.js";
 
 const fmtSize = (b) => b >= 1048576 ? `${(b / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`;
-const fmtDur = (s) => !Number.isFinite(s) ? "—" : s < 60 ? `${Math.round(s)} ${tt("s")}` : s < 3600 ? `${Math.floor(s / 60)} ${tt("min")} ${Math.round(s % 60)} ${tt("s")}` : `${Math.floor(s / 3600)} ${tt("h")} ${Math.round((s % 3600) / 60)} ${tt("min")}`;
+const fmtDur = (sec) => {          // rounded once, before it is split
+  if (!Number.isFinite(sec)) return "—";
+  const s = Math.round(sec), m = Math.round(s / 60);
+  return s < 60 ? `${s} ${tt("s")}` : s < 3600 ? `${Math.floor(s / 60)} ${tt("min")} ${s % 60} ${tt("s")}` : `${Math.floor(m / 60)} ${tt("h")} ${m % 60} ${tt("min")}`;
+};
 const fmtDate = (t) => t > 1e8 ? new Date(t * 1000).toISOString().replace("T", " ").slice(0, 19) : tt("— (no GPS time)");
 
 export function initLogs(C) {

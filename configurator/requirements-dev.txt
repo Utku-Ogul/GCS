@@ -16,6 +16,8 @@ click==8.5.1
     # via schemathesis
 colorama==0.4.6 ; sys_platform == 'win32'
     # via pytest
+coverage==7.18.0
+    # via pytest-cov
 graphql-core==3.3.2
     # via hypothesis-graphql
 h11==0.16.0
@@ -49,7 +51,9 @@ mdurl==0.1.2
 packaging==26.4
     # via pytest
 pluggy==1.7.0
-    # via pytest
+    # via
+    #   pytest
+    #   pytest-cov
 pygments==2.21.0
     # via
     #   pytest
@@ -57,7 +61,10 @@ pygments==2.21.0
 pyrate-limiter==4.6.0
     # via schemathesis
 pytest==9.2.0
-    # via schemathesis
+    # via
+    #   pytest-cov
+    #   schemathesis
+pytest-cov==7.1.0
 pyyaml==6.0.4
     # via schemathesis
 requests==2.34.2

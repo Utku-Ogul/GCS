@@ -116,10 +116,12 @@ def test_calibration_allowed_on_ground(client):
 def test_force_reboot_magic_never_from_ui(client):
     with fake_vehicle(armed=False) as mav:
         r = post(client, "/api/flight/command", {"command": 246, "params": [1, 0, 0, 0, 0, 20190226]})
-        assert r.status_code == 200      # not the 6th parameter: parameters 1/2 hold the magic number
+        assert r.status_code == 403      # MAVLink and ArduPilot (handle_preflight_reboot): the force value is parameter 6
         r = post(client, "/api/flight/command", {"command": 246, "params": [20190226]})
         assert r.status_code == 403
-        assert cmds(mav).count(246) == 1
+        assert cmds(mav).count(246) == 0
+        r = post(client, "/api/flight/command", {"command": 246, "params": [1]})
+        assert r.status_code == 200 and cmds(mav).count(246) == 1
 
 
 # ------------------------------------------------------------------ gcs: disarm_in_flight

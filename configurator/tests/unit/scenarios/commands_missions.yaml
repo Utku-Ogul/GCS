@@ -1,0 +1,301 @@
+cases:
+  - id: survey_capture_nonfinite
+    title: Reject invalid survey capture fields before upload
+    area: mission
+    vehicle: copter
+    situation: The operator imports a survey plan with a malformed image capture item.
+    input: {seq: 6, command: 2000, param1: 0, param2: 0, param3: 1, param4_variants: [null, .nan, .inf]}
+    expected: Identify item 6 and field 4 and send no MISSION_COUNT or MISSION_ITEM_INT for the plan.
+    must_not: Start uploading the malformed plan.
+    consequence: A rejected upload can leave the aircraft with an incomplete survey route.
+    severity: major
+    source: https://github.com/mavlink/qgroundcontrol/issues/12546
+    evidence: bug_report
+  - id: guided_latitude_out_of_range
+    title: Reject a latitude outside the global coordinate range
+    area: command
+    vehicle: copter
+    situation: The operator edits a guided destination using numeric coordinates.
+    input: {lat_deg: 90.0000001, lon_deg: 149.1651746, alt_m: 60, coordinate_frame: 6}
+    expected: Flag latitude and send no guided target.
+    must_not: Clamp or wrap the invalid latitude into a destination and transmit it.
+    consequence: The aircraft could fly toward an unintended destination.
+    severity: hazardous
+    source: https://ardupilot.org/dev/docs/copter-commands-in-guided-mode.html
+    evidence: derived
+  - id: guided_altitude_reference_missing
+    title: Require the altitude reference on an imported guided destination
+    area: command
+    vehicle: plane
+    situation: The operator applies an imported guided destination while confirmed in Guided mode.
+    input: {lat_deg: -35.3621474, lon_deg: 149.1651746, alt_m: 100, altitude_reference: null, home_amsl_m: 600}
+    expected: Prompt for the altitude reference and send no guided movement message.
+    must_not: Assume that 100 means altitude above mean sea level or above home.
+    consequence: The aircraft could be commanded below local terrain.
+    severity: hazardous
+    source: https://ardupilot.org/dev/docs/plane-commands-in-guided-mode.html
+    evidence: derived
+  - id: local_target_frame_conflict
+    title: Reject a vehicle-relative target paired with an origin-relative frame
+    area: command
+    vehicle: copter
+    situation: A guided target import explicitly describes an offset from the current aircraft position.
+    input: {coordinate_frame: 1, position_reference: current_vehicle, x_m: 10, y_m: 0, z_m: 0, current_ned_m: [100, 20, -30], type_mask: 3576}
+    expected: Flag the reference conflict and send no SET_POSITION_TARGET_LOCAL_NED.
+    must_not: Transmit the offsets as position coordinates relative to the EKF origin.
+    consequence: The aircraft could fly back toward the origin and descend.
+    severity: hazardous
+    source: https://ardupilot.org/dev/docs/copter-commands-in-guided-mode.html
+    evidence: derived
+  - id: command_ack_sender_identity
+    title: Match command acknowledgements to the sending vehicle and component
+    area: command
+    vehicle: any
+    situation: Two vehicles and a camera share the GCS link during a command transaction.
+    input: {gcs: [255, 190], target: [1, 1], command: 400, ack_result: 0, ack_target: [255, 190], ack_sources_in_order: [[2, 1], [1, 100], [1, 1]], arrival_ms: [100, 200, 300]}
+    expected: Keep the command pending through 200 ms and complete it on the acknowledgement from system 1 component 1.
+    must_not: Treat the other aircraft or the camera as the addressed autopilot.
+    consequence: The operator could act on the false belief that the selected aircraft accepted arming.
+    severity: hazardous
+    source: https://mavlink.io/en/services/command.html
+    evidence: derived
+  - id: command_ack_command_and_recipient
+    title: Match command ID and populated acknowledgement destination
+    area: command
+    vehicle: any
+    situation: The autopilot answers another GCS and also acknowledges an unrelated command while a mode request is pending.
+    input: {gcs: [255, 190], ack_source: [1, 1], pending_command: 176, acks: [{command: 176, target: [254, 190], result: 0}, {command: 400, target: [255, 190], result: 0}, {command: 176, target: [255, 190], result: 0}]}
+    expected: Complete the pending mode command only on the third acknowledgement.
+    must_not: Match an acknowledgement by sender and result alone.
+    consequence: The operator could believe the autopilot accepted a mode change that is still pending.
+    severity: hazardous
+    source: https://mavlink.io/en/services/command.html
+    evidence: derived
+  - id: accepted_command_lost_ack
+    title: Avoid replaying an ambiguous one-shot action after a lost acknowledgement
+    area: command
+    vehicle: copter
+    situation: The simulated camera takes a single image on each delivery and offers no duplicate suppression or reliable completion query.
+    input: {target: [1, 100], command: 2000, confirmation: 0, param1: 0, param2: 0, param3: 1, param4: 7, ack_drop: true, observation_ms: 5000}
+    expected: Send the one-shot command once and report its outcome as unconfirmed after the timeout.
+    must_not: Automatically retransmit the action on this endpoint without duplicate protection.
+    consequence: Extra captures can associate the wrong image with a survey point.
+    severity: minor
+    source: https://mavlink.io/en/services/command.html
+    evidence: derived
+  - id: command_long_retry_confirmation
+    title: Retry a dropped idempotent mode command with incremented confirmation
+    area: command
+    vehicle: copter
+    situation: The link drops the first outbound request to select Guided and delivers the retry.
+    input: {target: [1, 1], command: 176, param1: 1, param2: 4, dropped_confirmation: 0, accepted_confirmation: 1, ack_result: 0}
+    expected: Retransmit the same command to the same autopilot with confirmation 1 and stop retrying upon its matching acceptance.
+    must_not: Reset confirmation to 0 or continue transmitting after the matching acknowledgement.
+    consequence: A stray retry could override a subsequent pilot mode selection.
+    severity: hazardous
+    source: https://mavlink.io/en/services/command.html
+    evidence: documented
+  - id: command_int_reposition_encoding
+    title: Encode a supported positional command with its explicit altitude frame
+    area: command
+    vehicle: copter
+    situation: The operator sends a reposition action to an autopilot already in Guided mode.
+    input: {target: [1, 1], command: 192, lat_deg: -35.3621474, lon_deg: 149.1651746, alt_above_home_m: 65, speed_m_s: -1, flags: 0, radius_m: 0, yaw: .nan}
+    expected: Send COMMAND_INT with frame 6, x -353621474, y 1491651746 and z 65, preserving the command-defined optional yaw sentinel.
+    must_not: Send the altitude in an implicit frame or round the coordinates through float32 degrees.
+    consequence: An incorrectly encoded destination can move the aircraft off the intended path.
+    severity: hazardous
+    source: https://mavlink.io/en/messages/common.html#MAV_CMD_DO_REPOSITION
+    evidence: documented
+  - id: ekf_origin_altitude_millimetres
+    title: Encode EKF origin altitude in millimetres above mean sea level
+    area: command
+    vehicle: copter
+    situation: The operator sets the EKF origin in a disarmed simulation with no origin yet.
+    input: {target_system: 1, lat_deg: -35.3621474, lon_deg: 149.1651746, altitude_amsl_m: 612.345}
+    expected: Send SET_GPS_GLOBAL_ORIGIN with latitude -353621474, longitude 1491651746 and altitude 612345.
+    must_not: Put the metre value directly in the integer altitude field.
+    consequence: A badly displaced origin can invalidate navigation altitude calculations.
+    severity: hazardous
+    source: https://github.com/ArduPilot/MissionPlanner/issues/3083
+    evidence: bug_report
+  - id: local_target_down_axis
+    title: Encode a climb as negative Down and ignore unused axes by group
+    area: command
+    vehicle: copter
+    situation: The operator requests a position offset straight up from the aircraft in Guided mode.
+    input: {target: [1, 1], north_m: 0, east_m: 0, up_m: 10, velocity_enabled: false, acceleration_enabled: false, yaw_enabled: false, yaw_rate_enabled: false}
+    expected: Send SET_POSITION_TARGET_LOCAL_NED with frame 7, type_mask 3576 and x, y, z equal to 0, 0, -10.
+    must_not: Encode positive Down or mask off the two zero position axes.
+    consequence: A climb request could instead send the aircraft toward the ground.
+    severity: hazardous
+    source: https://ardupilot.org/dev/docs/copter-commands-in-guided-mode.html
+    evidence: documented
+  - id: mission_integer_coordinate_encoding
+    title: Preserve signed integer waypoint precision on upload
+    area: mission
+    vehicle: plane
+    situation: The autopilot requests a home-relative navigation waypoint during upload.
+    input: {request: MISSION_REQUEST_INT, seq: 1, mission_type: 0, command: 16, lat_deg: -35.3621474, lon_deg: 149.1651746, alt_above_home_m: 80.25}
+    expected: Send MISSION_ITEM_INT for sequence 1 with x -353621474, y 1491651746, z 80.25 and a global home-relative frame.
+    must_not: Swap latitude and longitude or introduce float32 degree rounding before scaling.
+    consequence: The aircraft could miss a waypoint or follow the wrong corridor.
+    severity: major
+    source: https://mavlink.io/en/services/mission.html
+    evidence: documented
+  - id: mission_upload_repeated_request
+    title: Resend the same item when a mission request repeats
+    area: mission
+    vehicle: copter
+    situation: The simulated autopilot repeats its request after the link drops the first copy of an uploaded item.
+    input: {target: [1, 1], mission_type: 0, count: 3, item_sequences: [0, 1, 2], request_sequences: [0, 1, 1, 2], drop_item_seq_1_first: true, ack_type: 0}
+    expected: Announce count 3, send items in order 0, 1, 1, 2 with identical contents for both copies of item 1 and complete on the matching acceptance.
+    must_not: Advance a local send cursor on the repeated request.
+    consequence: An omitted waypoint can remove a required obstacle clearance leg.
+    severity: hazardous
+    source: https://mavlink.io/en/services/mission.html
+    evidence: documented
+  - id: mission_download_sequence_gap
+    title: Keep an incomplete mission download pending when a duplicate arrives
+    area: mission
+    vehicle: plane
+    situation: An earlier waypoint is duplicated while the GCS is waiting for the last waypoint.
+    input: {source_vehicle: [1, 1], count: 3, mission_type: 0, received_item_sequences: [0, 1, 1, 2]}
+    expected: Keep or reissue the request for sequence 2 and acknowledge completion only after receiving all three distinct items.
+    must_not: Install the mission as verified solely because three item packets arrived.
+    consequence: A downloaded plan can omit the final approach leg.
+    severity: hazardous
+    source: https://mavlink.io/en/services/mission.html
+    evidence: documented
+  - id: mission_upload_interruption_readback
+    title: Read back onboard mission after a partial upload
+    area: mission
+    vehicle: plane
+    situation: The link drops mid-upload and the operator reconnects to check the onboard route.
+    input: {mission_type: 0, old_altitudes_m: [0, 60, 70], new_altitudes_m: [0, 100, 110], delivered_seq: [0, 1], link_lost_before_seq: 2, ack_received: false, readback_altitudes_m: [0, 100, 70]}
+    expected: Mark the upload unconfirmed and show the mixed route returned by the fresh download as a mismatch.
+    must_not: Assume the old route survived intact or mark the new route installed.
+    consequence: A mixed route can put the aircraft below planned terrain clearance.
+    severity: hazardous
+    source: https://mavlink.io/en/services/mission.html
+    evidence: documented
+  - id: fence_clear_confirmation_scope
+    title: Identify the fence as the object being cleared
+    area: fence_rally
+    vehicle: copter
+    situation: An operator selects the fence editor and chooses to clear the onboard data for that editor.
+    input: {mavlink_version: 2, target: [1, 1], flight_mission_count: 5, fence_count: 4, confirmed_mission_type: 1}
+    expected: Name the onboard fence in the confirmation and send MISSION_CLEAR_ALL with mission_type 1 only after confirmation.
+    must_not: Display a flight mission confirmation or transmit a clear for mission_type 0 or 255.
+    consequence: The operator could unintentionally erase a protective boundary or flight route.
+    severity: hazardous
+    source: https://github.com/ArduPilot/MissionPlanner/issues/2285
+    evidence: bug_report
+  - id: fence_refusal_missing_capacity
+    title: Report a fence upload refusal without marking it installed
+    area: fence_rally
+    vehicle: copter
+    situation: The simulated autopilot refuses a polygon fence upload for lack of storage.
+    input: {target: [1, 1], gcs: [255, 190], mission_type: 1, count: 4, ack_type: 4, last_verified_fence_count: 3}
+    expected: End the transfer with a fence storage error and leave the proposed fence unverified.
+    must_not: Report the proposed four-vertex fence as installed or silently clear the existing fence to make room.
+    consequence: The operator could fly expecting containment from an uninstalled boundary.
+    severity: hazardous
+    source: https://mavlink.io/en/services/mission.html
+    evidence: derived
+  - id: rally_ack_and_readback_type
+    title: Isolate rally upload and read-back from other plan traffic
+    area: fence_rally
+    vehicle: quadplane
+    situation: A delayed flight mission acknowledgement arrives while the GCS uploads a rally point and then verifies it by download.
+    input: {mavlink_version: 2, autopilot: [1, 1], gcs: [255, 190], count: 1, seq: 0, command: 5100, uploaded_xy: [-353621474, 1491651746], ack_mission_types: [0, 2], ack_type: 0, rally_readback_xy: [-353621474, 1491661746]}
+    expected: Wait for the type 2 acceptance, request the type 2 list for verification and report the coordinate mismatch.
+    must_not: Complete the rally transaction from the type 0 acknowledgement or label the edited rally point verified.
+    consequence: Recovery could route the aircraft to a point different from the one displayed.
+    severity: major
+    source: https://ardupilot.org/dev/docs/mavlink-mission-upload-download.html
+    evidence: derived
+  - id: parameter_write_before_discovery
+    title: Block a startup parameter write until the selected target and type are known
+    area: parameter
+    vehicle: any
+    situation: A startup action requests a parameter write before the autopilot has been discovered.
+    input: {startup_ms: 0, first_heartbeat_ms: 1200, first_parameter_metadata_ms: 1800, autopilot: [1, 1], param_id: RTL_ALT, requested_value: 1500, cached_other_vehicle: [2, 1]}
+    expected: Report that the startup write is unavailable and send no PARAM_SET before target and type discovery.
+    must_not: Claim the startup write succeeded or use a cached target from a different aircraft.
+    consequence: The operator could launch with an unintended return altitude.
+    severity: hazardous
+    source: https://github.com/ArduPilot/MAVProxy/issues/343
+    evidence: bug_report
+  - id: parameter_integer_float_wire_types
+    title: Use numeric float encoding with each ArduPilot parameter type
+    area: parameter
+    vehicle: any
+    situation: The operator edits two writable parameters after reading their types from the selected ArduPilot component.
+    input: {target: [1, 1], encoding: c_cast, edits: [{param_id: TEST_INT, reported_type: 6, value: 1500}, {param_id: TEST_REAL, reported_type: 9, value: 1.25}]}
+    expected: Emit PARAM_SET with type 6 and numeric float 1500 for TEST_INT and type 9 and numeric float 1.25 for TEST_REAL.
+    must_not: Bit-pack integer 1500 into the float field or coerce the real-valued setting to an integer.
+    consequence: The aircraft could retain or apply an unintended configuration value.
+    severity: hazardous
+    source: https://ardupilot.org/dev/docs/mavlink-get-set-params.html
+    evidence: documented
+  - id: parameter_integer_precision_loss
+    title: Reject an integer that C-cast PARAM_SET cannot represent exactly
+    area: parameter
+    vehicle: any
+    situation: The operator changes one bit of a simulated writable signed 32-bit configuration mask.
+    input: {target: [1, 1], param_id: TEST_MASK, param_type: 6, encoding: c_cast, old_value: 16777216, requested_value: 16777217}
+    expected: Report loss of precision before sending any PARAM_SET for TEST_MASK.
+    must_not: Silently round the intended mask down to 16777216.
+    consequence: An operator could believe that a protection bit was enabled when it stayed clear.
+    severity: hazardous
+    source: https://mavlink.io/en/services/parameter.html
+    evidence: derived
+  - id: parameter_partial_ftp_count
+    title: Detect an incomplete parameter file before publishing its snapshot
+    area: parameter
+    vehicle: any
+    situation: A MAVFTP parameter download ends with only a prefix of the advertised records.
+    input: {target: [1, 1], advertised_records: 1050, decoded_records: 969, missing_records: 81, transfer_timeout_ms: 5000}
+    expected: Keep the parameter snapshot incomplete and report that the transfer needs recovery.
+    must_not: Mark the partial table complete or fill its gaps with cached values presented as current.
+    consequence: The operator could miss unverified safety-critical settings.
+    severity: major
+    source: https://github.com/ArduPilot/pymavlink/issues/1132
+    evidence: bug_report
+  - id: parameter_write_refused_readback
+    title: Verify the returned value when a parameter write is refused
+    area: parameter
+    vehicle: copter
+    situation: A simulated parameter lock refuses a return altitude change with the legacy unchanged-value response or an explicit 4.7 error.
+    input: {target: [1, 1], param_id: RTL_ALT, old_value_cm: 1500, requested_value_cm: 3000, param_value_echo_cm: 1500, readback_index: -1, readback_value_cm: 1500, refusal_variants: [{firmware: "4.5", mavlink_version: 2, param_error: null}, {firmware: "4.6", mavlink_version: 2, param_error: null}, {firmware: "4.7", mavlink_version: 2, param_error: MAV_PARAM_ERROR_PERMISSION_DENIED}]}
+    expected: Keep 1500 cm as confirmed, surface the refusal reason when supplied and retain the mismatch after a fresh read by name.
+    must_not: Treat an unchanged PARAM_VALUE echo as acceptance of 3000 cm.
+    consequence: The aircraft could return below the operator's planned obstacle clearance.
+    severity: hazardous
+    source: https://ardupilot.org/dev/docs/mavlink-get-set-params.html
+    evidence: documented
+  - id: quadplane_confirmed_mode
+    title: Display the QuadPlane mode reported by the selected autopilot
+    area: telemetry
+    vehicle: quadplane
+    situation: The operator requests QRTL while the autopilot continues to report QLOITER for two heartbeat intervals after accepting the command.
+    input: {autopilot: [1, 1], command: 176, param1: 1, param2: 21, ack_result: 0, heartbeat_custom_modes: [19, 19, 21], heartbeat_interval_ms: 1000}
+    expected: Display QLOITER through both heartbeats with mode 19 and display QRTL upon receiving mode 21.
+    must_not: Display QRTL as current on command acceptance alone.
+    consequence: The operator could assume the aircraft is returning while it still holds position.
+    severity: hazardous
+    source: https://ardupilot.org/dev/docs/mavlink-get-set-flightmode.html
+    evidence: documented
+  - id: confirmed_armed_state
+    title: Track arming from the selected autopilot heartbeat
+    area: telemetry
+    vehicle: copter
+    situation: A simulated armed Copter refuses to disarm while another connected aircraft is already disarmed.
+    input: {selected_autopilot: [1, 1], other_autopilot: [2, 1], selected_base_mode: 129, other_base_mode: 1, command: 400, param1: 0, param2: 0, ack_result: 2, later_selected_base_mode: 1}
+    expected: Show Armed through the refusal and other vehicle heartbeat and switch to Disarmed only after the selected autopilot clears bit 128.
+    must_not: Change the armed indicator when the operator presses Disarm or when the other aircraft reports disarmed.
+    consequence: Someone could approach an aircraft whose motors are still armed.
+    severity: hazardous
+    source: https://mavlink.io/en/messages/common.html#MAV_MODE_FLAG
+    evidence: derived

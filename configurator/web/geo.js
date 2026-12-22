@@ -42,9 +42,12 @@ export function fromFenceItems(items) {
   for (let i = 0; i < items.length;) {
     const it = items[i], cmd = Number(it.command);
     if (cmd === CMD.POLY_IN || cmd === CMD.POLY_OUT) {
-      const n = Math.max(1, Math.round(Number(it.p1)) || 1);
-      out.push({ type: "poly", incl: cmd === CMD.POLY_IN, pts: items.slice(i, i + n).map((x) => [x.lat, x.lon]) });
-      i += n; continue;
+      // a wrong corner count must not swallow the shape that follows
+      const n = Math.max(1, Math.round(Number(it.p1)) || 1), pts = [];
+      while (pts.length < n && i < items.length && Number(items[i].command) === cmd && Number(items[i].p1) === Number(it.p1)) pts.push([items[i].lat, items[i++].lon]);
+      if (!pts.length) { pts.push([it.lat, it.lon]); i++; }
+      out.push({ type: "poly", incl: cmd === CMD.POLY_IN, pts });
+      continue;
     }
     if (cmd === CMD.CIRC_IN || cmd === CMD.CIRC_OUT) out.push({ type: "circle", incl: cmd === CMD.CIRC_IN, c: [it.lat, it.lon], r: Number(it.p1) });
     if (cmd === CMD.RET) out.push({ type: "return", c: [it.lat, it.lon] });
@@ -215,6 +218,7 @@ export function initGeo(C) {
     const b = await api("/api/flight/rally", { method: "POST", body: { items: rally }, timeout: 60000 });
     if (a.verified === false || b.verified === false) throw new Error(tt("Written, but what was read back from the vehicle is different — read again and check"));
     const warn = [...(a.warnings || []), ...(b.warnings || [])];
+    if (fence.length) await readParams().catch(() => {});          // is the fence switched on in THIS vehicle?
     const off = Number(P.params.FENCE_ENABLE ?? 1) === 0 && fence.length;
     return `${tt("Fence and rally written to the vehicle and verified")}${warn.length ? ` ${tt("— Warning:")} ${warn.join(" · ")}` : ""}${off ? tt(" — ATTENTION: FENCE_ENABLE is off, the fence is not active") : ""}`;
   });
@@ -223,18 +227,23 @@ export function initGeo(C) {
   const P = { params: {}, meta: {} };
   const FP = ["FENCE_ENABLE", "FENCE_TYPE", "FENCE_ACTION", "FENCE_RADIUS", "FENCE_ALT_MAX", "FENCE_ALT_MIN", "FENCE_MARGIN"];
   const TYPE_BITS = [[1, tt("Max altitude")], [2, tt("Circle (around home)")], [4, tt("Polygons/circles")], [8, tt("Min altitude")]];
+  async function readParams() {
+    P.params = {}; P.meta = {};
+    if (!S.st?.connected || !S.st?.params_complete) return;
+    for (const p of await api("/api/vehicle/params", { timeout: 20000 })) if (FP.includes(p.name)) { P.params[p.name] = p.value; P.meta[p.name] = p; }
+  }
   async function loadParams() {
     if (!S.st?.connected || !S.st?.params_complete) { $("#geo-params").innerHTML = `<div class="help">${tt("Vehicle not connected / parameters are being read.")}</div>`; return; }
     try {
-      const list = await api("/api/vehicle/params", { timeout: 20000 });
-      for (const p of list) if (FP.includes(p.name)) { P.params[p.name] = p.value; P.meta[p.name] = p; }
+      await readParams();
       renderParams();
     } catch (e) { toast(e.message, "err"); }
   }
   function renderParams() {
     const p = P.params;
     if (!("FENCE_ENABLE" in p)) { $("#geo-params").innerHTML = `<div class="help">${tt("This vehicle has no fence parameters.")}</div>`; return; }
-    const act = P.meta.FENCE_ACTION?.v || {};
+    const act = { ...P.meta.FENCE_ACTION?.v };
+    if ("FENCE_ACTION" in p && !(p.FENCE_ACTION in act)) act[p.FENCE_ACTION] = p.FENCE_ACTION;       // the current value must stay selected
     const field = (n, kind, lab) => n in p ? `<label class="row">${lab} (<span>${uLabel(kind)}</span>) <input type="number" data-fp="${n}" data-kind="${kind}" value="${esc(+fmtU(kind, p[n], 1))}"></label>` : "";
     $("#geo-params").innerHTML = `
       <label class="row chk"><input type="checkbox" data-fp="FENCE_ENABLE" ${p.FENCE_ENABLE ? "checked" : ""}> ${tt("Fence enabled (FENCE_ENABLE)")}</label>
@@ -249,7 +258,11 @@ export function initGeo(C) {
     want.FENCE_ENABLE = box.querySelector('[data-fp="FENCE_ENABLE"]').checked ? 1 : 0;
     want.FENCE_TYPE = [...box.querySelectorAll("[data-bit]")].reduce((a, el) => a | (el.checked ? Number(el.dataset.bit) : 0), 0);
     if (box.querySelector('[data-fp="FENCE_ACTION"]')) want.FENCE_ACTION = Number(box.querySelector('[data-fp="FENCE_ACTION"]').value);
-    for (const el of box.querySelectorAll("input[data-kind]")) want[el.dataset.fp] = toSI(el.dataset.kind, el.value);
+    for (const el of box.querySelectorAll("input[data-kind]")) {
+      if (el.value === el.defaultValue) continue;                 // not edited: the box only shows a rounded value
+      if (el.value.trim() === "") return toast(tt("{name}: enter a valid number", { name: el.dataset.fp }), "err");
+      want[el.dataset.fp] = toSI(el.dataset.kind, el.value);
+    }
     const changes = Object.entries(want).filter(([n, v]) => n in P.params && Number.isFinite(v) && Math.abs(v - P.params[n]) > 1e-6);
     if (!changes.length) return toast(tt("No changes"), "ok");
     if (want.FENCE_ENABLE && (want.FENCE_TYPE & 4) && !G.fence.some((s) => s.type !== "return"))
@@ -261,6 +274,7 @@ export function initGeo(C) {
       return tt("{changes} fence parameters written", { changes: changes.length });
     });
   });
+  window.addEventListener("gcs-units", () => { if ($("#geo-params-write")) renderParams(); });      // the boxes are read in the chosen unit
   document.querySelector(".geo-params").addEventListener("toggle", (e) => { if (e.target.open) loadParams(); });
 
   render();

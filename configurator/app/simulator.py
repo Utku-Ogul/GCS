@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import atexit
 import hashlib
+import http.client
 import json
 import math
 import os
@@ -125,7 +126,7 @@ def download(vehicle: str, progress=lambda done, total: None, opener=None) -> Pa
                     progress((i + size / max(total, size)) / len(files), 1)
             if not size or (total and size != total):
                 raise SimError(_("{name}: the download is incomplete", name=name))
-        except OSError as e:
+        except (OSError, ValueError, http.client.HTTPException) as e:     # also a broken transfer or a nonsense length
             part.unlink(missing_ok=True)
             raise SimError(_("The simulator could not be downloaded: {e}", e=e)) from None
         except SimError:
@@ -371,7 +372,7 @@ def adapt(name: str, value: float, keep_outputs: bool = False) -> tuple[float | 
         return None, _("the simulated airframe has fixed outputs")
     if name == "BATT_MONITOR" and int(value) not in REAL_BATTERY:
         return 4.0, _("simulated analog battery sensor instead of the real one")
-    if re.fullmatch(r"GPS[12]?_TYPE", name) and int(value) not in REAL_GPS:
+    if re.fullmatch(r"GPS([12]?_TYPE|_TYPE2)", name) and int(value) not in REAL_GPS:
         return 1.0, _("simulated GPS receiver instead of the real one")
     if re.fullmatch(r"RNGFND\d_TYPE", name) and value:
         return 100.0, _("simulated distance sensor instead of the real one")
@@ -456,12 +457,15 @@ class Simulator:
         try:
             program = find_program(plan.vehicle)
             if program is None:
-                self.phase = "downloading"
+                with LOCK:
+                    if not self._alive(run):             # stopped meanwhile: the phase stays "off"
+                        return
+                    self.phase = "downloading"
 
                 def progress(done, _total):
-                    self.progress = done
                     if not self._alive(run):
                         raise SimError(_("Cancelled"))
+                    self.progress = done
                 program = download(plan.vehicle, progress)
             with LOCK:
                 if not self._alive(run):

@@ -28,6 +28,7 @@ test = [
     "httpx>=0.27,<1",            # FastAPI TestClient
     "hypothesis>=6.100,<7",      # property-based tests
     "schemathesis>=4,<5",        # API fuzz test (from the OpenAPI schema)
+    "pytest-cov>=5,<8",
 ]
 audit = [
     "pip-audit>=2.7,<3",         # known vulnerabilities in dependencies
@@ -51,6 +52,13 @@ addopts = "-p no:cacheprovider"
 markers = [
     "sitl: ArduPilot SITL must be running (skipped otherwise)",
 ]
+
+[tool.coverage.run]
+source = ["app"]
+branch = true
+
+[tool.coverage.report]
+skip_covered = true
 
 [tool.bandit]
 exclude_dirs = ["tests", ".venv"]

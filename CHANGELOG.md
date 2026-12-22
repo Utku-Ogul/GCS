@@ -39,10 +39,19 @@ Add every change under **Unreleased** as you work; `make release-patch|minor|maj
   shown. Own parts can be saved in the browser.
 - 24 more distance sensor types, LiFePO4, OneShot and brushed ESCs, more GPS, receiver, telemetry and battery monitor types.
 - Thrust check (max thrust against takeoff weight), hover throttle start value from the thrust, propeller limit of the frame.
+- Unit tests for every module of the server and for the browser code (Node.js), 50 sourced mission and link scenarios, a coverage limit.
+- A quick check on GitHub for every push to a branch, and a check for keys, e-mail addresses and recordings in files and commits
+  (`make private-check`; `make hooks` runs it before every push).
 
 ### Changed
 - The packaged program keeps builds, logs, recordings and backups in a folder of the user; started from source nothing moves.
 - Files with keys, settings, builds, backups, logs and recordings are created private from the first moment and replaced as a whole.
+- Failsafe actions of a QuadPlane build are written with the numbers of ArduPlane (ArduCopter's 3 means "Terminate" there).
+- The limits of the part fields are also checked by the server; motor lists and custom parameters with a mistake are refused, not shortened.
+- A mission item needs a command, a known altitude reference and, where it applies, a position; `DO_JUMP` needs an existing target.
+  Moving or deleting items in the plan keeps jumps on their target.
+- An empty number box is refused instead of counting as 0 (servo output, altitudes, fence, failsafe threshold).
+- A damaged `.waypoints` file is refused as a whole.
 
 ### Fixed
 - With MAVLink2 signing on, a forged packet with a future timestamp could block the messages of the real vehicle (a flaw in pymavlink).
@@ -53,6 +62,20 @@ Add every change under **Unreleased** as you work; `make release-patch|minor|maj
 - The flight display could freeze after rebooting the vehicle, because the telemetry was not requested again.
 - Takeoff directly after arming was ignored by ArduCopter (arming delay).
 - A GPS on `SERIAL4` was not found when nothing was connected to `SERIAL3`: empty ports in front of the receiver are now cleared.
+- "Go to" did not move a plane: ArduPlane gets `DO_REPOSITION`.
+- A forced reboot (parameter 6) and a home position without coordinates or altitude could be sent.
+- A command given from a question that stayed open was checked with the wrong age of the telemetry.
+- Answers of a gimbal or for another ground station counted as the answer of the autopilot.
+- A refused mission deletion was reported as done; uploads could end before the vehicle had every item.
+- Parameter writing could go on with the next vehicle after a reconnect; bit masks that differ by one bit counted as equal.
+- A signing key could be lost if the link broke while it was being set; the signing time could go back with the clock.
+- Address forms that pymavlink also understands could open a network listener or a local file.
+- Log download: unreadable blocks were stored as zeros, and a log shorter than announced never ended.
+- Playing a recording while a link was being opened mixed both; after a jump old ADS-B reports looked fresh.
+- Without attitude data the HUD showed level flight; old battery values are marked with their age.
+- Tricopter outputs are 1, 2 and 4; `.param` files keep the exact 32-bit value.
+- Builds with similar names could overwrite each other.
+- On Windows the link to the parameter backup did not work after writing.
 
 ## [0.1.0] - 2026-12-22
 

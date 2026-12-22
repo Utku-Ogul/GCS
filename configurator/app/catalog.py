@@ -7,6 +7,7 @@ A plain dict is also accepted for single-instance categories.
 """
 from __future__ import annotations
 
+import math
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
@@ -130,8 +131,16 @@ def _coerce(field: dict, value: Any) -> Any:
         return bool(value)
     if t == "bitmask":
         if isinstance(value, list):
-            return sum(1 << int(b) for b in value)
-        return int(float(value))
+            mask = 0
+            for b in value:
+                if not 0 <= int(b) <= 31:
+                    raise ValueError(_("invalid option for '{field}': {v}", field=catalog_text(field["label"]), v=b))
+                mask |= 1 << int(b)              # a bit given twice is still the same bit
+            return mask
+        value = float(value)
+        if not math.isfinite(value):
+            raise ValueError(_("invalid option for '{field}': {v}", field=catalog_text(field["label"]), v=value))
+        return int(value)
     if t == "select":
         for opt in field["options"]:
             if str(opt["value"]) == str(value):
@@ -146,8 +155,22 @@ def _coerce_motor(m: dict) -> dict:
     d = str(m.get("dir", "ccw")).lower()
     if d not in ("cw", "ccw"):
         raise ValueError(_("Motor direction must be cw/ccw: {d}", d=d))
-    return {"angle": float(m.get("angle", 0)), "dist": float(m.get("dist", 1) or 1), "dir": d,
-            "throttle": float(m.get("throttle", 1) or 1)}
+    dist = m.get("dist")
+    row = {"angle": float(m.get("angle", 0)), "dist": 1.0 if dist in (None, "") else float(dist), "dir": d,     # 0 = in the centre
+           "throttle": float(m.get("throttle", 1) or 1)}
+    if not all(math.isfinite(row[k]) for k in ("angle", "dist", "throttle")) or row["dist"] < 0:
+        raise ValueError(_("Motor table: angle, distance and throttle must be numbers, the distance not negative"))
+    return row
+
+
+def _check_number(field: dict, value: float) -> None:
+    """The limits of the schema: the browser shows them, but a saved or imported build can hold anything."""
+    label = catalog_text(field["label"])
+    lo, hi = field.get("min", -math.inf), field.get("max", math.inf)
+    if not (math.isfinite(value) and lo <= value <= hi):
+        raise ValueError(_("'{field}' must be between {lo:g} and {hi:g}, not {v:g}", field=label, lo=lo, hi=hi, v=value))
+    if field.get("whole") and not value.is_integer():
+        raise ValueError(_("'{field}' must be a whole number, not {v:g}", field=label, v=value))
 
 
 def normalize(fields: list[dict], raw: dict | None) -> tuple[dict, list[str]]:
@@ -155,6 +178,9 @@ def normalize(fields: list[dict], raw: dict | None) -> tuple[dict, list[str]]:
     raw = raw or {}
     values = {f["id"]: _coerce(f, raw.get(f["id"])) for f in fields}
     visible = {f["id"]: values[f["id"]] for f in fields if _visible(f, values)}
+    for f in fields:
+        if f["type"] == "number" and visible.get(f["id"]) is not None:
+            _check_number(f, float(visible[f["id"]]))
     missing = [catalog_text(f["label"]) for f in fields
                if f.get("required") and f["id"] in visible and visible[f["id"]] is None]
     return visible, missing
@@ -208,12 +234,19 @@ def parse_overrides(text: str) -> tuple[dict[str, float], list[str]]:
         try:
             if not sep or not name:
                 raise ValueError
-            out[name] = float(val.strip())
+            value = float(val.strip())
+            if not math.isfinite(value):
+                raise ValueError
+            out[name] = value
         except ValueError:
             errors.append(_("Custom parameter line not understood: '{line}' (expected NAME=value)", line=line))
     return out, errors
 
 
 def parse_motor_list(text: str) -> list[int]:
-    """'2,4' or '2 4' -> [2, 4]"""
-    return [int(x) for x in str(text or "").replace(",", " ").split() if x.strip().isdigit()]
+    """'2,4' or '2 4' -> [2, 4]. Anything else is an error: a dropped entry would leave a motor with the wrong direction."""
+    parts = str(text or "").replace(",", " ").split()
+    for x in parts:
+        if not (x.isascii() and x.isdigit() and len(x) <= 3):
+            raise ValueError(_("Invalid motor list: '{part}' (expected numbers such as 2,4)", part=x))
+    return [int(x) for x in parts]

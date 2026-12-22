@@ -10,7 +10,9 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import math
 import os
+import re
 import secrets
 import struct
 import threading
@@ -39,6 +41,7 @@ def clean_text(t) -> str:
 
 # MAVLink2 signing keys: outside the project, in a file readable only by the owner (vehicle sysid -> 32 byte hex)
 SIGNING_FILE = Path(os.environ.get("GCS_SIGNING_FILE") or platform_files.CONFIG_DIR / "signing_keys.json")
+SIK_RADIO = (ord("3"), ord("D"))      # fixed system and component ID of the SiK/RFD telemetry radios
 UNSIGNED_OK = {mavutil.mavlink.MAVLINK_MSG_ID_RADIO_STATUS}   # a SiK telemetry radio cannot sign its own packets
 
 
@@ -50,12 +53,20 @@ def _read_signing_file() -> dict:
         return {}
 
 
-def _write_signing_file(data: dict) -> None:
-    platform_files.write_private(SIGNING_FILE, json.dumps(data))
+_signing_file_lock = threading.RLock()
+
+
+def _write_signing_file(keys: dict[str, str] | None = None, **extra) -> None:
+    """Replaces the keys and/or the named extra entries ("_labels", "_pending", "_timestamp"); the others stay."""
+    with _signing_file_lock:
+        data = _read_signing_file()
+        keys = load_signing_keys() if keys is None else keys
+        data = {**keys, "_labels": {}, **{k: v for k, v in data.items() if k.startswith("_")}, **extra}
+        platform_files.write_private(SIGNING_FILE, json.dumps(data))
 
 
 def load_signing_keys() -> dict[str, str]:
-    return {k: v for k, v in _read_signing_file().items() if isinstance(v, str)}
+    return {k: v for k, v in _read_signing_file().items() if isinstance(v, str) and not k.startswith("_")}
 
 
 def load_labels() -> dict[str, str]:
@@ -64,17 +75,38 @@ def load_labels() -> dict[str, str]:
 
 
 def save_signing_keys(keys: dict[str, str]) -> None:
-    _write_signing_file({**keys, "_labels": load_labels()})
+    _write_signing_file(keys)
+
+
+def load_pending() -> dict[str, str]:
+    """Keys sent to a vehicle that never confirmed them. It may have taken them (link interrupted), so they are not thrown away."""
+    pending = _read_signing_file().get("_pending")
+    return pending if isinstance(pending, dict) else {}
+
+
+def key_bytes(text) -> bytes | None:
+    """The stored form of a key (64 hex digits); None if the entry is damaged."""
+    return bytes.fromhex(text) if isinstance(text, str) and re.fullmatch(r"[0-9a-fA-F]{64}", text) else None
 
 
 def set_label(system: int, label: str) -> None:
     """A name for the key ("Survey drone"), so several vehicles or users can be told apart."""
-    _write_signing_file({**load_signing_keys(), "_labels": {**load_labels(), str(system): label}})
+    _write_signing_file(_labels={**load_labels(), str(system): label})
 
 
-def signing_timestamp() -> int:
-    """MAVLink signing timestamp: units of 10 µs since 1 January 2015."""
-    return int((max(time.time(), 1420070400) - 1420070400) * 100_000)
+def signing_timestamp(at_least: int = 0) -> int:
+    """MAVLink signing timestamp: units of 10 µs since 1 January 2015. The vehicle ignores packets older than the last ones it has
+    seen, so the value is stored with the keys and never goes back, even if the clock of this computer does."""
+    with _signing_file_lock:
+        last = _read_signing_file().get("_timestamp")
+        last = last if type(last) is int and 0 <= last < 2 ** 48 else 0
+        now = max(int((max(time.time(), 1420070400) - 1420070400) * 100_000), last, at_least)
+        if now > last:
+            try:
+                _write_signing_file(_timestamp=now)
+            except OSError:      # still good for this session
+                pass
+        return now
 
 
 def verify_before_timestamp(mav) -> None:
@@ -106,11 +138,22 @@ ENABLERS = ("BATT_MONITOR", "CAN_P1_DRIVER", "CAN_D1_PROTOCOL", "INS_HNTCH_ENABL
 
 
 def _f32(v: float) -> float:
-    return struct.unpack("f", struct.pack("f", float(v)))[0]
+    try:
+        return struct.unpack("f", struct.pack("f", float(v)))[0]
+    except OverflowError:
+        return math.copysign(math.inf, v)
 
 
 def same_value(a: float, b: float) -> bool:
-    return abs(_f32(a) - _f32(b)) <= max(1e-6, abs(_f32(b)) * 1e-6)
+    a, b = _f32(a), _f32(b)
+    if not (math.isfinite(a) and math.isfinite(b)):
+        return False
+    if a.is_integer() and b.is_integer():      # bit masks and device numbers: every unit counts
+        return a == b
+    return abs(a - b) <= max(1e-6, abs(b) * 1e-6)
+
+
+INT_TYPES = frozenset(range(mavutil.mavlink.MAV_PARAM_TYPE_UINT8, mavutil.mavlink.MAV_PARAM_TYPE_INT64 + 1))
 
 
 class VehicleError(RuntimeError):
@@ -131,7 +174,8 @@ class WriteJob:
     kept: list[dict] = field(default_factory=list)      # not written on purpose (simulator), with the reason
 
     def as_dict(self) -> dict:
-        return self.__dict__.copy()
+        """For the browser: the backup as a file name (/api/vehicle/backups/<name>), not as a path of this computer."""
+        return {**self.__dict__, "backup": Path(self.backup).name if self.backup else None}
 
 
 class Vehicle:
@@ -145,6 +189,7 @@ class Vehicle:
         self.reset_state()
         self.jobs: dict[str, WriteJob] = {}
         self.hooks: list = []
+        self.reboot_hooks: list = []          # called without arguments when we reboot the vehicle: forget what a restart makes untrue
         self.recorder = Recorder()
         self.always_heartbeat = False         # for scripts/tests without an operator (off by default)
 
@@ -226,23 +271,49 @@ class Vehicle:
 
     def _apply_signing(self) -> None:
         """If a key is stored for this vehicle: sign outgoing packets and reject unsigned incoming ones."""
-        key = load_signing_keys().get(str(self.target_system))
+        entry = load_signing_keys().get(str(self.target_system))
+        key = key_bytes(entry)
         self.signing_key_stored = bool(key)
+        if entry and not key:
+            self.statustext.append(_("The stored signing key of this vehicle is damaged and is not used: enter it again"))
         self.signing_label = load_labels().get(str(self.target_system), "")
         if key and self.conn:
-            self._setup_signing(bytes.fromhex(key), sign_outgoing=True,
+            self._setup_signing(key, sign_outgoing=True,
                                     allow_unsigned_callback=self._allow_unsigned,
                                     initial_timestamp=signing_timestamp())
             self.signing_active = True
             if not self.vehicle_signed and hasattr(self.conn, "release_lock"):
                 self.conn.release_lock()         # the sender we locked onto did not sign: let the real vehicle take the lock
 
+    def _store_key(self, key: bytes) -> None:
+        """The vehicle uses this key."""
+        system, pending = str(self.target_system), load_pending()
+        pending.pop(system, None)
+        try:
+            _write_signing_file({**load_signing_keys(), system: key.hex()}, _pending=pending)
+        except OSError as e:
+            raise VehicleError(_("The signing key could not be saved: {e}", e=e)) from None
+
+    def _adopt_pending(self) -> bool:
+        """The vehicle signs, and a key it never confirmed is stored: it may have taken that one after all."""
+        key = key_bytes(load_pending().get(str(self.target_system))) if self.vehicle_signed else None
+        try:
+            return bool(key and hasattr(self.conn, "setup_signing") and self._adopt_key(key))
+        except VehicleError:
+            return False
+
     def _adopt_key(self, key: bytes, timeout: float = 2.0) -> bool:
         """The vehicle already signs (set up on another computer): is this its key? Nothing is sent."""
         self._setup_signing(key, sign_outgoing=True, allow_unsigned_callback=self._allow_unsigned,
                                 initial_timestamp=signing_timestamp())
-        if self._wait(lambda: self.conn.mav.signing.goodsig_count > 0, timeout):
-            save_signing_keys({**load_signing_keys(), str(self.target_system): key.hex()})
+        sig = self.conn.mav.signing
+        before = sig.goodsig_count                   # an earlier key of this connection may have been right as well
+        if self._wait(lambda: sig.goodsig_count > before, timeout):
+            try:
+                self._store_key(key)
+            except VehicleError:
+                self.conn.disable_signing()
+                raise
             self.signing_key_stored = self.signing_active = True
             return True
         self.conn.disable_signing()
@@ -260,32 +331,28 @@ class Vehicle:
         key = key or secrets.token_bytes(32)
         if self.vehicle_signed and not self.signing_active and self._adopt_key(key):
             return
-        ts = signing_timestamp()
+        ts = signing_timestamp(self.conn.mav.signing.timestamp)
+        old = str(self.target_system) in load_signing_keys()
+        try:                                         # first the disk, then the vehicle: nobody else knows a random key
+            _write_signing_file(_pending={**load_pending(), str(self.target_system): key.hex()})
+        except OSError as e:
+            raise VehicleError(_("The signing key could not be saved: {e}", e=e)) from None
         self.conn.mav.setup_signing_send(self.target_system, self.target_component, key, ts)
-        keys = load_signing_keys()
-        old = keys.get(str(self.target_system))
-        keys[str(self.target_system)] = key.hex()
-        save_signing_keys(keys)
-        self.signing_key_stored = True
         self._setup_signing(key, sign_outgoing=True, allow_unsigned_callback=self._allow_unsigned,
                                 initial_timestamp=ts + 1)
         self.signing_active = True
         with self._cv:
             self.vehicle_signed = False
         if not self._wait(lambda: self.vehicle_signed and self.conn.mav.signing.goodsig_count > 0, timeout):
-            # the vehicle did not take the key: roll back so we do not lock ourselves out
-            if old:
-                keys[str(self.target_system)] = old
-            else:
-                keys.pop(str(self.target_system), None)
-            save_signing_keys(keys)
+            # the vehicle did not take the key: go on as before, so we do not lock ourselves out. The new key stays "pending".
             self.conn.disable_signing()
             self.signing_active = False
-            self.signing_key_stored = bool(old)
             if old:
                 self._apply_signing()
             raise VehicleError(_("The vehicle did not send a signed packet — it did not accept the key. Do the first setup "
                                  "over USB."))
+        self._store_key(key)
+        self.signing_key_stored = True
 
     def disable_signing(self, timeout: float = 6.0) -> None:
         """Resets the key on the vehicle (an all-zero key = signing off), then deletes the local key."""
@@ -306,7 +373,9 @@ class Vehicle:
         self.signing_active = False
         keys = load_signing_keys()
         keys.pop(str(self.target_system), None)
-        save_signing_keys(keys)
+        pending = load_pending()
+        pending.pop(str(self.target_system), None)
+        _write_signing_file(keys, _pending=pending)
         self.signing_key_stored = False
 
     # ------------------------------------------------------------- connection
@@ -337,7 +406,8 @@ class Vehicle:
                 raise VehicleError(_("{url}: no autopilot heartbeat within {timeout:.0f} s. Only packets from this computer are accepted; for a "
                                      "vehicle on the network turn off \"Only this computer\" in Settings > Security", url=url, timeout=timeout))
             raise VehicleError(_("{url}: no autopilot heartbeat within {timeout:.0f} s", url=url, timeout=timeout))
-        self._apply_signing()
+        if not self._adopt_pending():
+            self._apply_signing()
         self._request_version()
 
     @staticmethod
@@ -350,6 +420,9 @@ class Vehicle:
         if self._reader and self._reader is not threading.current_thread():
             self._reader.join(timeout=2)
         if self.conn:
+            ts = getattr(getattr(getattr(self.conn, "mav", None), "signing", None), "timestamp", None)
+            if self.signing_active and type(ts) is int:
+                signing_timestamp(ts)                # where the next connection continues
             try:
                 self.conn.close()
             except Exception:
@@ -399,16 +472,19 @@ class Vehicle:
 
     def _handle(self, msg) -> None:
         t = msg.get_type()
-        src = msg.get_srcSystem()
+        src, comp = msg.get_srcSystem(), msg.get_srcComponent()
+        # gimbals, cameras and companion computers use the system ID of the vehicle as well (component 0: not known yet)
+        autopilot = src == self.target_system and self.target_component in (0, comp)
+        radio = t == "RADIO_STATUS" and self.target_system and (src, comp) == SIK_RADIO
         with self._cv:
             if t == "HEARTBEAT":
                 if msg.type == mavutil.mavlink.MAV_TYPE_GCS and src != SOURCE_SYSTEM:
                     self.other_gcs[src] = time.monotonic()
-                if msg.autopilot != mavutil.mavlink.MAV_AUTOPILOT_ARDUPILOTMEGA:
+                if not link.from_autopilot(msg) or (src == self.target_system and not autopilot):
                     return
                 if self.target_system in (0, src):
                     self.target_system = src
-                    self.target_component = msg.get_srcComponent()
+                    self.target_component = comp
                     self.last_heartbeat = time.monotonic()
                     self.vehicle_signed = packet_signed(msg)
                     was = self.armed
@@ -416,7 +492,9 @@ class Vehicle:
                     if self.armed and not was:
                         self.armed_since = time.monotonic()
                     self.vehicle_type = msg.type
-            elif src != self.target_system:
+            elif src != self.target_system and not radio:
+                return
+            elif t in ("PARAM_VALUE", "AUTOPILOT_VERSION") and not autopilot:
                 return
             elif t == "PARAM_VALUE":
                 name = msg.param_id.rstrip("\x00") if isinstance(msg.param_id, str) else msg.param_id
@@ -436,7 +514,7 @@ class Vehicle:
                 del self.statustext[:-100]
                 if not self.fw_version and text.startswith(("ArduCopter V", "ArduPlane V")):
                     self.fw_version = text.split()[1].lstrip("V")
-            if src == self.target_system:
+            if src == self.target_system or radio:
                 for hook in self.hooks:
                     try:
                         hook(msg)
@@ -451,6 +529,11 @@ class Vehicle:
             mavutil.mavlink.MAVLINK_MSG_ID_AUTOPILOT_VERSION, 0, 0, 0, 0, 0, 0)
         self._wait(lambda: self.fw_version is not None, 3)
 
+    def _same_link(self, conn) -> None:
+        """A long operation belongs to one connection: it must not go on with the next vehicle."""
+        if conn is None or self.conn is not conn:
+            raise VehicleError(_("The connection was closed or changed meanwhile, stopped"))
+
     def _require(self, allow_armed: bool = False) -> None:
         if not self.connected:
             raise VehicleError(_("Vehicle not connected"))
@@ -460,15 +543,17 @@ class Vehicle:
     # ------------------------------------------------------------ parameters
     def fetch_params(self, timeout: float = 60.0) -> int:
         self._require(allow_armed=True)
+        conn = self.conn
         with self._op_lock:
             with self._cv:
+                self._same_link(conn)
                 self.params.clear()
                 self.param_types.clear()
                 self.param_indexes.clear()
                 self.param_count = 0
                 self.params_loading = True
             try:
-                self.conn.mav.param_request_list_send(self.target_system, self.target_component)
+                conn.mav.param_request_list_send(self.target_system, self.target_component)
                 end = time.monotonic() + timeout
                 for _attempt in range(4):
                     # Wait until the stream stops (no new message for 1.5 s)
@@ -477,30 +562,40 @@ class Vehicle:
                         self._wait(lambda b=before: self._seq != b, 1.5)
                         if self._seq == before:
                             break
+                    self._same_link(conn)
                     if not self.param_count:
-                        self.conn.mav.param_request_list_send(self.target_system, self.target_component)
+                        conn.mav.param_request_list_send(self.target_system, self.target_component)
                         continue
                     missing = [i for i in range(self.param_count) if i not in self.param_indexes]
                     if not missing:
                         break
                     for i in missing[:200]:
-                        self.conn.mav.param_request_read_send(
+                        conn.mav.param_request_read_send(
                             self.target_system, self.target_component, b"", i)
-                missing = self.param_count - len(self.param_indexes)
-                if not self.param_count or missing > 0:
+                if not self.param_count or not self.param_indexes.issuperset(range(self.param_count)):
                     raise VehicleError(_("The parameter list arrived incomplete ({params}/{param_count})", params=len(self.params), param_count=self.param_count))
                 return len(self.params)
             finally:
                 self.params_loading = False
 
+    def _check_exact(self, name: str, value: float) -> None:
+        """Parameters travel as float32. A value that would arrive as another one is refused before anything is sent."""
+        whole = self.param_types.get(name) in INT_TYPES and float(value).is_integer()
+        if not math.isfinite(_f32(value)) or (whole and _f32(value) != value):
+            raise VehicleError(_("{name}: the value {v} cannot be transferred exactly, nothing was sent", name=name, v=value))
+
     def set_param(self, name: str, value: float, retries: int = 3, timeout: float = 1.5) -> float:
         """Writes the parameter and verifies it against the value the vehicle reports. Returns the verified value."""
         ptype = self.param_types.get(name, mavutil.mavlink.MAV_PARAM_TYPE_REAL32)
+        self._check_exact(name, value)
+        conn = self.conn
         for _i in range(retries):
+            self._same_link(conn)
             seq0 = self.param_seq.get(name, 0)
-            self.conn.mav.param_set_send(self.target_system, self.target_component,
+            conn.mav.param_set_send(self.target_system, self.target_component,
                                          name.encode(), float(value), ptype)
             if self._wait(lambda: self.param_seq.get(name, 0) != seq0, timeout):
+                self._same_link(conn)
                 got = self.params[name]
                 if same_value(got, value):
                     return got
@@ -517,6 +612,11 @@ class Vehicle:
             self.params.clear()
             self.param_count = 0
             self.last_heartbeat = 0  # "not connected" until the heartbeat returns
+            for hook in self.reboot_hooks:
+                try:
+                    hook()
+                except Exception:      # noqa: BLE001,S110 - the reboot command is already on its way
+                    pass
         start_thread(self._read_after_reboot, self.conn)
 
     def _read_after_reboot(self, conn, settle: float = 3.0, timeout: float = 90.0) -> None:
@@ -534,7 +634,11 @@ class Vehicle:
                 continue
 
     def backup(self) -> Path:
-        path = BACKUP_DIR / f"{time.strftime('%Y%m%d-%H%M%S')}_sys{self.target_system}.param"
+        stem = f"{time.strftime('%Y%m%d-%H%M%S')}_sys{self.target_system}"
+        path, n = BACKUP_DIR / f"{stem}.param", 1
+        while path.exists():                 # a second backup within the same second
+            n += 1
+            path = BACKUP_DIR / f"{stem}_{n}.param"
         header = f"Backup: system {self.target_system}, {versions.FIRMWARE[self.kind]} {self.fw_version or '?'}"
         platform_files.write_private(path, paramfile.dumps(self.params, header))     # readable only by the owner
         return path
@@ -554,7 +658,9 @@ class Vehicle:
         return job
 
     def _run_write(self, job: WriteJob, wanted: list[dict]) -> None:
+        conn, results = self.conn, {}
         try:
+            self._same_link(conn)
             if not self.params or len(self.params) < self.param_count:
                 job.phase = _("reading parameters")
                 self.fetch_params()
@@ -564,13 +670,13 @@ class Vehicle:
             meta_ver = versions.closest_version(self.fw_version)
             order = {n: i for i, n in enumerate(ENABLERS)}
             pending = sorted(wanted, key=lambda p: (order.get(p["name"], len(order)), p["name"]))
-            results: dict[str, dict] = {}
 
             for round_no in range(2):
                 job.phase = _("writing") if round_no == 0 else _("writing newly visible parameters")
                 still_missing = []
                 for p in pending:
                     name = p["name"]
+                    self._same_link(conn)
                     if self.armed:
                         raise VehicleError(_("The vehicle was ARMED during writing, stopped"))
                     if name not in self.params:
@@ -580,18 +686,19 @@ class Vehicle:
                     value = float(p["value"])
                     if p.get("bits") is not None:
                         value = float(int(old) | int(p["bits"]))
-                    if same_value(old, value):
-                        results[name] = {"name": name, "status": "same", "old": old, "new": value}
-                    else:
-                        try:
+                    try:
+                        self._check_exact(name, value)
+                        if same_value(old, value):
+                            results[name] = {"name": name, "status": "same", "old": old, "new": value}
+                        else:
                             got = self.set_param(name, value)
                             reboot = versions.describe(name, meta_ver, self.kind)["reboot"]
                             job.reboot_needed |= reboot
                             results[name] = {"name": name, "status": "written", "old": old, "new": got,
                                              "reboot": reboot}
-                        except VehicleError as e:
-                            results[name] = {"name": name, "status": "failed", "old": old, "new": value,
-                                             "error": str(e)}
+                    except VehicleError as e:
+                        results[name] = {"name": name, "status": "failed", "old": old, "new": value,
+                                         "error": str(e)}
                     job.done = len(results)
                 pending = still_missing
                 if not pending:
@@ -608,9 +715,13 @@ class Vehicle:
             job.state = "done"
             job.phase = _("finished")
         except Exception as e:  # noqa: BLE001
-            job.state = "failed"
+            job.results = list(results.values())
+            changed = [n for n, r in results.items() if r["status"] == "written"]
             job.error = str(e)
+            if changed:
+                job.error += " — " + _("already changed on the vehicle: {names}", names=", ".join(changed))
             job.phase = _("error")
+            job.state = "failed"
 
 
 VEHICLE = Vehicle()

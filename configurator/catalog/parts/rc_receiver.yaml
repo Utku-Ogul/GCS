@@ -9,10 +9,10 @@ fields:
       {value: sbus, label: SBUS}, {value: ppm, label: PPM}, {value: ibus, label: FlySky iBus}, {value: dsm, label: Spektrum DSM}, {value: sumd, label: Graupner SUMD}, {value: srxl, label: "Multiplex SRXL"},
       {value: auto, label: "Unknown (ArduPilot detects it)"},
       {value: none, label: "None (MAVLink/joystick only)"}]}
-  - {id: connection, label: "Connection", type: select, default: uart, show_if: {protocol: [sbus, ibus, dsm, ppm, sumd, srxl, auto]}, options: [
+  - {id: connection, label: "Connection", type: select, default: uart, show_if: {protocol: [sbus, ibus, dsm, sumd, srxl, auto]}, options: [
       {value: rcin, label: "RCIN pin"}, {value: uart, label: "Serial port (UART)"}]}
   - {id: port, label: "Serial port", type: port, default: TELEM2, show_if: {protocol: [crsf, elrs, ghst, fport, srxl2, elrs_mavlink]}}
-  - {id: port_rcin, label: "Serial port", type: port, default: TELEM2, show_if: {connection: uart}}
+  - {id: port_rcin, label: "Serial port", type: port, default: TELEM2, show_if: {connection: uart, protocol: [sbus, ibus, dsm, sumd, srxl, auto]}}
   - {id: elrs_420k, label: "ELRS 420 kbaud (if the receiver is at 420k)", type: bool, default: true, show_if: {protocol: elrs}}
   - {id: fs_action, label: "On RC loss", type: select, default: 1, param: FS_THR_ENABLE, show_if: {protocol: [crsf, elrs, ghst, fport, srxl2, sbus, ppm, ibus, dsm, sumd, srxl, auto, elrs_mavlink]}, options: [
       {value: 1, label: RTL}, {value: 4, label: "SmartRTL, else RTL"}, {value: 3, label: Land}, {value: 5, label: "SmartRTL, else Land"},

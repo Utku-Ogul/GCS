@@ -18,10 +18,10 @@ fields:
      help: "Each motor: arm angle (0° = nose, clockwise +), distance from the centre and spin direction. Order = output order.",
      default: [{angle: 45, dist: 1, dir: ccw}, {angle: 135, dist: 1, dir: cw}, {angle: 225, dist: 1, dir: ccw}, {angle: 315, dist: 1, dir: cw}]}
   - {id: custom_name, label: "Custom frame name", type: text, default: "GCS custom frame", show_if: {frame_class: 15}}
-  - {id: motor_output_start, label: "First motor output", type: number, default: 1, min: 1, max: 16, step: 1,
+  - {id: motor_output_start, label: "First motor output", type: number, whole: true, default: 1, min: 1, max: 16, step: 1,
      help: "If the motors do not start at output 1 (e.g. AUX1 = 9 on a Cube). With 1 the ArduPilot default is kept."}
   - {id: wheelbase_mm, label: "Wheelbase (info)", type: number, default: null, min: 50, max: 3000, step: 1, unit: mm}
-  - {id: auw_g, label: "Takeoff weight (info)", type: number, default: null, min: 50, max: 50000, step: 10, unit: g}
+  - {id: auw_g, label: "Takeoff weight (info)", type: number, default: null, min: 50, max: 200000, step: 10, unit: g}
   - {id: prop_max_in, label: "Largest propeller that fits (info)", type: number, default: null, min: 1, max: 60, step: 0.1, unit: in}
   # --- from the label: helper fields, turned into the fields above by app/partspec.py
   - {id: arm_mm, label: "Centre to motor shaft", type: number, default: null, helper: true, min: 25, max: 1500, step: 1, unit: mm, help: "Gives the wheelbase (twice this length)"}

@@ -14,8 +14,10 @@ export function initParams(C) {
     writing: false,
     group: "",
     loadedKey: null,
+    vehicle: null,            // connected vehicle seen last
   };
-  const fmt = (v) => String(+Number(v).toPrecision(7));
+  const fmt = (v) => String(Number.isInteger(Number(v)) ? Number(v) : +Number(v).toPrecision(7));       // whole numbers exactly (bit masks, ids)
+  const same = (a, b) => (Number.isInteger(a) && Number.isInteger(b) ? a === b : Math.abs(a - b) < 1e-7 * Math.max(1, Math.abs(b)));
   const range = (p) => (Array.isArray(p.r) && p.r.length >= 2 ? [Number(p.r[0]), Number(p.r[1])] : null);
   const outOfRange = (p, v) => { const r = range(p); return r && (v < r[0] || v > r[1]); };
   const groupOf = (n) => n.split("_")[0].replace(/\d+$/, "") || n;
@@ -94,11 +96,22 @@ export function initParams(C) {
     $("#pv-undo").disabled = !n;
   }
 
+  // Link lost or another vehicle: the values and the pending changes must not be used for the next one (#24)
+  function followVehicle() {
+    if (!S.st) return;                         // no answer from the server says nothing about the vehicle
+    const vehicle = S.st.connected ? `${S.st.firmware}|${S.st.autopilot}|${S.st.replay ? "replay" : ""}` : null;
+    if (P.vehicle && vehicle !== P.vehicle) {
+      if (P.pending.size) toast(tt("Link lost — unwritten parameter changes were discarded"), "err");
+      P.pending.clear(); P.list = []; P.byName = new Map(); P.loadedKey = null;
+    }
+    P.vehicle = vehicle;
+  }
+
   function setPending(name, raw) {
     const p = P.byName.get(name); if (!p) return;
     const v = Number(raw);
     if (raw === "" || !Number.isFinite(v)) { toast(tt("{name}: enter a valid number", { name }), "err"); return render(); }
-    if (Math.abs(v - p.value) < 1e-7 * Math.max(1, Math.abs(p.value))) P.pending.delete(name);
+    if (same(v, p.value)) P.pending.delete(name);
     else P.pending.set(name, v);
     render();
   }
@@ -134,6 +147,7 @@ export function initParams(C) {
     const btn = $("#pv-write"); btn.disabled = true; P.writing = true;
     let ok = 0; const fail = [];
     for (const [name, value] of items) {
+      if (!P.pending.has(name)) { fail.push(`${name}: ${tt("Cancelled")}`); continue; }       // discarded meanwhile (link lost)
       btn.textContent = tt("Writing… {fail}/{items}", { fail: ok + fail.length + 1, items: items.length });
       try {
         const r = await api("/api/vehicle/param", { method: "POST", body: { name, value } });
@@ -161,28 +175,29 @@ export function initParams(C) {
   $("#pv-file").onchange = async (e) => {
     const f = e.target.files[0]; e.target.value = ""; if (!f) return;
     if (f.size > 2_000_000) return toast(tt("The file is too large"), "err");
-    let changed = 0, same = 0; const unknown = [];
+    let changed = 0, equal = 0, bad = 0; const unknown = [];
     for (const line of (await f.text()).split(/\r?\n/)) {
       const t = line.trim(); if (!t || t.startsWith("#")) continue;
-      const m = t.match(/^([A-Za-z][A-Za-z0-9_]{0,15})[\s,=]+(-?[\d.eE+-]+)/); if (!m) continue;
+      const m = t.match(/^([A-Za-z][A-Za-z0-9_]{0,15})[\s,=]+([\d.eE+-]+)(?=\s|#|$)/); if (!m) { bad++; continue; }
       const name = m[1].toUpperCase(), v = Number(m[2]);
       const p = P.byName.get(name);
+      if (!Number.isFinite(v)) { bad++; continue; }
       if (!p) { unknown.push(name); continue; }
-      if (!Number.isFinite(v)) continue;
-      if (Math.abs(v - p.value) < 1e-7 * Math.max(1, Math.abs(p.value))) { same++; continue; }
+      if (same(v, p.value)) { P.pending.delete(name); equal++; continue; }        // the file wins over an earlier edit
       P.pending.set(name, v); changed++;
     }
     $("#pv-mod").checked = changed > 0; render();
-    toast(tt("File: {changed} different values added to the pending list (NOT WRITTEN yet), {same} equal", { changed, same }) +
+    toast(tt("File: {changed} different values added to the pending list (NOT WRITTEN yet), {same} equal", { changed, same: equal }) +
+      (bad ? tt(", {bad} lines could not be read", { bad }) : "") +
       (unknown.length ? `${tt(", {unknown} not on this vehicle (", { unknown: unknown.length })}${unknown.slice(0, 4).join(", ")}…)` : ""), changed ? "ok" : "err");
   };
 
   return {
-    show() { const key = `${S.st?.firmware}|${S.st?.params_complete}`; if (key !== P.loadedKey) { P.loadedKey = key; load(); } else render(); },
+    show() { followVehicle(); const key = `${S.st?.firmware}|${S.st?.params_complete}`; if (key !== P.loadedKey) { P.loadedKey = key; load(); } else render(); },
+    /** Call with every telemetry answer, whatever screen is shown. */
     onTelemetry() {   // refresh when the parameter list completes / after reconnecting
-      if (!S.st?.connected && P.pending.size && P.list.length) {   // link lost: pending changes must not go to another vehicle (#24)
-        P.pending.clear(); P.list = []; toast(tt("Link lost — unwritten parameter changes were discarded"), "err");
-      }
+      followVehicle();
+      if (S.view !== "params") return;
       const key = `${S.st?.firmware}|${S.st?.params_complete}`;
       if (key !== P.loadedKey) { P.loadedKey = key; load(); }
     },

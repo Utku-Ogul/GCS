@@ -37,7 +37,7 @@ const state = {
   vehicle: null,
   filter: "all",
   search: "",
-  step: Number(localStorage.getItem("gcs-wizard-step") || 0),
+  step: Math.trunc(Number(localStorage.getItem("gcs-wizard-step"))) || 0,
 };
 
 const CATALOG_TEXT = new Set(["title", "label", "help", "name", "notes", "description", "unit", "hint"]);
@@ -312,8 +312,13 @@ function renderVehicle() {
 
 let simulator = null;
 let lastConnected = null;
+let pollSent = 0, pollShown = 0;
 async function pollVehicle() {
-  try { state.vehicle = await api("/api/vehicle"); } catch { state.vehicle = null; }
+  const seq = ++pollSent;
+  let v = null;
+  try { v = await api("/api/vehicle"); } catch {}
+  if (seq < pollShown) return;          // a newer answer is already shown
+  pollShown = seq; state.vehicle = v;
   renderVehicle();
   const key = `${state.vehicle?.connected}-${state.vehicle?.params_received}-${state.vehicle?.params_loading}`;
   if (key !== lastConnected) { lastConnected = key; if (!state.vehicle?.params_loading) generate(); }
@@ -397,7 +402,7 @@ async function writeToVehicle() {
   const label = { written: tt("written"), same: tt("same"), failed: tt("Error"), not_on_vehicle: tt("not on vehicle") };
   const counts = job.results.reduce((a, x) => ((a[x.status] = (a[x.status] || 0) + 1), a), {});
   const missing = counts.not_on_vehicle || 0;
-  const backupName = job.backup ? job.backup.split("/").pop() : null;
+  const backupName = job.backup ? job.backup.split(/[\\/]/).pop() : null;
   const html = job.state === "failed"
     ? `<div class="msg error">${esc(job.error)}</div>`
     : `<p>${Object.entries(counts).map(([k, n]) => `${label[k] || k}: <b>${n}</b>`).join(" · ")}</p>
@@ -463,8 +468,7 @@ async function loadBuild(name) {
   catch (e) { return dialog(tt("Could not load"), `<p>${esc(e.message)}</p>`, [[tt("OK")]]); }
   state.build = { name: b.name, firmware: b.firmware };
   if ($("#fw-select")) $("#fw-select").value = b.firmware || "";     // update the selector too (#10)
-  state.form.components = Object.fromEntries(Object.entries(b.components || {})
-    .map(([k, v]) => [k, v ? (Array.isArray(v) ? v : [v]) : []]));
+  state.form.components = partLists(b.components);
   state.form.options = b.options || {};
   $("#build-name").value = b.name;
   goStep(state.step); changed();
@@ -476,6 +480,10 @@ async function exportParam() {
     download((state.build.name || "gcs").replace(/[^\w.-]+/g, "_") + ".param", text);
   } catch (e) { dialog(tt("Could not export"), `<p>${esc(e.message)}</p>`, [[tt("OK")]]); }
 }
+
+/** Saved parts: a list per category (older builds have a single part). */
+const partLists = (comps) => Object.fromEntries(Object.entries(comps || {})
+  .map(([k, v]) => [k, (Array.isArray(v) ? v : [v]).filter((p) => p && typeof p === "object")]));
 
 // =============================================================== start
 function initialBuild() {
@@ -500,7 +508,7 @@ async function main() {
   const saved = loadJSON(STORAGE_KEY, null);
   if (saved?.components) {
     state.build = saved.build || state.build;
-    state.form.components = saved.components;
+    state.form.components = partLists(saved.components);
     state.form.options = saved.options || {};
   } else initialBuild();
   $("#build-name").value = state.build.name || "";

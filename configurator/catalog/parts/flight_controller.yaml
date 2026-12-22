@@ -6,7 +6,7 @@ fields:
   - {id: ports, label: "Serial ports (label=SERIALn)", type: portmap, default: "TELEM1=1, TELEM2=2, GPS1=3, GPS2=4",
      help: "Mapping from the port label on the board to the ArduPilot SERIAL number"}
   - {id: iomcu, label: "Main outputs on the IO processor (boards with separate MAIN/AUX)", type: bool, default: false}
-  - {id: can_ports, label: "Number of CAN ports", type: number, default: 0, min: 0, max: 3, step: 1}
+  - {id: can_ports, label: "Number of CAN ports", type: number, whole: true, default: 0, min: 0, max: 3, step: 1}
   - {id: motor_outputs, label: "Number of PWM/DShot outputs (info)", type: number, default: null, min: 1, max: 32, step: 1}
   - {id: bdshot_outputs, label: "Outputs supporting bidirectional DShot (info, e.g. 1-8)", type: text, default: ""}
   - {id: batt_volt_pin, label: "Board battery voltage pin", type: number, default: null, min: -1, max: 127, step: 1}
