@@ -48,6 +48,40 @@ jobs:
       - name: Tests
         run: uv run --frozen pytest -q -rs
 
+  simulator:
+    name: Flights in the simulator (${{ matrix.os }})
+    # Downloads ArduPilot's own simulator with the code behind "Run simulation", then uploads parameters, reboots and flies
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    defaults:
+      run:
+        working-directory: configurator
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+        with:
+          version: "0.12.7"
+      - run: uv sync --frozen --python 3.13
+      - name: Download the simulator
+        run: uv run --frozen python -c "from app import simulator as s; print(s.download('copter'), s.download('plane'))"
+      - name: Fly
+        run: uv run --frozen pytest -q -rs tests/test_simulator_sitl.py
+        env:
+          GCS_SITL: "1"
+      - name: No simulator is left running
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          $left = Get-Process | Where-Object { $_.ProcessName -like 'Ardu*' }
+          if ($left) { $left; exit 1 }
+          exit 0
+
   windows-scripts:
     name: PowerShell scripts
     runs-on: windows-latest
@@ -109,7 +143,7 @@ jobs:
     name: All checks
     # One stable name for the ruleset of main, whatever jobs and Python versions run above
     if: always()
-    needs: [configurator, windows-scripts, package, audit]
+    needs: [configurator, simulator, windows-scripts, package, audit]
     runs-on: ubuntu-latest
     steps:
       - name: Every job must have succeeded

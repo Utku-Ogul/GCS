@@ -69,7 +69,8 @@ PowerShell scripts take the place of `make` and bash. Windows PowerShell 5.1, wh
 | Build the end-user package | `make package` | `.\scripts\package.ps1` |
 | Desktop GCS: everything | `scripts/setup_all.sh` | `.\scripts\setup_all.ps1` |
 | Desktop GCS: step by step | `fetch_qgc.sh` `install_deps.sh` `install_qt.sh` `build.sh` `run.sh` | `install_deps.ps1` `fetch_qgc.ps1` `install_qt.ps1` `build.ps1` `run.ps1` |
-| Simulator (SITL) | `make sitl` | in WSL2, see [Testing with SITL](#testing-with-sitl-no-hardware) |
+| Simulator for the web GCS | **Run simulation** button | **Run simulation** button |
+| Simulator (SITL) built from source | `make sitl` | in WSL2, see [Testing with SITL](#testing-with-sitl-no-hardware) |
 
 Both sets of scripts read the versions of QGC, Qt and ArduPilot from `config/versions.env`. The web GCS runs the same test suite on Linux and
 Windows in CI. The desktop build on Windows follows QGroundControl's own Windows workflow but **has not been run yet**.
@@ -99,7 +100,7 @@ release with both packages, `SHA256SUMS.txt` and the source. If one system fails
 4. Merge on the pull request page, or `gh pr merge --auto --squash` to let GitHub merge as soon as the checks pass.
 
 GitHub Actions runs for every pull request and every merge (`.github/workflows/ci.yml`): lock file consistency, all tests on
-Linux and Windows with Python 3.11 / 3.13 / 3.14, both end-user packages (built, self-tested, measured), the PowerShell scripts, a dependency vulnerability scan (pip-audit) and a code security scan (bandit).
+Linux and Windows with Python 3.11 / 3.13 / 3.14, flights in the ArduPilot simulator on both systems, both end-user packages (built, self-tested, measured), the PowerShell scripts, a dependency vulnerability scan (pip-audit) and a code security scan (bandit).
 
 ## Directory layout
 

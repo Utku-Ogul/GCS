@@ -24,7 +24,7 @@ import time
 import urllib.request
 from pathlib import Path
 
-from . import catalog, quadplane, rules
+from . import catalog, platform_files, quadplane, rules
 from .i18n import N_, _, start_thread
 
 HOST = "https://firmware.ardupilot.org/"
@@ -43,12 +43,8 @@ class SimError(Exception):
 
 
 def data_dir() -> Path:
-    """Folder the user may write to."""
-    if os.environ.get("GCS_DATA_DIR"):
-        return Path(os.environ["GCS_DATA_DIR"]).absolute() / "simulator"
-    if WINDOWS:
-        return Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local") / "gcs-configurator" / "simulator"
-    return Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share") / "gcs-configurator" / "simulator"
+    """In the folder of the user also when started from source: programs do not belong in the repository."""
+    return platform_files.data_dir(packaged=True) / "simulator"
 
 
 # ================================================================= the program
@@ -138,8 +134,8 @@ def download(vehicle: str, progress=lambda done, total: None, opener=None) -> Pa
         os.replace(part, folder / name)
         sums[name] = digest.hexdigest()
     if not WINDOWS:
-        (folder / program_name(vehicle)).chmod(0o755)
-    (folder / "sha256.json").write_text(json.dumps(sums), encoding="utf-8")
+        platform_files.make_executable(folder / program_name(vehicle))
+    platform_files.write_private(folder / "sha256.json", json.dumps(sums))
     return folder / program_name(vehicle)
 
 
@@ -485,16 +481,16 @@ class Simulator:
         folder.mkdir(parents=True, exist_ok=True)
         if fresh:
             (folder / "eeprom.bin").unlink(missing_ok=True)
-        (folder / "defaults.parm").write_text("".join(f"{k} {v:g}\n" for k, v in {**CALIBRATION, **plan.defaults}.items()), encoding="ascii")
-        (folder / "airframe.json").write_text(json.dumps(plan.physics, indent=1), encoding="ascii")
+        platform_files.write_private(folder / "defaults.parm", "".join(f"{k} {v:g}\n" for k, v in {**CALIBRATION, **plan.defaults}.items()))
+        platform_files.write_private(folder / "airframe.json", json.dumps(plan.physics, indent=1))
         (folder / "scripts").mkdir(exist_ok=True)
         for f in files:
-            (folder / "scripts" / Path(f["name"]).name).write_text(f["content"], encoding="utf-8")
+            platform_files.write_private(folder / "scripts" / Path(f["name"]).name, f["content"])
         port = _free_port()
         self.url = f"udpin:127.0.0.1:{port}"
         extra = {"creationflags": subprocess.CREATE_NO_WINDOW} if WINDOWS else {"start_new_session": True}
         with open(folder / "simulator.log", "wb") as log:
-            self.proc = subprocess.Popen(command_line(program, plan, port, _free_port(), home), cwd=folder, stdin=subprocess.DEVNULL,
+            self.proc = subprocess.Popen(command_line(program, plan, port, _free_port(), home), cwd=folder, env=platform_files.child_env(), stdin=subprocess.DEVNULL,
                                          stdout=log, stderr=subprocess.STDOUT, close_fds=True, **extra)
 
     def _kill(self) -> None:

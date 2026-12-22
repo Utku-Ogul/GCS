@@ -107,7 +107,7 @@ def test_operator_screen_closed_triggers_gcs_failsafe(station):
     """The screen closes -> the heartbeat stops -> the vehicle returns by itself after FS_GCS_TIMEOUT."""
     c = station("copter")
     start(c, {})
-    for name, val in (("FS_GCS_ENABLE", 1), ("MAV_GCS_SYSID", 254), ("FS_GCS_TIMEOUT", 5)):
+    for name, val in (("FS_GCS_ENABLE", 1), ("MAV_GCS_SYSID" if "MAV_GCS_SYSID" in main.VEHICLE.params else "SYSID_MYGCS", 254), ("FS_GCS_TIMEOUT", 5)):
         ok(c.post("/api/vehicle/param", json={"name": name, "value": val, "confirm": True}))
     assert wait(lambda: press(c, "/api/flight/takeoff", {"alt": 10}).status_code == 200, 70), main.VEHICLE.statustext[-5:]
     assert wait(lambda: (ok(c.get("/api/flight"))["telemetry"].get("alt") or 0) > 8, 30)

@@ -101,6 +101,12 @@ def create_private(path: Path) -> int:
     return os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
 
 
+def make_executable(path: Path) -> None:
+    """Only this user may change or start it."""
+    if not WINDOWS:
+        path.chmod(0o700)
+
+
 def write_private(path: Path, data: str | bytes) -> None:
     """Writes the whole file or nothing: a new private file takes the place of the old one."""
     private_dir(path.parent)
