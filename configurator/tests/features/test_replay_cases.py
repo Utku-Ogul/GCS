@@ -148,14 +148,19 @@ def test_recording_disabled(live, folder):
 
 
 @pytest.mark.parametrize("err", [errno.ENOSPC, errno.EIO])
-def test_recording_write_failure_preserves_live_link(live, folder, err):
-    v, p = live()
+def test_recording_write_failure_preserves_live_link(live, folder, err, monkeypatch):
 
     class Broken:
         def write(self, b): raise OSError(err, os.strerror(err))
         def flush(self): raise OSError(err, os.strerror(err))
         def close(self): pass
-    v.recorder._file = Broken()
+
+    def broken(fd, mode):
+        os.close(fd)
+        return Broken()
+    with monkeypatch.context() as m:
+        m.setattr(telemetry.os, "fdopen", broken)
+        v, p = live()
     seen = []
     v.hooks.append(lambda m: m.get_type() == "ATTITUDE" and seen.append(round(m.roll, 1)))
     p.tx(p.att(0.1), p.att(0.2), p.att(0.3))

@@ -183,7 +183,7 @@ def test_goto_uses_position_only_mask():
 
 def test_mission_item0_is_home():
     src = (ROOT / "app" / "flight.py").read_text(encoding="utf-8")
-    assert 'full = [{"command": 16, "frame": M.MAV_FRAME_GLOBAL, "lat": h["lat"]' in src
+    assert 'full.insert(0, {"command": 16, "frame": M.MAV_FRAME_GLOBAL, "lat": h["lat"]' in src
 
 
 def test_mission_uses_int_items():

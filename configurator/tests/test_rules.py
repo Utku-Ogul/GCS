@@ -222,7 +222,7 @@ def test_every_preset_produces_only_known_params(v):
             values = dict(p["values"])
             for f in cat["fields"]:     # test value for required/missing values that the template lacks
                 if values.get(f["id"]) is None and (f.get("required") or f["id"] in p.get("need_input", [])):
-                    values[f["id"]] = {"number": 1, "port": "TELEM3"}.get(f["type"], f.get("default"))
+                    values[f["id"]] = {"number": max(1, f.get("min", 1)), "port": "TELEM3"}.get(f["type"], f.get("default"))
             if values.get("port") is None and any(f["type"] == "port" for f in cat["fields"]):
                 values["port"] = "TELEM3"
             c = build(**{cat["id"]: [values] if cat["max_instances"] > 1 else values})

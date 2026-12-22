@@ -173,7 +173,7 @@ def test_param_panel_escapes():
 def test_plan_storage_is_sanitized():
     """storage_poison: a plan stored in the browser is loaded with numeric fields only."""
     js = (WEB / "plan.js").read_text(encoding="utf-8")
-    assert "cleanPlan(loadJSON(" in js and "Number.isFinite" in js
+    assert "cleanPlan(stored)" in js and "Number.isFinite" in js
 
 
 def test_camera_url_scheme_checked():

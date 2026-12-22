@@ -1,0 +1,12 @@
+{
+  "name": "gcs-web-tests",
+  "private": true,
+  "type": "module",
+  "description": "Unit tests of the browser code in configurator/web (development only)",
+  "scripts": {
+    "test": "node --test \"*.test.mjs\""
+  },
+  "devDependencies": {
+    "jsdom": "31.3.0"
+  }
+}
