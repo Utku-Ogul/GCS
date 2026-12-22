@@ -39,14 +39,14 @@ const CLIENT = (() => {
   }
   return v;
 })();
-export const operatorName = () => String(loadJSON("gcs-name", "") || "").slice(0, 40);
+export const operatorName = () => String(loadJSON("gcs-name", "") || "").slice(0, 40).replace(/\p{Surrogate}/gu, "");       // no half emoji: it cannot be encoded
 
 export async function api(path, opts = {}) {
   const headers = { "Content-Type": "application/json", "X-GCS-Request": "1", "X-GCS-Lang": LANG, "X-GCS-Name": encodeURIComponent(operatorName()) };
   if (!OBSERVER) headers["X-GCS-Client"] = CLIENT;
   else if (observerSession) headers["X-GCS-Observer"] = observerSession;
   if (viewState && opts.method && opts.method !== "GET") {
-    const v = viewState();
+    const v = await viewState(path);
     if (v?.mode) headers["X-GCS-Seen-Mode"] = v.mode;
     if (v?.ageMs != null) headers["X-GCS-Seen-Age-Ms"] = String(Math.round(v.ageMs));
   }

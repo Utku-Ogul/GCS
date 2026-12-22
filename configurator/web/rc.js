@@ -6,12 +6,15 @@ import { $, esc } from "./util.js";
 const N = 16;
 // ArduCopter flight mode channel PWM thresholds → 6 positions
 const slotOf = (pwm) => (pwm <= 1230 ? 1 : pwm <= 1360 ? 2 : pwm <= 1490 ? 3 : pwm <= 1620 ? 4 : pwm <= 1749 ? 5 : 6);
+// ArduPilot ignores other pulses (RC_MIN_LIMIT_PWM, RC_MAX_LIMIT_PWM)
+const valid = (pwm) => pwm > 800 && pwm < 2200;
 
 export function initRc(C) {
   const { S, api, toast } = C;
   const R = { params: new Map(), meta: new Map(), cal: null, loadedKey: null };
   const pv = (n) => R.params.get(n);
-  const rc = (ch) => Number(S.status?.[`RC_CHANNELS.chan${ch}_raw`]) || 0;
+  const rc = (ch) => { const v = Number(S.status?.[`RC_CHANNELS.chan${ch}_raw`]) || 0; return v === 65535 ? 0 : v; };      // 65535: channel not used
+  const modeCh = () => pv("FLTMODE_CH") ?? 5;          // 0: no channel switches the mode
 
   async function load() {
     try {
@@ -42,7 +45,7 @@ export function initRc(C) {
   const roleOf = () => {
     const m = {};
     for (const [k, l] of [["RCMAP_ROLL", tt("Roll")], ["RCMAP_PITCH", tt("Pitch")], ["RCMAP_THROTTLE", tt("Throttle")], ["RCMAP_YAW", tt("Yaw")]]) if (pv(k)) m[pv(k)] = l;
-    m[pv("FLTMODE_CH") || 5] = m[pv("FLTMODE_CH") || 5] || tt("Mode");
+    if (modeCh()) m[modeCh()] ||= tt("Mode");
     return m;
   };
   const optSelect = (name, cur) => {
@@ -60,8 +63,8 @@ export function initRc(C) {
       : S.st?.armed ? `<span class="warn">${tt("The vehicle is ARMED — radio settings can only be changed on the ground (DISARMED).")}</span>`
       : tt("Turn the radio on; the bars should move as you move the sticks.");
     // flight modes
-    const fch = pv("FLTMODE_CH") || 5;
-    $("#rc-modes").innerHTML = !connected ? "" : `<div class="help">${tt("Mode switch channel:")} <b>CH${fch}</b> ${tt("(FLTMODE_CH). The active position lights up green.")}</div>` +
+    const fch = modeCh();
+    $("#rc-modes").innerHTML = !connected ? "" : `<div class="help">${fch ? `${tt("Mode switch channel:")} <b>CH${fch}</b> ${tt("(FLTMODE_CH). The active position lights up green.")}` : tt("No channel switches the flight mode (FLTMODE_CH = 0).")}</div>` +
       [1, 2, 3, 4, 5, 6].map((i) => `<div class="rc-mode" data-slot="${i}"><span>${tt("Position {i}", { i })}</span>${optSelect(`FLTMODE${i}`, pv(`FLTMODE${i}`))}</div>`).join("") +
       `<button class="primary small" data-w="modes">${tt("Write modes")}</button>`;
     // channel options
@@ -103,7 +106,7 @@ export function initRc(C) {
       c.min = Math.min(c.min, v); c.max = Math.max(c.max, v);
     }
     // active mode position
-    const fch = pv("FLTMODE_CH") || 5, slot = rc(fch) ? slotOf(rc(fch)) : 0;
+    const fch = modeCh(), slot = fch && valid(rc(fch)) ? slotOf(rc(fch)) : 0;
     for (const el of document.querySelectorAll(".rc-mode")) el.classList.toggle("on", Number(el.dataset.slot) === slot);
     const h = $("#rc-fs-hint");
     if (h) {
@@ -132,6 +135,8 @@ export function initRc(C) {
     }
     const done = {};
     const thrCh = pv("RCMAP_THROTTLE") || 3;
+    const lost = Object.entries(R.cal).filter(([ch, c]) => c.max - c.min >= 200 && !valid(rc(ch))).map(([ch]) => `CH${ch}`);
+    if (lost.length) return toast(tt("No radio signal on {list}: turn the radio on, centre the sticks and press 'Finish' again", { list: lost.join(", ") }), "err");   // the centre is measured now
     for (const [ch, c] of Object.entries(R.cal)) {
       if (c.max - c.min < 200) continue;          // channel that was not moved
       const now = rc(ch);
@@ -155,6 +160,7 @@ export function initRc(C) {
     }
     if (w === "fs") {
       const thrCh = pv("RCMAP_THROTTLE") || 3, v = val("FS_THR_VALUE");
+      if (v !== pv("FS_THR_VALUE") && !(v >= 910 && v <= 1100)) return toast(tt("The threshold must be between 910 and 1100"), "err");
       if (val("FS_THR_ENABLE") > 0 && v >= (pv(`RC${thrCh}_MIN`) ?? 1000) - 10 && !confirm(tt("The threshold is very close to the throttle MIN: the failsafe may trigger in normal flight. Write anyway?"))) return;
       writeAll({ FS_THR_ENABLE: val("FS_THR_ENABLE"), FS_THR_VALUE: v }, tt("Radio failsafe"));
     }

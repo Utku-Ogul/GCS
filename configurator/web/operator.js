@@ -10,7 +10,7 @@ const show = (html) => {
   if (box.dataset.html !== html) { box.innerHTML = `<div class="gate-card">${html}</div>`; box.dataset.html = html; }
   box.hidden = false;
 };
-const setName = (v) => saveJSON(NAME_KEY, v.trim().slice(0, 40));
+const setName = (v) => saveJSON(NAME_KEY, v.trim().slice(0, 40).replace(/\p{Surrogate}/gu, ""));
 
 export const operator = { st: null, onChange: null };
 

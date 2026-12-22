@@ -14,7 +14,7 @@ export function initSimulator({ getBuild, error, started }) {
   const banner = document.createElement("div");
   banner.className = "sim-banner"; banner.hidden = true;
   document.body.appendChild(banner);
-  let on = false, watching = false;
+  let on = false, watching = false, runs = 0;
   const build = getBuild || (() => { const b = loadJSON(BUILD_KEY, null) || {}; return { components: b.components || {}, options: b.options || {} }; });
 
   const frame = (html, buttons) => {
@@ -58,10 +58,12 @@ export function initSimulator({ getBuild, error, started }) {
   async function watch() {
     if (watching) return;
     watching = true;
+    const run = ++runs, cancelled = () => !watching || run !== runs;
     const label = { downloading: tt("Downloading the simulator…"), starting: tt("Starting the simulator…"), connecting: tt("Connecting and reading the parameters…") };
-    while (watching) {
+    while (!cancelled()) {
       let s;
-      try { s = await api("/api/simulator"); } catch (e) { return fail(e.message); }
+      try { s = await api("/api/simulator"); } catch (e) { return cancelled() ? undefined : fail(e.message); }
+      if (cancelled()) return;          // the answer came after "Cancel"
       if (s.phase === "failed") return fail(s.error);
       if (s.phase === "off") { watching = false; dlg.close(); return; }
       if (s.phase === "running") {

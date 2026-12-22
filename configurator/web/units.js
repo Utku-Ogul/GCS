@@ -12,7 +12,7 @@ export const UNIT_OPTS = {
 const DEF = { alt: "m", dist: "m", speed: "ms", vs: "ms" };
 const saved = loadJSON("gcs-units", {});
 export const U = { ...DEF };
-for (const k of Object.keys(DEF)) if (saved && UNIT_OPTS[k].opts[saved[k]]) U[k] = saved[k];
+for (const k of Object.keys(DEF)) if (saved && Object.hasOwn(UNIT_OPTS[k].opts, saved[k])) U[k] = saved[k];
 
 const f = (kind) => UNIT_OPTS[kind].opts[U[kind]][1];
 export const label = (kind) => UNIT_OPTS[kind].opts[U[kind]][0];
@@ -37,7 +37,7 @@ export function applyLabels(root = document) {
 /** Change a unit: convert the values in the data-u boxes, save, notify */
 export function setUnits(patch) {
   const inputs = [...document.querySelectorAll("input[data-u]")].map((el) => [el, el.value === "" ? null : toSI(el.dataset.u, el.value)]);
-  for (const [k, v] of Object.entries(patch)) if (UNIT_OPTS[k]?.opts[v]) U[k] = v;
+  for (const [k, v] of Object.entries(patch)) if (Object.hasOwn(UNIT_OPTS, k) && Object.hasOwn(UNIT_OPTS[k].opts, v)) U[k] = v;
   saveJSON("gcs-units", U);
   for (const [el, si] of inputs) if (si !== null && Number.isFinite(si)) el.value = +toDisp(el.dataset.u, si).toFixed(2);
   applyLabels();

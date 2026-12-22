@@ -10,7 +10,7 @@ import time
 from pymavlink import mavutil
 
 from .settings import SETTINGS
-from .vehicle import clean_text, SOURCE_SYSTEM, VEHICLE, Vehicle, VehicleError
+from .vehicle import clean_text, SOURCE_COMPONENT, SOURCE_SYSTEM, VEHICLE, Vehicle, VehicleError
 from .i18n import N_, _
 
 M = mavutil.mavlink
@@ -49,14 +49,58 @@ MISSION_COMMANDS = {
     211: ("DO_GRIPPER", {"p1": N_("Gripper no"), "p2": N_("0=release 1=grab")}, False),
     215: ("DO_SET_RESUME_REPEAT_DIST", {"p1": N_("Distance (m)")}, False),
 }
+PLANE_TYPES = (1, 19, 20, 21, 22, 23, 24, 25)          # fixed wing and VTOL: ArduPlane
 NAV_WITHOUT_POS = {k for k, v in MISSION_COMMANDS.items() if not v[2]}
+# The _INT names of the altitude frames; a mission item always has integer coordinates (0 sea level, 3 above home, 10 above terrain)
+MISSION_FRAMES = {0: 0, 3: 3, 10: 10, 5: 0, 6: 3, 11: 10}
 SEVERITY = ["EMERG", "ALERT", "CRIT", "ERR", "WARN", "NOTICE", "INFO", "DEBUG"]
+
+
+def _result_name(enum: str, value: int) -> str:
+    """Name of a result; a newer autopilot may send a number that pymavlink does not know."""
+    entry = M.enums[enum].get(value)
+    return entry.name if entry else str(value)
+
+
+def _known(value):
+    """NaN and infinity ("unknown") cannot be written as JSON: one such field would stop the whole display."""
+    return None if isinstance(value, float) and not math.isfinite(value) else value
+
+
+def _number(item: dict, key: str, i: int, default: float | None = None) -> float:
+    v = item.get(key, default)
+    if isinstance(v, bool) or not isinstance(v, (int, float)) or not abs(v) <= 3.4e38:       # NaN, or too large for a float32
+        raise VehicleError(_("Item {i}: {k} must be a number", i=i, k=key))
+    return v
+
+
+def _wire_items(items: list[dict], mt: int) -> list[dict]:
+    """Complete items, ready to be sent. Checked before the upload starts: MISSION_COUNT already shortens the mission on the vehicle."""
+    out = []
+    for i, it in enumerate(items, start=1):
+        cmd = _number(it, "command", i)
+        if cmd != int(cmd) or not 0 <= cmd <= 65535:
+            raise VehicleError(_("Item {i}: {k} must be a number", i=i, k="command"))
+        no_pos = 0 if mt == 0 and (cmd in NAV_WITHOUT_POS or cmd == M.MAV_CMD_NAV_TAKEOFF) else None
+        lat, lon = _number(it, "lat", i, no_pos), _number(it, "lon", i, no_pos)
+        if not (-90 <= lat <= 90 and -180 <= lon <= 180):
+            raise VehicleError(_("Item {i}: coordinate out of range ({lat}, {lon})", i=i, lat=lat, lon=lon))
+        if mt == 0:
+            frame = MISSION_FRAMES.get(_number(it, "frame", i, M.MAV_FRAME_GLOBAL_RELATIVE_ALT))
+            if frame is None:
+                raise VehicleError(_("Item {i}: unknown altitude reference (frame {frame})", i=i, frame=it["frame"]))
+        else:   # fence: global (no altitude); rally: altitude relative to home
+            frame = M.MAV_FRAME_GLOBAL if mt == 1 else M.MAV_FRAME_GLOBAL_RELATIVE_ALT
+        out.append({"command": int(cmd), "frame": frame, "lat": lat, "lon": lon,
+                    **{k: float(_number(it, k, i, 0)) for k in ("p1", "p2", "p3", "p4", "alt")}})
+    return out
 
 
 class Flight:
     def __init__(self, vehicle: Vehicle) -> None:
         self.v = vehicle
         vehicle.hooks.append(self.handle)
+        getattr(vehicle, "reboot_hooks", []).append(self.forget_boot)
         self.reset()
 
     def reset(self) -> None:
@@ -72,6 +116,10 @@ class Flight:
         self._attitude_at = self._asked_at = 0.0
         self._boot_ms = 0
         self.last_mission: dict | None = None      # what observers see; downloading again would transmit
+
+    def forget_boot(self) -> None:
+        """The vehicle restarted: it has forgotten the stream requests, and home may be somewhere else when it is set again."""
+        self.home = self.last_mission = self._streams_for = None
 
     # ------------------------------------------------------------------ telemetry
     def handle(self, msg) -> None:
@@ -90,8 +138,9 @@ class Flight:
             d["system_status"] = msg.system_status
         elif t == "ATTITUDE":
             self._attitude_at = time.monotonic()
-            if msg.time_boot_ms + 5000 < self._boot_ms:
-                self._streams_for = None               # the clock of the vehicle started again
+            wrapped = (msg.time_boot_ms - self._boot_ms) % 2**32 < 600_000         # after 49.7 days the counter goes on at 0
+            if msg.time_boot_ms + 5000 < self._boot_ms and not wrapped:
+                self.forget_boot()                     # the clock of the vehicle started again
             self._boot_ms = msg.time_boot_ms
             d.update(roll=math.degrees(msg.roll), pitch=math.degrees(msg.pitch), yaw=math.degrees(msg.yaw) % 360,
                      att_time=now)
@@ -106,7 +155,8 @@ class Flight:
         elif t == "SYS_STATUS":
             d.update(voltage=msg.voltage_battery / 1000 if msg.voltage_battery != 65535 else None,
                      current=msg.current_battery / 100 if msg.current_battery >= 0 else None,
-                     battery=msg.battery_remaining if msg.battery_remaining >= 0 else None)
+                     battery=msg.battery_remaining if msg.battery_remaining >= 0 else None,
+                     batt_time=now)
         elif t == "GPS_RAW_INT":
             d.update(fix=msg.fix_type, sats=msg.satellites_visible if msg.satellites_visible != 255 else None,
                      hdop=msg.eph / 100 if msg.eph != 65535 else None)
@@ -117,7 +167,8 @@ class Flight:
         elif t == "HOME_POSITION":
             self.home = {"lat": msg.latitude / 1e7, "lon": msg.longitude / 1e7, "alt": msg.altitude / 1000}
         elif t == "EKF_STATUS_REPORT":
-            d["ekf_ok"] = bool(msg.flags & M.EKF_POS_HORIZ_ABS) and msg.velocity_variance < 1 and msg.pos_horiz_variance < 1
+            d["ekf_ok"] = (bool(msg.flags & M.EKF_POS_HORIZ_ABS) and not msg.flags & M.EKF_GPS_GLITCHING
+                           and msg.velocity_variance < 1 and msg.pos_horiz_variance < 1)
         elif t == "RC_CHANNELS":
             d["rssi"] = msg.rssi if msg.rssi != 255 else None
         elif t == "STATUSTEXT":
@@ -125,6 +176,10 @@ class Flight:
             self.messages.append({"t": now, "sev": SEVERITY[min(msg.severity, 7)], "text": text})
             del self.messages[:-200]
         elif t == "COMMAND_ACK":
+            # only the autopilot's answer to us: a gimbal answers too, and other ground stations get answers on the same link
+            if (msg.get_srcComponent() not in (0, self.v.target_component or M.MAV_COMP_ID_AUTOPILOT1)
+                    or msg.target_system not in (0, SOURCE_SYSTEM) or msg.target_component not in (0, SOURCE_COMPONENT)):
+                return
             self.acks[msg.command] = (msg.result, time.monotonic())   # not affected by system clock jumps
         elif t in ("MISSION_COUNT", "MISSION_ITEM_INT", "MISSION_REQUEST", "MISSION_REQUEST_INT", "MISSION_ACK"):
             if getattr(msg, "target_system", SOURCE_SYSTEM) == SOURCE_SYSTEM:   # ignore QGC's mission traffic
@@ -159,7 +214,7 @@ class Flight:
             self.ensure_streams()
         v = self.v
         modes = mavutil.mode_mapping_bynumber(v.vehicle_type or 2) or {}
-        d = dict(self.t)
+        d = {k: _known(x) for k, x in self.t.items()}
         if self.home and d.get("lat") is not None:
             d["home_dist"] = _distance(self.home["lat"], self.home["lon"], d["lat"], d["lon"])
         return {
@@ -174,8 +229,12 @@ class Flight:
         if not v.connected:
             raise VehicleError(_("Vehicle not connected"))
         p = list(params) + [0] * (7 - len(params))
-        sent = time.monotonic()
-        v.conn.mav.command_long_send(v.target_system, v.target_component, cmd, 0, *p)
+        return self._answered(cmd, lambda: v.conn.mav.command_long_send(v.target_system, v.target_component, cmd, 0, *p), timeout)
+
+    def _answered(self, cmd: int, send, timeout: float) -> str:
+        """Sends a command and waits for the result of the vehicle."""
+        v, sent = self.v, time.monotonic()
+        send()
         ok = v._wait(lambda: cmd in self.acks and self.acks[cmd][1] >= sent, timeout)
         if not ok:
             raise VehicleError(_("Command {cmd}: no answer from the vehicle", cmd=cmd))
@@ -188,7 +247,7 @@ class Flight:
             if result == M.MAV_RESULT_IN_PROGRESS:
                 return "in_progress"
         if result != M.MAV_RESULT_ACCEPTED:
-            name = M.enums["MAV_RESULT"][result].name.replace("MAV_RESULT_", "")
+            name = _result_name("MAV_RESULT", result).replace("MAV_RESULT_", "")
             last = [m["text"] for m in self.messages[-3:] if time.time() - m["t"] < 3]
             raise VehicleError(_("The vehicle refused ({name})", name=name) + (": " + " | ".join(last) if last else ""))
         return "ok"
@@ -196,7 +255,7 @@ class Flight:
     def status_values(self) -> dict:
         """All numeric fields: {"ATTITUDE.roll": value, ...}"""
         with self.v._cv:
-            return {f"{t}.{k}": v for t, d in sorted(self.raw.items()) for k, v in d.items()}
+            return {f"{t}.{k}": _known(v) for t, d in sorted(self.raw.items()) for k, v in d.items()}
 
     def set_mode(self, name: str) -> None:
         v = self.v
@@ -226,8 +285,16 @@ class Flight:
 
     def goto(self, lat: float, lon: float, alt: float) -> None:
         v = self.v
+        if not v.connected:
+            raise VehicleError(_("Vehicle not connected"))
         if self.mode != "GUIDED":
             self.set_mode("GUIDED")
+        if v.vehicle_type in PLANE_TYPES:
+            # ArduPlane takes only the altitude of SET_POSITION_TARGET_GLOBAL_INT and would not fly to the target
+            self._answered(M.MAV_CMD_DO_REPOSITION, lambda: v.conn.mav.command_int_send(
+                v.target_system, v.target_component, M.MAV_FRAME_GLOBAL_RELATIVE_ALT_INT, M.MAV_CMD_DO_REPOSITION, 0, 0,
+                -1, 0, 0, 0, int(round(lat * 1e7)), int(round(lon * 1e7)), alt), 3.0)
+            return
         v.conn.mav.set_position_target_global_int_send(
             0, v.target_system, v.target_component, M.MAV_FRAME_GLOBAL_RELATIVE_ALT_INT,
             0b110111111000, int(lat * 1e7), int(lon * 1e7), alt, 0, 0, 0, 0, 0, 0, 0, 0)
@@ -290,36 +357,30 @@ class Flight:
         v = self.v
         if not v.connected:
             raise VehicleError(_("Vehicle not connected"))
-        if mt == 0:
-            h = self.home or ({"lat": items[0]["lat"], "lon": items[0]["lon"], "alt": 0} if items else {"lat": 0, "lon": 0, "alt": 0})
-            full = [{"command": 16, "frame": M.MAV_FRAME_GLOBAL, "lat": h["lat"], "lon": h["lon"], "alt": h["alt"]}]
-            for it in items:
-                frame = int(it.get("frame", M.MAV_FRAME_GLOBAL_RELATIVE_ALT))
-                if frame not in (0, 3, 10):
-                    frame = M.MAV_FRAME_GLOBAL_RELATIVE_ALT
-                full.append({**it, "frame": frame})
-        else:   # fence: global (no altitude); rally: altitude relative to home
-            frame = M.MAV_FRAME_GLOBAL if mt == 1 else M.MAV_FRAME_GLOBAL_RELATIVE_ALT
-            full = [{**it, "frame": frame} for it in items]
+        full = _wire_items(items, mt)
+        if mt == 0:                              # item 0 is home
+            h = self.home or {**(full[0] if full else {"lat": 0, "lon": 0}), "alt": 0}
+            full.insert(0, {"command": 16, "frame": M.MAV_FRAME_GLOBAL, "lat": h["lat"], "lon": h["lon"], "alt": h["alt"]})
         with v._op_lock:
             self._mis["inbox"] = []
             v.conn.mav.mission_count_send(v.target_system, v.target_component, len(full), mt)
-            sent_any = False
-            deadline = time.time() + 10 + len(full)
-            while time.time() < deadline:
+            sent = set()
+            deadline = time.monotonic() + 10 + len(full)
+            while time.monotonic() < deadline:
                 m = self._next(("MISSION_REQUEST", "MISSION_REQUEST_INT", "MISSION_ACK"), 2, mt)
                 if m is None:
-                    if not sent_any:
+                    if not sent:
                         v.conn.mav.mission_count_send(v.target_system, v.target_component, len(full), mt)
                     continue
                 if m.get_type() == "MISSION_ACK":
                     if m.type != M.MAV_MISSION_ACCEPTED:
-                        what = (_("the mission"), _("the geofence"), _("the rally points"))[mt]
-                        raise VehicleError(_("The vehicle refused {what}: {name}", what=what, name=M.enums['MAV_MISSION_RESULT'][m.type].name))
+                        raise VehicleError(_("The vehicle refused {what}: {name}", what=_what(mt), name=_result_name("MAV_MISSION_RESULT", m.type)))
+                    if len(sent) < len(full):
+                        continue                 # a late answer to something else: the vehicle does not have all items yet
                     return len(full) - (1 if mt == 0 else 0)
                 if not 0 <= m.seq < len(full):
                     continue
-                sent_any = True
+                sent.add(m.seq)
                 it = full[m.seq]
                 v.conn.mav.mission_item_int_send(
                     v.target_system, v.target_component, m.seq, it["frame"], it["command"],
@@ -343,8 +404,15 @@ class Flight:
         with v._op_lock:
             self._mis["inbox"] = []
             v.conn.mav.mission_clear_all_send(v.target_system, v.target_component, mt)
-            if not self._next(("MISSION_ACK",), 3, mt):
+            m = self._next(("MISSION_ACK",), 3, mt)
+            if not m:
                 raise VehicleError(_("No confirmation of the deletion"))
+            if m.type != M.MAV_MISSION_ACCEPTED:         # e.g. ArduPilot keeps a mission that is being flown
+                raise VehicleError(_("The vehicle did not delete {what}: {name}", what=_what(mt), name=_result_name("MAV_MISSION_RESULT", m.type)))
+
+
+def _what(mt: int) -> str:
+    return (_("the mission"), _("the geofence"), _("the rally points"))[mt]
 
 
 def _distance(lat1, lon1, lat2, lon2) -> float:

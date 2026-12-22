@@ -63,7 +63,7 @@ class Recorder:
             self.error = str(e)
             return
         self._q = queue.Queue(maxsize=20000)
-        self._thread = threading.Thread(target=self._run, args=(self._q,), name="tlog-writer", daemon=True)
+        self._thread = threading.Thread(target=self._run, args=(self._q, self._file), name="tlog-writer", daemon=True)
         self._thread.start()
 
     def put(self, packet: bytes) -> None:
@@ -74,41 +74,39 @@ class Recorder:
         except queue.Full:
             self.lost += 1
 
-    def _run(self, q: queue.Queue) -> None:
+    def _run(self, q: queue.Queue, f) -> None:
+        """The thread owns its file: if the disk stalls longer than stop() waits, it still finishes its own recording only."""
         checked = 0.0
-        while True:
-            item = q.get()
-            if item is None:
-                return
-            try:
-                self._file.write(item)
+        try:
+            while (item := q.get()) is not None:
+                f.write(item)
                 if q.empty():
-                    self._file.flush()
+                    f.flush()
                 if time.monotonic() - checked > 10:
                     checked = time.monotonic()
                     if shutil.disk_usage(TLOG_DIR).free < MIN_FREE_BYTES:
                         raise OSError("disk almost full")
-            except (OSError, ValueError) as e:
+        except (OSError, ValueError) as e:
+            if self._file is f:
+                self.error, self._file = str(e), None
+        try:
+            f.close()
+        except OSError as e:
+            if self._file is f:
                 self.error = str(e)
-                f, self._file = self._file, None
-                try:
-                    f.close()
-                except OSError:
-                    pass
-                return
 
     def stop(self) -> None:
         if self._thread:
             try:
                 self._q.put(None, timeout=1)
-            except queue.Full:
-                pass
-            self._thread.join(timeout=2)
-        if self._file:
-            try:
-                self._file.close()
-            except OSError as e:
-                self.error = str(e)
+            except queue.Full:                       # the disk is stalled: the end mark takes the place of the oldest packet
+                try:
+                    self._q.get_nowait()
+                    self.lost += 1
+                except queue.Empty:
+                    pass
+                self._q.put_nowait(None)
+            self._thread.join(timeout=2)             # the thread closes the file
         self._file = self._q = self._thread = None
 
     def status(self) -> dict:
@@ -125,12 +123,21 @@ class TlogError(Exception):
         self.code = code
 
 
+def listing(folder: Path, name_re: re.Pattern) -> list[dict]:
+    """Regular files with a matching name; links and files that disappear meanwhile are left out."""
+    out = []
+    for p in folder.iterdir() if folder.is_dir() else ():
+        try:
+            if name_re.match(p.name) and not p.is_symlink() and p.is_file():
+                st = p.stat()
+                out.append({"name": p.name, "size": st.st_size, "mtime": st.st_mtime})
+        except OSError:
+            continue
+    return out
+
+
 def files() -> list[dict]:
-    if not TLOG_DIR.is_dir():
-        return []
-    out = [{"name": p.name, "size": p.stat().st_size, "mtime": p.stat().st_mtime}
-           for p in TLOG_DIR.iterdir() if NAME_RE.match(p.name) and not p.is_symlink() and p.is_file()]
-    return sorted(out, key=lambda x: x["mtime"], reverse=True)
+    return sorted(listing(TLOG_DIR, NAME_RE), key=lambda x: x["mtime"], reverse=True)
 
 
 def file_path(name: str) -> Path:
@@ -229,9 +236,12 @@ class Replay:
         path = file_path(name)
         if VEHICLE.conn is not None:
             raise TlogError(_("Disconnect the vehicle before playing a recording"), 409)
-        if path.stat().st_size > MAX_FILE_BYTES:
-            raise TlogError(_("The recording is too large"))
-        data = path.read_bytes()
+        try:
+            if path.stat().st_size > MAX_FILE_BYTES:
+                raise TlogError(_("The recording is too large"))
+            data = path.read_bytes()
+        except OSError as e:
+            raise TlogError(_("The log could not be read: {e}", e=e.strerror or e)) from None
         idx = index(data)
         if not idx:
             raise TlogError(_("No telemetry found in this file"))
@@ -239,6 +249,8 @@ class Replay:
         beats = [r[4] for r in idx if r[3] == M.MAVLINK_MSG_ID_HEARTBEAT and self._autopilot(data, r)]
         system = beats[0] if beats else idx[0][4]
         with self._lock:
+            if VEHICLE.conn is not None:       # again: reading a large file takes long enough to connect meanwhile
+                raise TlogError(_("Disconnect the vehicle before playing a recording"), 409)
             self._reset_state(system)
             self._system = system
             self._data, self._idx, self.name = data, idx, name
@@ -265,9 +277,24 @@ class Replay:
         if was:
             self._reset_state()
 
+    def _give_way(self) -> bool:
+        """A link that was already being opened when the recording started: the vehicle wins. Its state is built again from the
+        next packets, nothing recorded stays in it."""
+        from .vehicle import VEHICLE
+        if not self.active or VEHICLE.conn is None:
+            return False
+        self._clear()
+        self._reset_state()
+        return True
+
+    def _need(self) -> None:
+        if self._give_way() or not self.active:
+            raise TlogError(_("No recording is open"), 409)
+
     # ------------------------------------------------------------------ controls
     def play(self) -> None:
         with self._lock:
+            self._need()
             if self.ended:
                 self.seek(0)
             self._last, self.playing = self.clock(), True
@@ -285,26 +312,28 @@ class Replay:
     def seek(self, position: float) -> None:
         """Rebuild the picture at that moment: the newest packet of each kind, and all recent texts/parameters/traffic."""
         with self._lock:
+            self._need()
             position = min(max(0.0, position), self._idx[-1][0])
+            self.position = position
             self._reset_state(self._system)
             end = next((i for i, r in enumerate(self._idx) if r[0] > position), len(self._idx))
             limit = {M.MAVLINK_MSG_ID_STATUSTEXT: 40, M.MAVLINK_MSG_ID_PARAM_VALUE: 4000, M.MAVLINK_MSG_ID_ADSB_VEHICLE: 400}
             count: dict[tuple, int] = {}
             pick = []
             for i in range(end - 1, -1, -1):
-                key = self._idx[i][3:5]
+                key = (*self._idx[i][3:5], self._component(self._idx[i]))      # a gimbal must not hide the autopilot
                 count[key] = count.get(key, 0) + 1
                 if count[key] <= limit.get(key[0], 1):
                     pick.append(i)
             for i in reversed(pick):
                 self._feed(self._idx[i])
-            self._next, self.position, self.ended = end, position, False
+            self._next, self.ended = end, False
             self._last = self.clock()
 
     # ------------------------------------------------------------------ time
     def tick(self) -> None:
         with self._lock:
-            if not self.active:
+            if not self.active or self._give_way():
                 return
             now = self.clock()
             if self.playing:
@@ -319,13 +348,21 @@ class Replay:
             self._feed(self._idx[self._next])
             self._next += 1
 
+    def _component(self, r: tuple) -> int:
+        return self._data[r[1] + (6 if self._data[r[1]] == 0xFD else 4)]
+
     def _feed(self, r: tuple) -> None:
+        from .adsb import REMOVE_S
         from .vehicle import VEHICLE
         try:
             msg = M.MAVLink(None).decode(bytearray(self._data[r[1]:r[1] + r[2]]))
         except Exception:      # noqa: BLE001 — a packet we cannot decode is left out, playback goes on
             return
         msg._timestamp = self._start_us / 1e6 + r[0]
+        if r[3] == M.MAVLINK_MSG_ID_ADSB_VEHICLE:      # after a jump an old report is not fresh traffic
+            msg.tslc += max(0.0, self.position - r[0])
+            if msg.tslc >= REMOVE_S:
+                return
         VEHICLE._handle(msg)
 
     def _run(self) -> None:

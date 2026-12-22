@@ -17,13 +17,13 @@ fields:
       {value: elevon, label: "Elevons (flying wing)"}, {value: vtail, label: "Aileron, V-tail"}, {value: none, label: "None"}]}
   - {id: lift_outputs, label: "Lift motor outputs (motor 1, 2, …)", type: text, default: "",
      help: "Empty = outputs 5, 6, 7, … On a tricopter the motors are ArduPilot motors 1 (front right), 2 (front left) and 4 (rear)."}
-  - {id: out_1, label: "Output: aileron / left elevon", type: number, default: 1, min: 1, max: 16, step: 1}
-  - {id: out_2, label: "Output: elevator / right elevon / left V-tail", type: number, default: 2, min: 1, max: 16, step: 1}
-  - {id: out_3, label: "Output: forward motor", type: number, default: 3, min: 1, max: 16, step: 1, show_if: {transition: separate}}
-  - {id: out_4, label: "Output: rudder / right V-tail", type: number, default: 4, min: 1, max: 16, step: 1, show_if: {surfaces: [standard, vtail]}}
-  - {id: out_tilt_1, label: "Output: front tilt servo (left)", type: number, default: 9, min: 1, max: 16, step: 1, show_if: {transition: [tilt_all, tilt_front, tilt_front_vectored]}}
-  - {id: out_tilt_2, label: "Output: rear tilt servo (right when tilting independently)", type: number, default: 10, min: 1, max: 16, step: 1, show_if: {transition: [tilt_all, tilt_front_vectored]}}
-  - {id: out_tail, label: "Output: tail yaw servo", type: number, default: 11, min: 1, max: 16, step: 1, show_if: {lift_layout: tri, transition: [separate, none, tilt_all, tilt_front]}}
+  - {id: out_1, label: "Output: aileron / left elevon", type: number, whole: true, default: 1, min: 1, max: 16, step: 1}
+  - {id: out_2, label: "Output: elevator / right elevon / left V-tail", type: number, whole: true, default: 2, min: 1, max: 16, step: 1}
+  - {id: out_3, label: "Output: forward motor", type: number, whole: true, default: 3, min: 1, max: 16, step: 1, show_if: {transition: separate}}
+  - {id: out_4, label: "Output: rudder / right V-tail", type: number, whole: true, default: 4, min: 1, max: 16, step: 1, show_if: {surfaces: [standard, vtail]}}
+  - {id: out_tilt_1, label: "Output: front tilt servo (left)", type: number, whole: true, default: 9, min: 1, max: 16, step: 1, show_if: {transition: [tilt_all, tilt_front, tilt_front_vectored]}}
+  - {id: out_tilt_2, label: "Output: rear tilt servo (right when tilting independently)", type: number, whole: true, default: 10, min: 1, max: 16, step: 1, show_if: {transition: [tilt_all, tilt_front_vectored]}}
+  - {id: out_tail, label: "Output: tail yaw servo", type: number, whole: true, default: 11, min: 1, max: 16, step: 1, show_if: {lift_layout: tri, transition: [separate, none, tilt_all, tilt_front]}}
   - {id: rtl_mode, label: "Landing after RTL", type: select, default: 0, param: Q_RTL_MODE, options: [
       {value: 0, label: "Circle over home (no landing)"}, {value: 1, label: "Fly home, then land vertically"}, {value: 3, label: "Always return in VTOL mode"}]}
   - {id: cruise_speed_ms, label: "Cruise airspeed (empty = keep the vehicle's value)", type: number, default: null, min: 5, max: 60, step: 0.5, unit: m/s, param: AIRSPEED_CRUISE}

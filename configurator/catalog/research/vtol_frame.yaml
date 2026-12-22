@@ -29,7 +29,7 @@ presets:
     name: HEEWING T2 Cruza VTOL
     vendor: HEEWING
     specs: {battery: 6S, lift propeller: 10 in}
-    values: {lift_layout: tri, transition: tilt_front_vectored, surfaces: standard, wingspan_mm: 1200}
+    values: {lift_layout: tri, transition: tilt_front_vectored, wingspan_mm: 1200}
     need_input: [surfaces, lift_outputs, out_tilt_1, out_tilt_2]
     sources:
       - https://www.heewing.com/products/t2-cruza-vtol-pnp

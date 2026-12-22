@@ -258,7 +258,7 @@ presets:
       propeller: hobbywing_mfp_30x11
       motor: hobbywing_x8108_100
       esc: hobbywing_x8108_esc
-      battery: tattu3_14s_28000_25c_hv
+      battery: tattu_pro_12s_22000_25c
     notes: "Hobbywing integrated systems use PWM with a fixed range (X8: 1100-1940 µs, X6/X9: 1050-1950 µs) -> set MOT_PWM_MIN/MAX accordingly, no calibration. The X8 is for 12S; for a 14S battery use X6 Plus G2 / X9 Plus G2L (12-14S). For 20\"+ INS_GYRO_FILTER 20 Hz."
     sources:
       - https://www.hobbywing.com/en/products/xrotor-x8108

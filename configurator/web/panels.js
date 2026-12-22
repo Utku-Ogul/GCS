@@ -4,6 +4,12 @@ import { $, esc, loadJSON, saveJSON } from "./util.js";
 
 const COLORS = ["#3aa0ff", "#3ecf8e", "#f2b84b", "#ff6b6b", "#c792ff", "#4dd0e1", "#ff9e64", "#e0e0e0"];
 
+/** Seconds by which the battery values are behind the other telemetry, 0 while they are current. */
+export function battAge(t) {
+  const age = t.batt_time == null ? 0 : Math.max(t.att_time ?? 0, t.pos_time ?? 0) - t.batt_time;
+  return age > 10 ? age : 0;
+}
+
 export function initPanels(C) {
   const { S, ws, api, act, toast, command, hooks, fmtN } = C;
   const val = (key) => {
@@ -130,7 +136,7 @@ export function initPanels(C) {
     if (G.paused || now - G.last < 100) return;
     G.last = now;
     for (const f of G.fields) {
-      const v = Number(val(f));
+      const v = Number(val(f) ?? NaN);          // null: not known, not 0
       if (!Number.isFinite(v)) continue;
       (G.data[f] ||= []).push([now, v]);
       while (G.data[f].length && G.data[f][0][0] < now - G.span * 1000) G.data[f].shift();
@@ -178,7 +184,12 @@ export function initPanels(C) {
   }
   $("#servo-table").addEventListener("change", (e) => {
     const n = e.target.dataset.servo; if (!n) return;
-    command(183, [Number(n), Number(e.target.value)], `OUT${n} = ${e.target.value}`);
+    const pwm = Number(e.target.value);
+    if (!(pwm >= 800 && pwm <= 2200)) {          // an empty box is 0: the output would switch off
+      e.target.value = S.status[`SERVO_OUTPUT_RAW.servo${n}_raw`] ?? "";
+      return toast(tt("The PWM must be between 800 and 2200"), "err");
+    }
+    command(183, [Number(n), pwm], `OUT${n} = ${e.target.value}`);
   });
   document.querySelectorAll("[data-relay]").forEach((b) => {
     b.onclick = () => command(181, [Number($("#relay-n").value), Number(b.dataset.relay)], `${tt("Relay {n}:", { n: $("#relay-n").value })} ${b.dataset.relay === "1" ? tt("on") : tt("off")}`);
@@ -206,16 +217,18 @@ export function initPanels(C) {
     const st = S.st || {}, t = st.telemetry || {};
     const recent = (st.messages || []).filter((m) => Date.now() / 1000 - m.t < 30);
     const prearm = recent.filter((m) => /PreArm|Arm:/i.test(m.text));
-    const vib = Math.max(S.status["VIBRATION.vibration_x"] ?? 0, S.status["VIBRATION.vibration_y"] ?? 0, S.status["VIBRATION.vibration_z"] ?? 0);
+    const vibs = ["x", "y", "z"].map((a) => S.status[`VIBRATION.vibration_${a}`]).filter((v) => v != null);
+    const vib = vibs.length ? Math.max(...vibs) : null, old = battAge(t);
+    const bat = t.voltage != null ? `${fmtN(t.voltage, 2)} V · ${t.battery ?? "?"}%` : tt("no data");
     const auto = [
       [tt("Link"), st.connected, st.connected ? `${st.autopilot || ""} ${st.firmware}` : tt("none")],
       [tt("GPS 3D fix"), (t.fix ?? 0) >= 3, tt("{n} sats", { n: t.sats ?? 0 })],
       ["HDOP < 2", t.hdop != null && t.hdop < 2, fmtN(t.hdop, 2)],
       [tt("EKF healthy"), t.ekf_ok === true, t.ekf_ok ? tt("good") : tt("waiting")],
       [tt("Home position"), !!st.home?.lat, st.home?.lat ? tt("set") : tt("none")],
-      [tt("Battery ≥ 50%"), t.battery == null ? null : t.battery >= 50, t.voltage != null ? `${fmtN(t.voltage, 2)} V · ${t.battery ?? "?"}%` : tt("no data")],
+      [tt("Battery ≥ 50%"), t.battery == null || (old && t.battery >= 50) ? null : t.battery >= 50, old ? tt("{value} · {age} s old", { value: bat, age: old.toFixed(0) }) : bat],
       [tt("No PreArm errors"), prearm.length === 0, prearm.length ? prearm[prearm.length - 1].text : tt("none")],
-      [tt("Vibration < 30 m/s²"), vib < 30, fmtN(vib, 1)],
+      [tt("Vibration < 30 m/s²"), vib === null ? null : vib < 30, vib === null ? tt("no data") : fmtN(vib, 1)],
     ];
     $("#checklist").innerHTML = `<div class="help">${tt("Automatic checks")}</div>` + auto.map(([l, ok, d]) =>
       `<div class="ck"><span class="s ${ok === null ? "warn" : ok ? "ok" : "bad"}">${ok === null ? "?" : ok ? "✓" : "✕"}</span>${esc(l)}<span class="d">${esc(d)}</span></div>`).join("") +

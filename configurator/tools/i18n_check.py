@@ -38,7 +38,6 @@ TURKISH_OK = {WEB / "locales" / "tr.js", APP / "locales" / "tr.py", WEB / "i18n.
               Path(__file__).resolve().parents[1] / "tests" / "test_windows_use.py"}          # Turkish folder names on purpose
 
 JS_T = re.compile(r"""\b(?:tt|N_)\(\s*(?:"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'|`((?:[^`\\$]|\\.)*)`)\s*[,)]""")
-PY_F = re.compile(r"""\b_\(\s*f["']""")
 
 
 def _yaml(path: Path):
@@ -127,12 +126,14 @@ def py_strings() -> tuple[set[str], list[str]]:
     bad: list[str] = []
     for f in APP.rglob("*.py"):
         src = f.read_text(encoding="utf-8")
-        for i, line in enumerate(src.splitlines(), 1):
-            if PY_F.search(line):
-                bad.append(f"{f.relative_to(REPO)}:{i}")
         for node in ast.walk(ast.parse(src)):
-            if (isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in ("_", "N_")
-                    and node.args and isinstance(node.args[0], ast.Constant) and isinstance(node.args[0].value, str)):
+            if not (isinstance(node, ast.Call) and node.args):
+                continue
+            name = node.func.attr if isinstance(node.func, ast.Attribute) else getattr(node.func, "id", "")
+            if name == "_" and isinstance(node.args[0], ast.JoinedStr):
+                bad.append(f"{f.relative_to(REPO).as_posix()}:{node.lineno}")
+            elif (isinstance(node.func, ast.Name) and name in ("_", "N_")
+                    and isinstance(node.args[0], ast.Constant) and isinstance(node.args[0].value, str)):
                 out.add(node.args[0].value)
     return out, bad
 

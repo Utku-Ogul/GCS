@@ -6,6 +6,7 @@ downloading/erasing is only done while DISARMED. A downloaded log is stored on t
 """
 from __future__ import annotations
 
+import math
 import re
 import threading
 import time
@@ -16,6 +17,7 @@ from pathlib import Path
 from pymavlink import mavutil
 
 from . import platform_files
+from .telemetry import listing
 from .vehicle import VEHICLE, Vehicle, VehicleError
 from .i18n import _, start_thread
 
@@ -47,14 +49,17 @@ class Logs:
     def __init__(self, vehicle: Vehicle) -> None:
         self.v = vehicle
         self.entries: dict[int, dict] = {}
+        self._listed: tuple | None = None     # (link, system) the entries belong to
         self.jobs: dict[str, LogJob] = {}
-        self._dl: dict | None = None          # running download: {"id", "buf", "got"(set of ofs), "last"}
+        self._dl: dict | None = None          # running download: {"id", "buf", "got"(set of ofs), "end", "last"}
         self._cancel = threading.Event()
         self._lock = threading.Lock()         # one list/download/erase at a time
         vehicle.hooks.append(self.handle)
 
     # called from the read loop (vehicle._cv held): must be fast
     def handle(self, msg) -> None:
+        if self.v.conn is None:               # from a recording that is being played
+            return
         t = msg.get_type()
         if t == "LOG_ENTRY":
             # without logs the vehicle sends a single entry with num_logs=0; key -1 marks "an answer arrived"
@@ -64,10 +69,14 @@ class Logs:
             self.entries.setdefault(-1, {})["num_logs"] = msg.num_logs
         elif t == "LOG_DATA":
             d = self._dl
-            if d is None or msg.id != d["id"] or msg.ofs in d["got"] or msg.ofs >= d["size"]:
+            if d is None or msg.id != d["id"] or msg.ofs in d["got"] or msg.ofs >= d["size"] or msg.ofs % CHUNK:
                 return
-            n = min(msg.count, CHUNK, d["size"] - msg.ofs)
+            want = min(CHUNK, d["size"] - msg.ofs)
+            n = min(msg.count, want)
             d["buf"][msg.ofs:msg.ofs + n] = bytes(msg.data[:n])
+            if n < want:                      # end of the log, or the vehicle could not read its card: not received yet
+                d["end"] = msg.ofs + n
+                return
             d["got"].add(msg.ofs)
             d["bytes"] += n
             d["last"] = time.monotonic()
@@ -85,7 +94,7 @@ class Logs:
             raise VehicleError(_("A log download is running"))
         with self._lock:
             v = self.v
-            self.entries = {}
+            self.entries, self._listed = {}, (v.conn, v.target_system)
             for _i in range(3):
                 v.conn.mav.log_request_list_send(v.target_system, v.target_component, 0, 0xFFFF)
                 if v._wait(lambda: -1 in self.entries, 2):
@@ -107,7 +116,7 @@ class Logs:
     def start_download(self, log_id: int) -> LogJob:
         self._need()
         e = self.entries.get(log_id)
-        if not e:
+        if not e or self._listed != (self.v.conn, self.v.target_system):
             raise VehicleError(_("Log {log_id} is not in the list — refresh the list first", log_id=log_id))
         if e["size"] > MAX_LOG_BYTES:
             raise VehicleError(_("The log is too large (above 2 GB) — copy it from the SD card on a computer"))
@@ -126,14 +135,15 @@ class Logs:
     def _run(self, job: LogJob) -> None:
         v = self.v
         size = job.total
-        d = {"id": job.log_id, "size": size, "buf": bytearray(size), "got": set(), "bytes": 0, "last": time.monotonic()}
+        d = {"id": job.log_id, "size": size, "buf": bytearray(size), "got": set(), "bytes": 0, "end": None,
+             "last": time.monotonic()}
         t0 = time.monotonic()
         try:
             with self._lock:
                 self._dl = d
                 v.conn.mav.log_request_data_send(v.target_system, v.target_component, job.log_id, 0, 0xFFFFFFFF)
                 need = set(range(0, size, CHUNK))
-                retries = 0
+                retries = received = 0
                 while True:
                     time.sleep(0.25)
                     job.done = min(d["bytes"], size)
@@ -147,12 +157,18 @@ class Logs:
                         raise VehicleError(_("The vehicle was ARMED — download stopped"))
                     if len(d["got"]) >= len(need):
                         break
+                    if d["bytes"] != received:
+                        retries, received = 0, d["bytes"]
                     if time.monotonic() - d["last"] > 1.0:      # the stream stopped: request again from the first missing block
                         missing = sorted(need - d["got"])
                         retries += 1
                         if retries > 60:
                             raise VehicleError(_("The log could not be completed ({missing} chunks missing)", missing=len(missing)))
                         start = missing[0]
+                        # LOG_ENTRY.size may be approximate: the vehicle insists that the log ends here and never sent more
+                        if retries > 10 and d["end"] and start <= d["end"] < start + CHUNK and len(d["got"]) * CHUNK == start:
+                            size = d["end"]
+                            break
                         # request the contiguous missing range (at most ~64 KB)
                         end = start
                         for o in missing[1:]:
@@ -162,18 +178,22 @@ class Logs:
                         v.conn.mav.log_request_data_send(v.target_system, v.target_component, job.log_id,
                                                          start, end - start + CHUNK)
                         d["last"] = time.monotonic()
-                    else:
-                        retries = 0 if d["bytes"] else retries
                 v.conn.mav.log_request_end_send(v.target_system, v.target_component)
             name = f"{time.strftime('%Y%m%d-%H%M%S')}_log{job.log_id}.bin"
             path = LOG_DIR / name
-            platform_files.write_private(path, bytes(d["buf"]))
+            platform_files.write_private(path, bytes(d["buf"][:size]))
             job.done = size
             job.file = name
             try:
                 job.summary = summarize(path)
             except Exception as e:      # corrupt/incomplete log: the file can still be downloaded
                 job.summary = {"error": _("The summary could not be created: {e}", e=e)}
+            if size < job.total:
+                note = _("The vehicle ended the log early: {size} of {total} bytes", size=size, total=job.total)
+                if "error" in job.summary:
+                    job.summary["error"] += " — " + note
+                else:
+                    job.summary.setdefault("notes", []).append(note)
             job.state = "done"
         except VehicleError as e:
             job.state, job.error = "failed", str(e)
@@ -202,18 +222,14 @@ class Logs:
     # ------------------------------------------------------------------ files on the server
     @staticmethod
     def files() -> list[dict]:
-        if not LOG_DIR.is_dir():
-            return []
-        out = [{"name": p.name, "size": p.stat().st_size, "mtime": p.stat().st_mtime}
-               for p in LOG_DIR.iterdir() if NAME_RE.match(p.name)]
-        return sorted(out, key=lambda x: x["name"], reverse=True)
+        return sorted(listing(LOG_DIR, NAME_RE), key=lambda x: x["name"], reverse=True)
 
     @staticmethod
     def file_path(name: str) -> Path:
         if not NAME_RE.match(name):
             raise VehicleError(_("Invalid file name"))
         p = LOG_DIR / name
-        if not p.is_file():
+        if p.is_symlink() or not p.is_file():
             raise VehicleError(_("File not found"))
         return p
 
@@ -223,6 +239,12 @@ def summarize(path: Path) -> dict:
     from pymavlink import DFReader
     with DFReader.DFReader_binary(str(path), zero_time_base=True) as r:      # closed again: Windows cannot delete an open file
         return _summary(r)
+
+
+def _num(m, name: str) -> float | None:
+    """ArduPilot logs NaN for what it does not know (Curr and CurrTot without a current sensor)."""
+    v = getattr(m, name, None)
+    return v if isinstance(v, (int, float)) and math.isfinite(v) else None
 
 
 def _summary(r) -> dict:
@@ -250,17 +272,16 @@ def _summary(r) -> dict:
             t_first = t if t_first is None else t_first
             t_last = t
         k = m.get_type()
-        if k == "CTUN" and hasattr(m, "Alt"):
-            max_alt = m.Alt if max_alt is None else max(max_alt, m.Alt)
-        elif k == "BARO" and max_alt is None and hasattr(m, "Alt"):
-            pass
+        if k == "CTUN" and (alt := _num(m, "Alt")) is not None:
+            max_alt = alt if max_alt is None else max(max_alt, alt)
         elif k == "BAT":
-            if getattr(m, "Volt", 0) > 1:
-                min_v = m.Volt if min_v is None else min(min_v, m.Volt)
-            if hasattr(m, "Curr"):
-                max_cur = m.Curr if max_cur is None else max(max_cur, m.Curr)
-            if hasattr(m, "CurrTot"):
-                used_mah = m.CurrTot
+            volt, cur, mah = _num(m, "Volt"), _num(m, "Curr"), _num(m, "CurrTot")
+            if volt is not None and volt > 1:
+                min_v = volt if min_v is None else min(min_v, volt)
+            if cur is not None:
+                max_cur = cur if max_cur is None else max(max_cur, cur)
+            if mah is not None:
+                used_mah = mah
         elif k == "MODE":
             name = r.flightmode if hasattr(r, "flightmode") else str(getattr(m, "Mode", "?"))
             if not modes or modes[-1] != name:
@@ -274,7 +295,7 @@ def _summary(r) -> dict:
             if re.search(r"(?i)error|fail|crash|failsafe|ekf|bad|warn|lost|emergency", text):
                 msgs.append(text)
         elif k == "VIBE":
-            vibe = [max(vibe[0], m.VibeX), max(vibe[1], m.VibeY), max(vibe[2], m.VibeZ)]
+            vibe = [max(old, _num(m, axis) or 0.0) for old, axis in zip(vibe, ("VibeX", "VibeY", "VibeZ"))]
             clip = max(clip, int(getattr(m, "Clip", 0) or getattr(m, "Clip0", 0) or 0))
         elif k == "GPS":
             max_sats = max(max_sats, int(getattr(m, "NSats", 0) or 0))

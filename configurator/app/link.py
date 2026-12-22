@@ -34,8 +34,16 @@ KEEP = frozenset(getattr(M, "MAVLINK_MSG_ID_" + n) for n in (
     "FILE_TRANSFER_PROTOCOL", "MAG_CAL_PROGRESS", "MAG_CAL_REPORT", "FENCE_STATUS"))
 
 
+# MAVLink components that are never the vehicle, whatever autopilot type they claim (the same list as pymavlink)
+NOT_A_VEHICLE = frozenset({M.MAV_TYPE_GCS, M.MAV_TYPE_GIMBAL, M.MAV_TYPE_ADSB, M.MAV_TYPE_ONBOARD_CONTROLLER})
+
+
+def from_autopilot(heartbeat) -> bool:
+    return heartbeat.autopilot == M.MAV_AUTOPILOT_ARDUPILOTMEGA and heartbeat.type not in NOT_A_VEHICLE
+
+
 class LinkRefused(Exception):
-    """The address is not allowed by the security settings."""
+    """The address is not allowed by the security settings, or it is not an address we know."""
 
 
 class FloodGuard:
@@ -124,7 +132,7 @@ class GuardedUdp(mavutil.mavudp):
             msgs = p.parse_buffer(data) or []
         except Exception:      # noqa: BLE001 — anything unparsable is simply not a heartbeat
             return False
-        return any(m.get_type() == "HEARTBEAT" and m.autopilot == M.MAV_AUTOPILOT_ARDUPILOTMEGA for m in msgs)
+        return any(m.get_type() == "HEARTBEAT" and from_autopilot(m) for m in msgs)
 
     def _accept(self, data: bytes, addr: tuple, now: float) -> bool:
         if not SETTINGS.get("source_lock"):
@@ -184,7 +192,7 @@ class GuardedUdp(mavutil.mavudp):
 
 
 # ----------------------------------------------------------------- address
-_NET = re.compile(r"^(?:(udpin|udp|udpout|udpbcast|tcpin|mcast):)?([\w.\-]*):?(\d{1,5})?$")
+_NET = re.compile(r"(?:(udpin|udp|udpout|udpbcast|tcpin|tcp|mcast):)?([\w.\-]*):(\d{1,5})", re.ASCII)
 WILDCARDS = ("", "0.0.0.0")      # nosec B104 — compared with, not bound
 
 
@@ -199,19 +207,21 @@ def _loopback(host: str) -> bool:
 
 def open_link(url: str, baud: int):
     """mavutil.mavlink_connection with our rules for everything that listens on the network."""
-    m = _NET.match(url)
+    m = _NET.fullmatch(url)
     kind, host, port = m.groups() if m else (None, "", None)
-    if kind is None and port and host:
+    # Everything else is a serial port. pymavlink knows more forms, and must not see them: other servers on the network, log files,
+    # and it even starts a file whose name looks like a program.
+    if (m and int(port) > 65535) or (not m and ((":" in url and not url.startswith("/dev/")) or os.path.isfile(url))):
+        raise LinkRefused(_("{url} is not a valid address. Examples: udpin:127.0.0.1:14551, tcp:127.0.0.1:5760, /dev/ttyACM0, COM3", url=url))
+    if m and kind in (None, "udp"):
         kind = "udpin"                        # pymavlink: plain host:port listens
-    if kind == "udp":
-        kind = "udpin"
     if kind in ("udpin", "tcpin", "mcast", "udpbcast") and SETTINGS.get("local_only"):
         if kind in ("udpin", "tcpin") and host in WILDCARDS:
             host = "127.0.0.1"
         if kind in ("mcast", "udpbcast") or not _loopback(host):
             raise LinkRefused(_("Listening on the network is off: turn off \"Only this computer\" in Settings > Security to use {url}", url=url))
         url = f"{kind}:{host}:{port}"
-    if kind in ("udpin", "udpout") and port:
+    if kind in ("udpin", "udpout"):
         return GuardedUdp(host, int(port), server=kind == "udpin")
     return mavutil.mavlink_connection(url, baud=baud, source_system=SOURCE_SYSTEM, source_component=SOURCE_COMPONENT,
                                       autoreconnect=True)

@@ -11,7 +11,7 @@ import { Workspace, PRESETS } from "./widgets.js";
 import { POPUP, initWindows, mainAlive } from "./windows.js";
 import { initPlan } from "./plan.js";
 import { initGeo } from "./geo.js";
-import { initPanels } from "./panels.js";
+import { initPanels, battAge } from "./panels.js";
 import { initSettings } from "./settings.js";
 import { initParams } from "./params.js";
 import { initRc } from "./rc.js";
@@ -26,7 +26,26 @@ export const fmtN = (v, d = 1) => (v === null || v === undefined || Number.isNaN
 
 const S = { view: "data", st: null, trail: [], following: true, status: {}, lastOk: 0 };
 // The mode the operator sees and the telemetry age are sent to the server; commands given on a stale view are rejected
-setViewState(() => ({ mode: S.st?.mode, ageMs: S.lastOk ? performance.now() - S.lastOk : null }));
+// The page stands still while a question is open, so afterwards the state is read again: the command goes out with the real age and with
+// the mode that was on the screen. If the vehicle changed the mode meanwhile, or the state cannot be read, the server refuses.
+const stateUrl = () => (mainAlive() ? "/api/flight" : "/api/flight?observer=1");      // a panel window alone is not an operator
+let question = null;
+setViewState(async (path) => {
+  const mode = question ? question.mode : S.st?.mode;
+  if (question && path !== "/api/flight/emergency-stop") {          // that one never waits, and the server takes it from any view
+    question = null;
+    const sent = performance.now();
+    try { S.st = await api(stateUrl(), { timeout: 1000 }); S.lastOk = sent; } catch {}
+  }
+  return { mode, ageMs: S.lastOk ? performance.now() - S.lastOk : null };
+});
+for (const k of ["confirm", "prompt"]) {
+  const ask = window[k].bind(window);
+  window[k] = (...a) => {
+    const mode = S.st?.mode;
+    try { return ask(...a); } finally { question = { mode }; setTimeout(() => { question = null; }, 0); }      // the answer is used at once or never
+  };
+}
 
 // ======================================================================= helpers
 function toast(text, cls = "") {
@@ -68,28 +87,33 @@ function drawHUD(t = {}, st = {}) {
   g.clearRect(0, 0, W, H);
   const clear = !!ws.cfg("hud").clear;          // overlay mode on top of the camera: sky/ground are not painted
   const cx = W / 2, cy = H / 2;
+  const level = t.roll != null && t.pitch != null;      // without attitude data no horizon: it would look like level flight
   const roll = (t.roll || 0) * Math.PI / 180, pitch = t.pitch || 0;
   const ppd = H / 45;
 
-  g.save();
-  g.translate(cx, cy); g.rotate(-roll); g.translate(0, pitch * ppd);
-  if (!clear) {
-    g.globalAlpha = ws.cfg("hud").op ?? 1;       // window transparency also applies to the sky/ground paint
-    g.fillStyle = "#2f7fd6"; g.fillRect(-W * 2, -H * 3, W * 4, H * 3);
-    g.fillStyle = "#7a5a2e"; g.fillRect(-W * 2, 0, W * 4, H * 3);
-    g.globalAlpha = 1;
+  if (level) {
+    g.save();
+    g.translate(cx, cy); g.rotate(-roll); g.translate(0, pitch * ppd);
+    if (!clear) {
+      g.globalAlpha = ws.cfg("hud").op ?? 1;       // window transparency also applies to the sky/ground paint
+      g.fillStyle = "#2f7fd6"; g.fillRect(-W * 2, -H * 3, W * 4, H * 3);
+      g.fillStyle = "#7a5a2e"; g.fillRect(-W * 2, 0, W * 4, H * 3);
+      g.globalAlpha = 1;
+    }
+    g.strokeStyle = "#fff"; g.lineWidth = 2; g.shadowColor = "#000"; g.shadowBlur = clear ? 3 : 0;
+    g.beginPath(); g.moveTo(-W * 2, 0); g.lineTo(W * 2, 0); g.stroke();
+    g.font = "11px system-ui"; g.fillStyle = "#fff"; g.textAlign = "center"; g.textBaseline = "middle"; g.lineWidth = 1.5;
+    for (let p = -90; p <= 90; p += 5) {
+      if (!p) continue;
+      const y = -p * ppd, w = p % 10 === 0 ? 50 : 25;
+      if (Math.abs(y + pitch * ppd) > H / 2) continue;
+      g.beginPath(); g.moveTo(-w, y); g.lineTo(w, y); g.stroke();
+      if (p % 10 === 0) { g.fillText(String(p), -w - 14, y); g.fillText(String(p), w + 14, y); }
+    }
+    g.restore();
+  } else if (st.connected) {
+    g.fillStyle = "#f2b84b"; g.font = "bold 15px system-ui"; g.textAlign = "center"; g.fillText(tt("NO ATTITUDE DATA"), cx, cy - 34);
   }
-  g.strokeStyle = "#fff"; g.lineWidth = 2; g.shadowColor = "#000"; g.shadowBlur = clear ? 3 : 0;
-  g.beginPath(); g.moveTo(-W * 2, 0); g.lineTo(W * 2, 0); g.stroke();
-  g.font = "11px system-ui"; g.fillStyle = "#fff"; g.textAlign = "center"; g.textBaseline = "middle"; g.lineWidth = 1.5;
-  for (let p = -90; p <= 90; p += 5) {
-    if (!p) continue;
-    const y = -p * ppd, w = p % 10 === 0 ? 50 : 25;
-    if (Math.abs(y + pitch * ppd) > H / 2) continue;
-    g.beginPath(); g.moveTo(-w, y); g.lineTo(w, y); g.stroke();
-    if (p % 10 === 0) { g.fillText(String(p), -w - 14, y); g.fillText(String(p), w + 14, y); }
-  }
-  g.restore();
   g.shadowColor = "#000"; g.shadowBlur = clear ? 3 : 0;
 
   const R = Math.min(W, H) * 0.38;
@@ -99,21 +123,23 @@ function drawHUD(t = {}, st = {}) {
     const r2 = R + (a % 30 === 0 ? 12 : 7), ang = (a - 90) * Math.PI / 180;
     g.beginPath(); g.moveTo(cx + R * Math.cos(ang), cy + R * Math.sin(ang)); g.lineTo(cx + r2 * Math.cos(ang), cy + r2 * Math.sin(ang)); g.stroke();
   }
-  g.save(); g.translate(cx, cy); g.rotate(-roll);
-  g.fillStyle = "#ffd400"; g.beginPath(); g.moveTo(0, -R + 2); g.lineTo(-7, -R + 14); g.lineTo(7, -R + 14); g.fill();
-  g.restore();
+  if (level) {
+    g.save(); g.translate(cx, cy); g.rotate(-roll);
+    g.fillStyle = "#ffd400"; g.beginPath(); g.moveTo(0, -R + 2); g.lineTo(-7, -R + 14); g.lineTo(7, -R + 14); g.fill();
+    g.restore();
+  }
 
   g.strokeStyle = "#ffd400"; g.lineWidth = 4; g.lineCap = "round";
   g.beginPath(); g.moveTo(cx - 70, cy); g.lineTo(cx - 25, cy); g.lineTo(cx - 12, cy + 10);
   g.moveTo(cx + 70, cy); g.lineTo(cx + 25, cy); g.lineTo(cx + 12, cy + 10); g.stroke();
   g.fillStyle = "#ffd400"; g.beginPath(); g.arc(cx, cy, 3, 0, 7); g.fill();
 
-  const hdg = t.heading ?? t.yaw ?? 0;
+  const hdg = t.heading ?? t.yaw ?? null;
   if (!clear) { g.fillStyle = "rgba(0,0,0,.45)"; g.fillRect(0, 0, W, 26); }
   g.save(); g.beginPath(); g.rect(0, 0, W, 26); g.clip();
   g.fillStyle = "#fff"; g.strokeStyle = "#fff"; g.lineWidth = 1; g.font = "12px system-ui"; g.textAlign = "center";
   const pph = W / 90;
-  for (let h = Math.floor(hdg - 50); h <= hdg + 50; h++) {
+  if (hdg !== null) for (let h = Math.floor(hdg - 50); h <= hdg + 50; h++) {
     if (h % 5) continue;
     const x = cx + (h - hdg) * pph, hh = ((h % 360) + 360) % 360;
     g.beginPath(); g.moveTo(x, 26); g.lineTo(x, h % 10 ? 21 : 17); g.stroke();
@@ -121,9 +147,9 @@ function drawHUD(t = {}, st = {}) {
   }
   g.restore();
   g.fillStyle = "#000"; g.fillRect(cx - 22, 26, 44, 18); g.fillStyle = "#fff"; g.font = "bold 13px system-ui";
-  g.textAlign = "center"; g.fillText(String(Math.round(hdg)).padStart(3, "0"), cx, 36);
+  g.textAlign = "center"; g.fillText(hdg === null ? "—" : String(Math.round(hdg)).padStart(3, "0"), cx, 36);
   // target WP direction
-  if (t.target_bearing != null && st.mode === "AUTO") {
+  if (hdg !== null && t.target_bearing != null && st.mode === "AUTO") {
     const x = cx + (((t.target_bearing - hdg + 540) % 360) - 180) * pph;
     g.fillStyle = "#3ecf8e"; g.beginPath(); g.moveTo(x, 26); g.lineTo(x - 5, 18); g.lineTo(x + 5, 18); g.fill();
   }
@@ -162,8 +188,10 @@ function drawHUD(t = {}, st = {}) {
   g.fillText(st.connected ? (st.armed ? "ARMED" : "DISARMED") : tt("NO CONNECTION"), 8, H - 26);
   g.fillStyle = "#fff"; g.fillText(st.mode || "—", 8, H - 9);
   g.textAlign = "right"; g.font = "13px system-ui";
-  const bat = t.voltage != null ? `${fmtN(t.voltage, 2)} V  ${fmtN(t.current, 1)} A  ${t.battery ?? "—"}%` : tt("Battery —");
-  g.fillStyle = t.battery != null && t.battery < 25 ? "#ff6b6b" : "#fff"; g.fillText(bat, W - 8, H - 26);
+  const old = battAge(t);
+  let bat = t.voltage != null ? `${fmtN(t.voltage, 2)} V  ${fmtN(t.current, 1)} A  ${t.battery ?? "—"}%` : tt("Battery —");
+  if (old) bat = tt("{value} · {age} s old", { value: bat, age: old.toFixed(0) });
+  g.fillStyle = t.battery != null && t.battery < 25 ? "#ff6b6b" : old ? "#f2b84b" : "#fff"; g.fillText(bat, W - 8, H - 26);
   const fixName = [tt("None"), tt("None"), "2D", "3D", "DGPS", "RTK Float", "RTK Fixed"][t.fix ?? 0] || "?";
   g.fillStyle = (t.fix ?? 0) >= 3 ? "#fff" : "#f2b84b";
   g.fillText(tt("GPS {fixName}  {sats} sats  HDOP {hdop}", { fixName, sats: t.sats ?? "—", hdop: fmtN(t.hdop, 1) }), W - 8, H - 9);
@@ -268,7 +296,8 @@ map.on("contextmenu", (e) => {
     }
     if (a === "wp") plan.addAt(e.latlng);
     if (a === "roi") command(195, [0, 0, 0, 0, lat, lng, 0], tt("ROI set"));      // DO_SET_ROI_LOCATION
-    if (a === "home" && confirm(tt("Set the home (RTL) position here?"))) command(179, [0, 0, 0, 0, lat, lng, S.st?.home?.alt ?? 0], tt("Home position set"));
+    if (a === "home" && S.st?.home?.alt == null) return toast(tt("The home altitude is not known yet — wait for a GPS position and try again"), "err");   // 0 would be sea level
+    if (a === "home" && confirm(tt("Set the home (RTL) position here?"))) command(179, [0, 0, 0, 0, lat, lng, S.st.home.alt], tt("Home position set"));
     if (a === "copy") navigator.clipboard?.writeText(`${lat.toFixed(7)}, ${lng.toFixed(7)}`);
     if (a === "measure") measureFrom(e.latlng);
     if (a === "cleartrail") clearTrail();
@@ -335,11 +364,15 @@ function quickValue(key) {
   return { label, unit, val: t[key] === undefined || t[key] === null ? "—" : typeof t[key] === "number" ? fmtN(t[key], d) : t[key] };
 }
 function renderQuick() {
-  const t = S.st?.telemetry || {};
+  const t = S.st?.telemetry || {}, old = battAge(t);
   $("#quick").innerHTML = quickFields.map((k, i) => {
     const q = quickValue(k);
     let cls = "";
     if (k === "battery" && t.battery != null) cls = t.battery < 20 ? "err" : t.battery < 35 ? "warn" : "ok";
+    if (old && ["voltage", "current", "battery"].includes(k)) {
+      q.label = tt("{value} · {age} s old", { value: q.label, age: old.toFixed(0) });
+      if (cls !== "err") cls = "warn";
+    }
     if (k === "sats") cls = (t.fix ?? 0) >= 3 ? "ok" : "warn";
     if (k === "hdop" && t.hdop > 2) cls = "warn";
     return `<div class="q ${cls}" data-i="${i}" title="${tt("Double-click: change")}"><div class="l">${esc(q.label)}</div><div class="v">${q.val}<span class="u">${q.unit}</span></div></div>`;
@@ -370,7 +403,7 @@ function renderMsgs() {
     `<div class="${x.sev}"><span class="t">${new Date(x.t * 1000).toLocaleTimeString()}</span>${esc(x.text)}</div>`).join("");
 }
 
-let lastModes = "";
+let lastModes = "", lastMode;
 function renderStatus() {
   const st = S.st || {};
   const pill = $("#veh-pill");
@@ -383,9 +416,13 @@ function renderStatus() {
   if (modes !== lastModes) {
     lastModes = modes;
     for (const b of document.querySelectorAll("button[data-mode]")) b.hidden = !!st.modes?.length && !st.modes.includes(b.dataset.mode);
+    lastMode = undefined;
     $("#mode-select").innerHTML = (st.modes || []).map((m) => `<option>${esc(m)}</option>`).join("");
   }
-  if (st.mode && document.activeElement !== $("#mode-select")) $("#mode-select").value = st.mode;
+  if (st.mode !== lastMode) {          // only when the vehicle changes the mode: the choice of the operator must stay until "Set mode"
+    if (st.mode && document.activeElement !== $("#mode-select")) $("#mode-select").value = st.mode;
+    lastMode = st.mode;
+  }
   const arm = $("#btn-arm");
   arm.textContent = st.armed ? "DISARM" : "ARM";
   arm.classList.toggle("armed", !!st.armed);
@@ -573,7 +610,10 @@ $("#conn-port").onchange = () => {    // like MP: suggest the typical baud rate
 
 $("#btn-connect").onclick = async () => {
   const btn = $("#btn-connect");
-  if (S.st?.connected && !S.st.replay) { await api("/api/vehicle/disconnect", { method: "POST" }); return; }
+  if (S.st?.connected && !S.st.replay) {
+    try { await api("/api/vehicle/disconnect", { method: "POST" }); } catch (e) { toast(e.message, "err"); }
+    return;
+  }
   btn.disabled = true; btn.textContent = tt("Connecting…");
   try {
     const c = connTarget();
@@ -622,7 +662,8 @@ let polling = false;
 async function poll() {
   if (polling) return;            // requests must not overlap (slow server / suspended PC)
   polling = true;
-  try { S.st = await api(mainAlive() ? "/api/flight" : "/api/flight?observer=1", { timeout: 1000 }); S.lastOk = performance.now(); S.refused = false; }
+  const sent = performance.now();          // the age counts from the request: the answer may lie around while a question is open
+  try { S.st = await api(stateUrl(), { timeout: 1000 }); S.lastOk = sent; S.refused = false; }
   catch (e) {
     S.refused = e.status === 423 || e.status === 401;          // the server answers, but we are not admitted
     if (S.refused) { S.st = null; S.lastOk = performance.now(); }
@@ -637,7 +678,7 @@ async function poll() {
   if (ws.isVisible("quick")) renderQuick();
   if (ws.isVisible("msgs")) renderMsgs();
   plan.onTelemetry();
-  if (S.view === "params") params.onTelemetry();
+  if (!OBSERVER) params.onTelemetry();      // on every view: pending changes must not go to another vehicle
   if (S.refused) return;
   if (OBSERVER && tick % 30 === 0) watchMission();
   if (++tick % (S.view === "rc" ? 1 : 3) === 0 && !S.statusBusy) {      // on the radio screen, channels every round

@@ -54,6 +54,8 @@ Field options:
   The name is canonical (ArduCopter 4.7); names in older versions are in RENAMES in `app/versions.py`.
 - `helper: true` the field holds what is printed on the part or measured (22.2 V, 12N14P, 1045). `app/partspec.py`
   calculates the real fields from it; the rule engine never reads helper fields.
+- `min`, `max`: checked by the browser and by the server (`catalog.normalize`); a value outside blocks the build
+- `whole: true` only whole numbers are accepted
 - `scale: 0.01` factor applied when writing the parameter
 - `default: null` + `required: true` -> the build is invalid until the user enters a value
 

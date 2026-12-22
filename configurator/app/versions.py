@@ -119,7 +119,7 @@ def validate(name: str, value: float, version: str, vehicle: str = "copter") -> 
         lo, hi = meta["r"]
         if not lo <= value <= hi:
             issues.append({"level": "soft", "msg": _("outside the recommended range [{lo:g}, {hi:g}]", lo=lo, hi=hi)})
-    elif "v" in meta and float(value).is_integer() and str(int(value)) not in meta["v"]:
+    elif "v" in meta and float(value).is_integer() and float(value) not in map(float, meta["v"]):     # codes like "1.0"
         issues.append({"level": "soft", "msg": _("not one of the listed options")})
     if "b" in meta and float(value).is_integer():
         allowed = sum(1 << int(b) for b in meta["b"])

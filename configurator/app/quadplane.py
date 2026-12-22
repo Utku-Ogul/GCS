@@ -6,7 +6,7 @@ the copter names are translated by plane_param(). Sources: https://ardupilot.org
 from __future__ import annotations
 
 from . import catalog
-from .i18n import _
+from .i18n import N_, _, catalog_text
 
 LAYOUT = {"quad_x": (1, 1, 4), "quad_plus": (1, 0, 4), "hexa_x": (2, 1, 6), "octa_x": (3, 1, 8), "tri": (7, None, 3)}   # class, type, motors
 MOTOR_FUNC = [33, 34, 35, 36, 37, 38, 39, 40]
@@ -32,6 +32,39 @@ def plane_param(name: str, value: float) -> tuple[str | None, float]:
     return name, value
 
 
+# The choices in the catalog have the numbers of ArduCopter. ArduPlane numbers the same actions differently (its 3 is "Terminate":
+# motors off in the air), see Plane::Failsafe_Action in ArduPlane/Plane.h and handle_battery_failsafe() in events.cpp (4.5-4.7).
+# ArduCopter number -> (ArduPlane number, name, is it what the user chose?)
+BATT_ACTION = {0: (0, N_("None"), True), 1: (4, "QLAND", True), 2: (1, "RTL", True), 3: (1, "RTL", False), 4: (1, "RTL", False), 5: (3, N_("Terminate"), True),
+               6: (2, N_("DO_LAND_START landing, else RTL"), True), 7: (4, "QLAND", False)}
+
+
+def failsafe_choice(b, part, field: dict, name: str, value: int) -> bool:
+    """Writes a failsafe action chosen for ArduCopter with the numbers of ArduPlane. False: not a failsafe action."""
+    from .rules import PRIO_FIELD
+    label = catalog_text(field["label"])
+    if name == "FS_OPTIONS":
+        if value:
+            b.warnings.append(_("{label}: '{field}' does not exist on ArduPlane; not applied", label=part.label, field=label))
+        return True
+    battery = name.endswith(("_FS_LOW_ACT", "_FS_CRT_ACT"))
+    if not battery and name not in ("FS_GCS_ENABLE", "FS_THR_ENABLE"):
+        return False
+    choice = next((catalog_text(str(o["label"])) for o in field["options"] if o["value"] == value), str(value))
+    if battery:
+        number, action, exact = BATT_ACTION[value]
+        action = _(action)
+        b.set(name, number, part.label, f"{label}: {action}", PRIO_FIELD)
+    else:                                         # on/off; what happens is FS_LONG_ACTN, one value for RC and GCS loss
+        exact, action = value in (0, 1), "RTL"
+        b.set(name, float(bool(value)), part.label, f"{label}: {action if value else _('None')}", PRIO_FIELD)
+        if value:
+            b.set("FS_LONG_ACTN", 1, part.label, _("RC or GCS lost for a long time -> RTL (in a VTOL mode: QLAND)"), PRIO_FIELD)
+    if not exact:
+        b.warnings.append(_("{label}: '{field}' = \"{choice}\" does not exist on ArduPlane; {action} is used", label=part.label, field=label, choice=choice, action=action))
+    return True
+
+
 def initial_yaw_acceleration(d: float) -> float:
     """Q_A_ACC_Y_MAX in deg/s/s by propeller diameter: 75 (6"), 67.5 (10"), 45 (20"), 22.5 (30").
     https://ardupilot.org/plane/docs/quadplane-vtol-tuning-process.html"""
@@ -50,7 +83,12 @@ def rule_airframe(b, air, esc) -> dict:
     layout, how, surf = air["lift_layout"], air["transition"], air["surfaces"]
     cls, typ, n = LAYOUT[layout]
     tri = layout == "tri"
-    outs = catalog.parse_motor_list(air.get("lift_outputs", "")) or ([5, 6, 8] if tri else [5 + i for i in range(n)])
+    try:
+        given = catalog.parse_motor_list(air.get("lift_outputs", ""))
+    except ValueError as e:
+        b.errors.append(f"QuadPlane: {e}")
+        given = []
+    outs = given or ([5, 6, 8] if tri else [5 + i for i in range(n)])
     if len(outs) != n:
         b.errors.append(_("QuadPlane: {n} lift motor outputs are needed, {given} given", n=n, given=len(outs)))
 
@@ -142,7 +180,7 @@ def rule_safety(b, comps: dict, opts: dict) -> None:
         b.set("BATT_FS_CRT_ACT", 4, src, _("Critical battery -> QLAND (vertical landing on the spot)"))
     if opts.get("failsafes") and comps["telemetry"]:
         b.set("FS_GCS_ENABL", 1, src, _("Failsafe when the telemetry/GCS link is lost"))
-        b.set("FS_LONG_ACTN", 1, src, _("Long failsafe -> RTL"))
+        b.set("FS_LONG_ACTN", 1, src, _("RC or GCS lost for a long time -> RTL (in a VTOL mode: QLAND)"))
         b.set("MAV_GCS_SYSID", GCS_SYSID, src, _("The GCS failsafe should watch this station ({GCS_SYSID})", GCS_SYSID=GCS_SYSID))
         b.warnings.append(_("GCS failsafe: the vehicle only watches the station with system ID {GCS_SYSID}; if you fly "
                             "with Mission Planner/QGC (255) set MAV_GCS_SYSID to 255.", GCS_SYSID=GCS_SYSID))

@@ -44,7 +44,7 @@ class Settings:
         try:
             data = json.loads(self.path.read_text(encoding="utf-8"))
             ok = isinstance(data, dict) and all(valid(k, v) for k, v in data.items() if k in DEFAULTS)
-        except (OSError, ValueError):
+        except (OSError, ValueError, RecursionError):      # RecursionError: absurdly nested JSON
             data, ok = {}, False
         # all or nothing: a damaged file must not leave a half permissive configuration
         self._values = {**DEFAULTS, **({k: v for k, v in data.items() if k in DEFAULTS} if ok else {})}

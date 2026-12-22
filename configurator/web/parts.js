@@ -287,7 +287,7 @@ export class PartsForm {
       input = `<select id="${id}" ${data}>${v ? "" : `<option value="" selected>${tt("— select port —")}</option>`}${list.map((p) =>
         `<option ${String(p).toUpperCase() === String(v ?? "").toUpperCase() ? "selected" : ""}>${esc(p)}</option>`).join("")}</select>`;
     } else if (f.type === "number") {
-      input = `<span class="unit-wrap"><input type="number" id="${id}" ${data} value="${v ?? ""}" placeholder="${f.default === null ? "—" : ""}"
+      input = `<span class="unit-wrap"><input type="number" id="${id}" ${data} value="${esc(v ?? "")}" placeholder="${f.default === null ? "—" : ""}"
         ${f.min !== undefined ? `min="${f.min}"` : ""} ${f.max !== undefined ? `max="${f.max}"` : ""} step="${f.step ?? "any"}">
         ${f.unit ? `<span class="unit">${esc(f.unit)}</span>` : ""}</span>`;
     } else {
@@ -300,11 +300,11 @@ export class PartsForm {
   motorsHTML(catId, i, motors) {
     const rows = motors.map((m, k) => `<tr>
       <td>M${k + 1}</td>
-      <td><input type="number" step="1" value="${m.angle}" data-motor="${k}" data-mf="angle" data-cat="${catId}" data-i="${i}"></td>
-      <td><input type="number" step="0.05" min="0.05" value="${m.dist ?? 1}" data-motor="${k}" data-mf="dist" data-cat="${catId}" data-i="${i}"></td>
+      <td><input type="number" step="1" value="${esc(m.angle)}" data-motor="${k}" data-mf="angle" data-cat="${catId}" data-i="${i}"></td>
+      <td><input type="number" step="0.05" min="0.05" value="${esc(m.dist ?? 1)}" data-motor="${k}" data-mf="dist" data-cat="${catId}" data-i="${i}"></td>
       <td><select data-motor="${k}" data-mf="dir" data-cat="${catId}" data-i="${i}">
         <option value="ccw" ${m.dir === "ccw" ? "selected" : ""}>CCW ↺</option><option value="cw" ${m.dir === "cw" ? "selected" : ""}>CW ↻</option></select></td>
-      <td><input type="number" step="0.05" min="0" max="1" value="${m.throttle ?? 1}" data-motor="${k}" data-mf="throttle" data-cat="${catId}" data-i="${i}"></td>
+      <td><input type="number" step="0.05" min="0" max="1" value="${esc(m.throttle ?? 1)}" data-motor="${k}" data-mf="throttle" data-cat="${catId}" data-i="${i}"></td>
       <td><button class="ghost small danger" data-motor-del="${k}" data-cat="${catId}" data-i="${i}">×</button></td></tr>`).join("");
     return `<div class="motors">
       <svg data-motors="${catId}:${i}" viewBox="-130 -130 260 260"></svg>
