@@ -409,6 +409,15 @@ def test_takeoff_when_already_armed_in_guided(client, connect):
     assert [m.command for m in v.sent] == [22] and sum(v.clock.slept) == 0
 
 
+@pytest.mark.parametrize("mode", ["RTL", "AUTO", "GUIDED"])
+def test_takeoff_in_the_air_does_not_end_the_rtl(client, connect, mode):
+    """The change to GUIDED would come first and stop the return or the mission; only then would the vehicle refuse the takeoff."""
+    v = connect(mode=mode, armed=True)
+    v.flying = True; v.beat()
+    r = post(client, F + "takeoff", {"alt": 10})
+    assert r.status_code == 409 and "already flying" in r.json()["detail"] and v.sent == []
+
+
 @pytest.mark.parametrize("cmd,sent", [(176, [176]), (400, [176, 400]), (22, [176, 400, 22])])
 @pytest.mark.parametrize("result", [4, None])
 def test_takeoff_stops_at_the_first_failure(client, connect, cmd, sent, result):
@@ -538,8 +547,8 @@ def test_mission_start_does_not_arm_while_parameters_load(client, connect):
     assert post(client, F + "mission/start").status_code == 409 and v.commands(400) == []
 
 
-@pytest.mark.parametrize("total,seq,ok", [(5, 1, True), (5, 4, True), (5, 5, False), (5, 6, False), (5, 0, False), (5, -1, False), (None, 3, True),
-                                          (None, 0, False), (1, 1, False), (2, 1, True)])
+@pytest.mark.parametrize("total,seq,ok", [(5, 1, True), (5, 4, True), (5, 5, True), (5, 6, False), (5, 0, False), (5, -1, False), (None, 3, True),
+                                          (None, 0, False), (1, 1, True), (0, 1, False), (65535, 3, True)])
 def test_target_waypoint(client, connect, total, seq, ok):
     v = connect(mode="AUTO", armed=True)
     if total is not None:
@@ -549,6 +558,20 @@ def test_target_waypoint(client, connect, total, seq, ok):
         assert r.status_code == 200 and [(m.get_type(), m.seq) for m in v.sent] == [("MISSION_SET_CURRENT", seq)]
     else:
         assert refusal(r, 422) and v.sent == []
+
+
+def test_mission_can_start_right_after_writing(client, connect):
+    """The vehicle reports the length of its mission only once a second."""
+    v = connect()
+    FLIGHT.raw["MISSION_CURRENT"] = {"seq": 0, "total": 0}
+    assert post(client, F + "mission/start").status_code == 409 and v.commands(400) == []
+    items = [{"command": 22, "lat": 0, "lon": 0, "alt": 10}, {"command": 16, "lat": HOME[0], "lon": HOME[1], "alt": 10}]
+    assert post(client, F + "mission", {"items": items}).status_code == 200
+    assert FLIGHT.raw["MISSION_CURRENT"]["total"] == 2
+    assert post(client, F + "mission/start").status_code == 200
+    v.armed = False; v.beat()
+    assert client.request("DELETE", F + "mission", headers=seen()).status_code == 200
+    assert post(client, F + "mission/start").status_code == 409
 
 
 def test_target_waypoint_not_confirmed(client, connect):

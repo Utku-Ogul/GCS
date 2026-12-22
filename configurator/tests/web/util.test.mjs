@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { loadPage, reply } from "./helpers.mjs";
+import { HOLD, loadPage, reply } from "./helpers.mjs";
 
 const ID = "0123456789abcdef0123456789abcdef";
 async function open({ answers = [reply({ ok: true })], observer = false, confirm = () => true, storage = {}, session = null, ...rest } = {}) {
@@ -9,7 +9,7 @@ async function open({ answers = [reply({ ok: true })], observer = false, confirm
     fetch: async (url, init) => { calls.push({ url, ...init }); const a = answers[Math.min(calls.length, answers.length) - 1]; if (a instanceof Error) throw a; return a; } } });
   if (observer) page.document.body.dataset.observer = "1";
   if (session) page.window.sessionStorage.setItem("gcs-observer", session);
-  page.window.confirm = (m) => { asked.push(m); return confirm(m); };
+  globalThis.confirm = (m) => { asked.push(m); return confirm(m); };
   const refused = [];
   page.window.addEventListener("gcs-refused", (e) => refused.push(e.detail));
   return { ...page, calls, asked, refused, u: await page.mod("util.js") };
@@ -276,4 +276,42 @@ test("a name whose 40th character is half an emoji does not stop every request",
   const { u, calls } = await open({ storage: { "gcs-name": "x".repeat(39) + "🚁" } });
   await u.api("/api/flight");
   assert.equal(calls.length, 1);
+});
+
+// ------------------------------------------------------------------ questions in the page
+test("a question shows its text as text; answers: OK, Cancel, a typed line", async () => {
+  const { document, u } = await open({ confirm: () => HOLD });
+  globalThis.prompt = () => HOLD;
+  const box = () => document.querySelector("dialog.ask");
+  let p = u.ask("<b>Sure?</b>\nline 2");
+  assert.equal(box().querySelector("p").textContent, "<b>Sure?</b>\nline 2");
+  assert.equal(document.activeElement, box().querySelector(".ghost"), "Enter alone must not agree");
+  box().close("ok"); assert.equal(await p, true); assert.equal(box(), null);
+  p = u.ask("Sure?"); box().querySelector(".ghost").click(); assert.equal(await p, false);
+  p = u.askText("Name", "abc"); assert.equal(box().querySelector("input").value, "abc"); assert.equal(document.activeElement, box().querySelector("input"));
+  box().querySelector("input").value = "x"; box().close("ok"); assert.equal(await p, "x");
+  p = u.askText("Name"); box().close(); assert.equal(await p, null);
+});
+
+// ------------------------------------------------------------------ patch
+test("patch keeps the elements, their focus and what is being typed", async () => {
+  const { document, u } = await open();
+  document.body.innerHTML = "<div id=x></div>"; const x = document.querySelector("#x");
+  const html = (a, b, c) => `<p class="${a}">${a}</p><input value="${b}"><input type="checkbox" ${c ? "checked" : ""}><select><option value="1" ${c ? "" : "selected"}>1</option><option value="2" ${c ? "selected" : ""}>2</option></select>`;
+  u.patch(x, html("one", "1", false));
+  const [p, i, c, s] = x.children, node = p.firstChild;
+  u.patch(x, html("two", "2", true));
+  assert.deepEqual([...x.children], [p, i, c, s]); assert.equal(p.firstChild, node);
+  assert.deepEqual([p.className, p.textContent, i.value, c.checked, s.value], ["two", "two", "2", true, "2"]);
+  i.focus(); i.value = "typing"; u.patch(x, html("two", "3", false));
+  assert.equal(i.value, "typing"); assert.equal(document.activeElement, i); assert.equal(c.checked, false);
+  i.blur(); u.patch(x, html("two", "3", false)); assert.equal(i.value, "3");
+  c.checked = true; u.patch(x, html("two", "3", false)); assert.equal(c.checked, false, "the page decides, not an old click");
+});
+test("patch gives the same result as innerHTML", async () => {
+  const { document, u } = await open();
+  const a = document.createElement("div"), b = document.createElement("div");
+  for (const html of ["", "text", "<b>1</b><i>2</i>", "<i>2</i>", "x<b a=1>y</b>z", "<table><tbody><tr><td>1</td></tr></tbody></table>", "<b c=2></b><!--k-->", "&lt;b&gt;", ""]) {
+    u.patch(a, html); b.innerHTML = html; assert.equal(a.innerHTML, b.innerHTML);
+  }
 });

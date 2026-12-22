@@ -17,8 +17,12 @@ export function initSimulator({ getBuild, error, started }) {
   let on = false, watching = false, runs = 0;
   const build = getBuild || (() => { const b = loadJSON(BUILD_KEY, null) || {}; return { components: b.components || {}, options: b.options || {} }; });
 
+  let shown = "";
   const frame = (html, buttons) => {
-    dlg.innerHTML = `<div class="dlg-body"><h3>${tt("Simulation mode")}</h3><div>${html}</div><div class="dlg-actions"></div></div>`;
+    const key = buttons.map(([label]) => label).join("|");
+    if (dlg.open && key === shown) return void (dlg.querySelector(".dlg-text").innerHTML = html);      // the buttons stay: a click takes longer than a redraw
+    shown = key;
+    dlg.innerHTML = `<div class="dlg-body"><h3>${tt("Simulation mode")}</h3><div class="dlg-text">${html}</div><div class="dlg-actions"></div></div>`;
     for (const [label, fn, cls] of buttons) {
       const b = document.createElement("button");
       b.textContent = label; b.className = cls || "ghost"; b.onclick = fn;

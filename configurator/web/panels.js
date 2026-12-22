@@ -1,6 +1,6 @@
 // Extra panels: camera, status, live graph, servo/relay, gimbal, pre-flight checklist, parameters, calibration
 import { tt } from "./i18n.js";
-import { $, esc, loadJSON, saveJSON } from "./util.js";
+import { $, ask, esc, loadJSON, patch } from "./util.js";
 
 const COLORS = ["#3aa0ff", "#3ecf8e", "#f2b84b", "#ff6b6b", "#c792ff", "#4dd0e1", "#ff9e64", "#e0e0e0"];
 
@@ -100,8 +100,8 @@ export function initPanels(C) {
     if (!ws.isVisible("status")) return;
     const q = $("#status-q").value.trim().toLowerCase();
     const rows = Object.entries(S.status).filter(([k]) => !q || k.toLowerCase().includes(q)).slice(0, 600);
-    $("#status-grid").innerHTML = rows.map(([k, v]) =>
-      `<div><span title="${tt("Click: add to graph")}" data-k="${esc(k)}">${esc(k)}</span><span>${typeof v === "number" ? +v.toFixed(4) : esc(v)}</span></div>`).join("");
+    patch($("#status-grid"), rows.map(([k, v]) =>
+      `<div><span title="${tt("Click: add to graph")}" data-k="${esc(k)}">${esc(k)}</span><span>${typeof v === "number" ? +v.toFixed(4) : esc(v)}</span></div>`).join(""));
   }
   $("#status-q").addEventListener("input", renderStatusGrid);
   $("#status-grid").addEventListener("click", (e) => {
@@ -180,7 +180,7 @@ export function initPanels(C) {
       out.push(`<span>RC${n}</span><div class="bar"><div style="width:${Math.max(0, Math.min(100, (v - 800) / 14))}%;background:var(--ok)"></div></div><span>${v}</span>`);
     }
     if (document.activeElement?.dataset?.servo) return;
-    $("#servo-table").innerHTML = out.join("") || `<span class="help" style="grid-column:1/-1">${tt("No data")}</span>`;
+    patch($("#servo-table"), out.join("") || `<span class="help" style="grid-column:1/-1">${tt("No data")}</span>`);
   }
   $("#servo-table").addEventListener("change", (e) => {
     const n = e.target.dataset.servo; if (!n) return;
@@ -191,8 +191,9 @@ export function initPanels(C) {
     }
     command(183, [Number(n), pwm], `OUT${n} = ${e.target.value}`);
   });
+  const relay = () => { const v = $("#relay-n").value.trim(); return /^\d{1,2}$/.test(v) && Number(v) <= 15 ? Number(v) : null; };      // an empty box is not relay 0
   document.querySelectorAll("[data-relay]").forEach((b) => {
-    b.onclick = () => command(181, [Number($("#relay-n").value), Number(b.dataset.relay)], `${tt("Relay {n}:", { n: $("#relay-n").value })} ${b.dataset.relay === "1" ? tt("on") : tt("off")}`);
+    b.onclick = () => relay() === null ? toast(tt("Enter the number of the relay"), "err") : command(181, [relay(), Number(b.dataset.relay)], `${tt("Relay {n}:", { n: $("#relay-n").value })} ${b.dataset.relay === "1" ? tt("on") : tt("off")}`);
   });
 
   // ================================================================ gimbal
@@ -229,11 +230,11 @@ export function initPanels(C) {
       [tt("Battery ≥ 50%"), t.battery == null || (old && t.battery >= 50) ? null : t.battery >= 50, old ? tt("{value} · {age} s old", { value: bat, age: old.toFixed(0) }) : bat],
       [tt("No PreArm errors"), prearm.length === 0, prearm.length ? prearm[prearm.length - 1].text : tt("none")],
       [tt("Vibration < 30 m/s²"), vib === null ? null : vib < 30, vib === null ? tt("no data") : fmtN(vib, 1)],
-    ];
-    $("#checklist").innerHTML = `<div class="help">${tt("Automatic checks")}</div>` + auto.map(([l, ok, d]) =>
+    ].map((c, i) => (i && !st.connected ? [c[0], null, tt("no data")] : c));        // without a link the last values prove nothing
+    patch($("#checklist"), `<div class="help">${tt("Automatic checks")}</div>` + auto.map(([l, ok, d]) =>
       `<div class="ck"><span class="s ${ok === null ? "warn" : ok ? "ok" : "bad"}">${ok === null ? "?" : ok ? "✓" : "✕"}</span>${esc(l)}<span class="d">${esc(d)}</span></div>`).join("") +
       `<div class="help" style="margin-top:8px">${tt("Manual checks")}</div>` + MANUAL.map((l, i) =>
-      `<label class="ck"><input type="checkbox" data-m="${i}" ${manual[i] ? "checked" : ""}> ${esc(l)}</label>`).join("");
+      `<label class="ck"><input type="checkbox" data-m="${i}" ${manual[i] ? "checked" : ""}> ${esc(l)}</label>`).join(""));
   }
   $("#checklist").addEventListener("change", (e) => {
     const i = e.target.dataset.m; if (i === undefined) return;
@@ -271,7 +272,7 @@ export function initPanels(C) {
     const old = params.find((x) => x.name === name)?.value;
     const raw = e.target.value;
     if (raw.trim() === "" || !Number.isFinite(Number(raw))) { toast(tt("{name}: enter a valid number", { name }), "err"); e.target.value = old; return; }
-    if (!confirm(tt("{name}: {old} → {target}\nWrite to the vehicle?\n(For bulk editing use the PARAMETERS tab at the top.)", { name, old, target: e.target.value }))) {
+    if (!await ask(tt("{name}: {old} → {target}\nWrite to the vehicle?\n(For bulk editing use the PARAMETERS tab at the top.)", { name, old, target: e.target.value }))) {
       e.target.value = old; e.target.classList.remove("dirty"); return;
     }
     const r = await act(() => api("/api/vehicle/param", { method: "POST", body: { name, value: Number(e.target.value) } }), tt("{name} written", { name }));

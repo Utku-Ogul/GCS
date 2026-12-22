@@ -68,6 +68,7 @@ class WireVehicle:
         self.store = lambda mt, items: items           # how the vehicle stores an uploaded list
         self.take_param = lambda name, value: value    # what the vehicle makes of a written value
         self.obey_mode = True
+        self.flying = False
         self.on_message = None
         self._up = None
         self._rx = M.MAVLink(None)
@@ -96,7 +97,7 @@ class WireVehicle:
 
     def beat(self):
         base = M.MAV_MODE_FLAG_CUSTOM_MODE_ENABLED | (M.MAV_MODE_FLAG_SAFETY_ARMED if self.armed else 0)
-        self.reply("heartbeat", self.type, M.MAV_AUTOPILOT_ARDUPILOTMEGA, base, self.mode, 4)
+        self.reply("heartbeat", self.type, M.MAV_AUTOPILOT_ARDUPILOTMEGA, base, self.mode, 4 if self.flying else 3)
 
     def position(self, lat=HOME[0], lon=HOME[1], alt=0.0):
         self.reply("global_position_int", 1000, round(lat * 1e7), round(lon * 1e7), round((938 + alt) * 1000), round(alt * 1000), 0, 0, 0, 0)

@@ -1,7 +1,7 @@
 // Who is in control: one browser controls the vehicle, others wait here until control is handed over or free.
 // The same page opened through the observer door (another port) is read only and asks for the access code instead.
 import { tt } from "./i18n.js";
-import { $, api, esc, loadJSON, saveJSON, OBSERVER, setObserverSession, operatorName } from "./util.js";
+import { $, api, esc, loadJSON, saveJSON, OBSERVER, setObserverSession, operatorName, tell } from "./util.js";
 
 const NAME_KEY = "gcs-name";
 const box = document.createElement("div");
@@ -34,7 +34,7 @@ function render() {
 box.addEventListener("change", (e) => { if (e.target.id === "gate-name") setName(e.target.value); });
 box.addEventListener("click", async (e) => {
   if (e.target.id !== "gate-take") return;
-  try { await api("/api/operator/take", { method: "POST", body: {} }); } catch (err) { alert(err.message); }
+  try { await api("/api/operator/take", { method: "POST", body: {} }); } catch (err) { tell(err.message); }
   refresh();
 });
 

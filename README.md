@@ -90,6 +90,10 @@ Warnings of the vehicle appear on the screen as they arrive.
 
 In the picture at the top, the simulated copter is flying the mission from step 6.
 
+**Overlapping panels:** drag any edge or corner of a panel to resize it. A click brings a panel to the front, unless **⋮ > Layer** keeps
+it always on top or always at the bottom; **One layer up / down** orders the pinned panels among each other.
+For the field, **Layout > Lock the layout** keeps every panel in its place; a panel closed by mistake comes back with **Undo**.
+
 **Two monitors:** press **⧉** in the title of a panel to open it in a window of its own and drag that window to the other monitor. With
 **⋮ > Add to the shared separate window** you collect several panels in one window. **⛶** fills the monitor, **↩** brings the panel back. The
 separate windows work like the main screen, commands included, and close together with it. If the browser blocks the window, allow pop-ups for

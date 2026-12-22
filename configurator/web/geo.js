@@ -2,7 +2,7 @@
 // Shapes: inclusion/exclusion polygon, inclusion/exclusion circle, fence return point; rally points (with altitude).
 // Exchanged with the vehicle through the FENCE (1) and RALLY (2) types of the MAVLink mission protocol.
 import { tt } from "./i18n.js";
-import { $, esc, loadJSON, saveJSON } from "./util.js";
+import { $, ask, esc, loadJSON, saveJSON } from "./util.js";
 import { label as uLabel, fmtU, toSI, fmtDist } from "./units.js";
 
 const CMD = { RET: 5000, POLY_IN: 5001, POLY_OUT: 5002, CIRC_IN: 5003, CIRC_OUT: 5004, RALLY: 5100 };
@@ -198,8 +198,8 @@ export function initGeo(C) {
     if (ra !== undefined) G.rally[Number(ra)].alt = v;
     save(); render();
   });
-  $("#geo-clear").onclick = () => {
-    if ((G.fence.length || G.rally.length) && !confirm(tt("Clear the fence and rally points in the plan? (Those on the vehicle are not deleted; to delete them use 'Write to vehicle' afterwards.)"))) return;
+  $("#geo-clear").onclick = async () => {
+    if ((G.fence.length || G.rally.length) && !await ask(tt("Clear the fence and rally points in the plan? (Those on the vehicle are not deleted; to delete them use 'Write to vehicle' afterwards.)"))) return;
     G.fence = []; G.rally = []; save(); render();
   };
 
@@ -213,7 +213,7 @@ export function initGeo(C) {
   });
   $("#geo-write").onclick = () => act(async () => {
     const fence = toFenceItems(G.fence), rally = G.rally.map((r) => ({ command: CMD.RALLY, lat: r.lat, lon: r.lon, alt: r.alt, p1: 0 }));
-    if (!confirm(tt("To be written to the vehicle:\n• {fence} fence shapes ({fence2} items)\n• {rally} rally points\n\nEmpty lists are DELETED on the vehicle. Continue?", { fence: G.fence.length, fence2: fence.length, rally: G.rally.length }))) return tt("Cancelled");
+    if (!await ask(tt("To be written to the vehicle:\n• {fence} fence shapes ({fence2} items)\n• {rally} rally points\n\nEmpty lists are DELETED on the vehicle. Continue?", { fence: G.fence.length, fence2: fence.length, rally: G.rally.length }))) throw new Error(tt("Cancelled"));
     const a = await api("/api/flight/fence", { method: "POST", body: { items: fence }, timeout: 60000 });
     const b = await api("/api/flight/rally", { method: "POST", body: { items: rally }, timeout: 60000 });
     if (a.verified === false || b.verified === false) throw new Error(tt("Written, but what was read back from the vehicle is different — read again and check"));
@@ -252,7 +252,7 @@ export function initGeo(C) {
       ${field("FENCE_RADIUS", "dist", tt("Circle radius"))}${field("FENCE_ALT_MAX", "alt", tt("Max altitude"))}${field("FENCE_ALT_MIN", "alt", tt("Min altitude"))}${field("FENCE_MARGIN", "dist", tt("Margin"))}
       <button class="primary small wide" id="geo-params-write">${tt("Write fence settings")}</button>`;
   }
-  $("#geo-params").addEventListener("click", (e) => {
+  $("#geo-params").addEventListener("click", async (e) => {
     if (e.target.id !== "geo-params-write") return;
     const box = $("#geo-params"), want = {};
     want.FENCE_ENABLE = box.querySelector('[data-fp="FENCE_ENABLE"]').checked ? 1 : 0;
@@ -267,7 +267,7 @@ export function initGeo(C) {
     if (!changes.length) return toast(tt("No changes"), "ok");
     if (want.FENCE_ENABLE && (want.FENCE_TYPE & 4) && !G.fence.some((s) => s.type !== "return"))
       toast(tt("Warning: the polygon/circle fence type is on, but if no shape is written to the vehicle only the other types work"), "err");
-    if (!confirm(`${tt("Fence settings to be written:\n\n")}${changes.map(([n, v]) => `${n}: ${+P.params[n].toFixed(2)} → ${+v.toFixed(2)}`).join("\n")}${tt("\n\nDo you confirm?")}`)) return;
+    if (!await ask(`${tt("Fence settings to be written:\n\n")}${changes.map(([n, v]) => `${n}: ${+P.params[n].toFixed(2)} → ${+v.toFixed(2)}`).join("\n")}${tt("\n\nDo you confirm?")}`)) return;
     act(async () => {
       for (const [name, value] of changes) { const r = await api("/api/vehicle/param", { method: "POST", body: { name, value } }); P.params[name] = r.value; }
       renderParams();

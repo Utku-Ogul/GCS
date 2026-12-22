@@ -1,7 +1,7 @@
 // Mission planning (counterpart of Mission Planner's "Flight Plan"): add/select/drag/insert WPs, all commands,
 // altitude reference, survey grid, .waypoints files, read/write from/to the vehicle, target WP in flight.
 import { tt } from "./i18n.js";
-import { $, esc, loadJSON, saveJSON } from "./util.js";
+import { $, ask, askText, esc, loadJSON, saveJSON } from "./util.js";
 import { U, label as uLabel, fmtU, fmtDist, readSI, toDisp, toSI } from "./units.js";
 
 const FRAME_NAME = { 3: tt("Relative"), 10: tt("Terrain"), 0: "MSL" };
@@ -45,7 +45,20 @@ export function initPlan(C) {
 
   const hasPos = (it) => P.commands[it.command]?.pos ?? true;
   const posItems = () => P.items.map((it, i) => [it, i]).filter(([it]) => hasPos(it) && (it.lat || it.lon));
-  const save = () => { if (!saveJSON("gcs-plan", P.items)) C.toast?.(tt("The plan could NOT BE SAVED in the browser (storage full?) — save it to a file"), "err"); };
+  const store = () => { if (!saveJSON("gcs-plan", P.items)) C.toast?.(tt("The plan could NOT BE SAVED in the browser (storage full?) — save it to a file"), "err"); };
+  // Undo: the plan before each change
+  const undo = [];
+  let current = JSON.stringify(P.items);
+  function save() {
+    const now = JSON.stringify(P.items);
+    if (now !== current) { undo.push(current); if (undo.length > 100) undo.shift(); current = now; }
+    store();
+  }
+  function undoLast() {
+    if (!undo.length) return;
+    current = undo.pop(); P.items = JSON.parse(current); P.sel = Math.min(P.sel, P.items.length - 1);
+    store(); render();
+  }
   const newItem = (ll, command = 16) => ({
     command, frame: Number($("#def-frame").value), p1: 0, p2: 0, p3: 0, p4: 0,
     lat: ll ? ll.lat : 0, lon: ll ? ll.lng : 0, alt: readSI($("#def-alt")) || 30,
@@ -79,12 +92,13 @@ export function initPlan(C) {
   window.addEventListener("storage", (e) => {
     if (e.key !== "gcs-plan") return;
     P.items = cleanPlan(loadJSON("gcs-plan", []));
+    current = JSON.stringify(P.items); undo.length = 0;       // the steps belong to the other window
     P.sel = Math.min(P.sel, P.items.length - 1);
     render();
   });
 
-  function addAt(ll, command) {
-    const it = newItem(ll, command ?? ($("#def-spline").checked ? 82 : 16));
+  function addAt(ll, command, patch = {}) {
+    const it = { ...newItem(ll, command ?? ($("#def-spline").checked ? 82 : 16)), ...patch };
     if ($("#ins-after").checked && P.sel >= 0) { reorder(() => P.items.splice(P.sel + 1, 0, it)); P.sel += 1; }
     else { P.items.push(it); P.sel = P.items.length - 1; }
     save(); render();
@@ -106,6 +120,7 @@ export function initPlan(C) {
   }
 
   function drawMap() {
+    if (P.dragging) return drawLines();      // a new marker under the finger would end the drag
     layer.clearLayers();
     const pts = [];
     const h = S.st?.home;
@@ -131,8 +146,9 @@ export function initPlan(C) {
       const m = L.marker(ll, { draggable: edit, icon: iconFor(it, i), zIndexOffset: P.sel === i ? 500 : 0 }).addTo(layer);
       m.bindTooltip(`${i + 1}: ${P.commands[it.command]?.name || it.command} · ${fmtU("alt", it.alt, 0)} ${uLabel("alt")} ${FRAME_NAME[it.frame] ?? ""}`, { direction: "top" });
       m.on("click", (ev) => { L.DomEvent.stop(ev); select(i); });
+      m.on("dragstart", () => { P.dragging = true; });
       m.on("drag", (ev) => { const p = ev.target.getLatLng(); it.lat = p.lat; it.lon = p.lng; drawLines(); });
-      m.on("dragend", () => { save(); render(); });
+      m.on("dragend", () => { P.dragging = false; save(); render(); });
       if ([18, 19, 17].includes(Number(it.command)) && it.p3) {
         L.circle(ll, { radius: Math.abs(it.p3), color: "#f2b84b", weight: 1, fill: false }).addTo(layer);
       }
@@ -221,6 +237,7 @@ export function initPlan(C) {
       <span>${tt("WP speed")}</span><span>${fmtU("speed", spd)} ${uLabel("speed")}${P.wpSpeed ? "" : ` ${tt("(default)")}`}</span>
       <span>${tt("Highest")}</span><span>${fmtU("alt", maxAlt, 0)} ${uLabel("alt")}</span>` +
       (warnAlt > 0 ? `<span>${tt("Below warning")}</span><span style="color:${nLow ? "var(--err)" : "inherit"}">${tt("{n} points", { n: nLow })} &lt; ${fmtU("alt", warnAlt, 0)} ${uLabel("alt")}</span>` : "");
+    $("#btn-wp-undo").disabled = !undo.length;
     drawProfile(lg);
     updateWpSelect();
   }
@@ -298,6 +315,9 @@ export function initPlan(C) {
   });
   document.addEventListener("keydown", (e) => {
     // shortcuts must not work while a dialog is open or a button has focus; Backspace never deletes (#15)
+    if (C.isPlanView() && (e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === "z" && !e.target.closest("input,textarea,dialog") && !document.querySelector("dialog[open]")) {
+      e.preventDefault(); return undoLast();
+    }
     if (!C.isPlanView() || e.target.closest("input,select,textarea,button,dialog") || document.querySelector("dialog[open]")) return;
     if (e.key === "Delete" && P.sel >= 0) { remove(P.sel); save(); render(); }
     if (e.key === "ArrowDown" && P.sel < P.items.length - 1) select(P.sel + 1, true);
@@ -329,7 +349,8 @@ export function initPlan(C) {
     });
     save(); render();
   };
-  $("#btn-wp-clear").onclick = () => { if (!P.items.length || confirm(tt("Clear the plan?"))) { P.items = []; P.sel = -1; save(); render(); } };
+  $("#btn-wp-undo").onclick = undoLast;
+  $("#btn-wp-clear").onclick = async () => { if (!P.items.length || await ask(tt("Clear the plan?"))) { P.items = []; P.sel = -1; save(); render(); } };
   $("#btn-wp-read").onclick = () => act(async () => {
     const r = await api("/api/flight/mission", { timeout: 120000 });
     P.items = r.result.items.map((x) => withFrame({ command: x.command, frame: x.frame, p1: x.p1, p2: x.p2, p3: x.p3, p4: x.p4, lat: x.lat, lon: x.lon, alt: x.alt }));
@@ -349,8 +370,8 @@ export function initPlan(C) {
     if (P.items[0].command != 22) notes.push(tt("the mission does not start with TAKEOFF (needed for AUTO from the ground)"));
     return `${tt("{result} mission items written to the vehicle and verified", { result: r.result })}${notes.length ? ` ${tt("— Warning:")} ${notes.join(" · ")}` : ""}`;
   });
-  $("#btn-wp-clear-veh").onclick = () => {
-    if (confirm(tt("Delete the mission on the vehicle?"))) act(() => api("/api/flight/mission", { method: "DELETE" }), tt("Mission on the vehicle deleted"));
+  $("#btn-wp-clear-veh").onclick = async () => {
+    if (await ask(tt("Delete the mission on the vehicle?"))) act(() => api("/api/flight/mission", { method: "DELETE" }), tt("Mission on the vehicle deleted"));
   };
 
   // ---------------------------------------------------------------- file (.waypoints, QGC WPL 110)
@@ -412,21 +433,25 @@ export function initPlan(C) {
       ["measure", tt("📏 Measure distance (from here)")], ["clear", tt("✕ Clear plan")],
     ];
     const html = opts.map(([a, l]) => `<button data-a="${a}">${l}</button>`).join("");
-    const run = (a) => {
-      const at = (cmd, patch = {}) => { addAt(ll, cmd); Object.assign(P.items[P.sel], patch); save(); render(); };
+    const run = async (a) => {
+      const at = (cmd, patch) => addAt(ll, cmd, patch);
       if (a === "wp") at(16);
       if (a === "spline") at(82);
       if (a === "loiter_unlim") at(17);
-      if (a === "loiter_turns") { const n = Number(prompt(tt("How many turns?"), "3")); if (n > 0) at(18, { p1: n }); }
-      if (a === "loiter_time") { const n = Number(prompt(tt("How many seconds?"), "30")); if (n > 0) at(19, { p1: n }); }
+      if (a === "loiter_turns") { const n = Number(await askText(tt("How many turns?"), "3")); if (n > 0) at(18, { p1: n }); }
+      if (a === "loiter_time") { const n = Number(await askText(tt("How many seconds?"), "30")); if (n > 0) at(19, { p1: n }); }
       if (a === "land") at(21, { alt: 0 });
       if (a === "roi") at(201);
       if (a === "takeoff") $("#btn-wp-takeoff").click();
       if (a === "rtl") $("#btn-wp-rtl").click();
       if (a === "jump") {
-        const to = Number(prompt(tt("Jump to which point? (1–{items})", { items: P.items.length }), "1"));
+        const target = await askText(tt("Jump to which point? (1–{items})", { items: P.items.length }), "1");
+        if (target === null) return;
+        const to = Number(target);
         if (!(Number.isInteger(to) && to >= 1 && to <= P.items.length)) return toast(tt("Invalid point number"), "err");
-        const rep = Number(prompt(tt("How many times to repeat? (-1 = forever)"), "1")?.trim() || NaN);      // Cancel is not 0
+        const times = await askText(tt("How many times to repeat? (-1 = forever)"), "1");
+        if (times === null) return;
+        const rep = Number(times.trim() || NaN);      // an empty box is not 0
         if (!Number.isInteger(rep) || rep < -1) return toast(tt("Invalid repeat count"), "err");
         P.items.push({ ...newItem(null, 177), lat: 0, lon: 0, alt: 0, p1: to, p2: rep }); P.sel = P.items.length - 1; save(); render();
       }

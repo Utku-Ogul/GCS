@@ -14,7 +14,7 @@ const has = (c, t) => c.texts.find((x) => (t instanceof RegExp ? t.test(x.text) 
 
 describe("HUD", () => {
   before(async () => { F = await openFly(); });
-  for (const [over, text, color] of [[{ armed: true }, "ARMED", RED], [{ armed: false }, "DISARMED", GREEN], [{ connected: false }, "NO CONNECTION", GREEN], [{ mode: "RTL" }, "RTL", WHITE], [{ mode: null }, "—", WHITE]]) {
+  for (const [over, text, color] of [[{ armed: true }, "ARMED", RED], [{ armed: false }, "DISARMED", GREEN], [{ connected: false }, "NO CONNECTION", RED], [{ mode: "RTL" }, "RTL", WHITE], [{ mode: null }, "—", WHITE]]) {
     test(`${JSON.stringify(over)} shows ${text}`, async () => assert.equal(has(await hud(over), text)?.color, color));
   }
   for (const [b, warn, color] of [[100, false, WHITE], [25, false, WHITE], [24, false, RED], [20, false, RED], [19, true, RED], [0, true, RED], [null, false, WHITE]]) {
@@ -135,14 +135,14 @@ describe("quick gauges", () => {
   test("negative altitude keeps its sign", async () => { await F.show(state({}, { alt: -2.5 })); assert.equal(cell(0)[0], "-2.5m"); });
   test("names are text, not HTML", () => { assert.equal(F.$("#quick b"), null); assert.match(F.text("#quick"), /X\.<b>y<\/b>/); });
   test("changing, refusing and removing a field", async () => {
-    const dbl = (i) => F.fire(F.$(`#quick .q[data-i="${i}"]`), "dblclick");
-    F.dialogs.prompt = "throttle"; dbl(0);
+    const dbl = async (i) => { F.fire(F.$(`#quick .q[data-i="${i}"]`), "dblclick"); await advance(0); };
+    F.dialogs.prompt = "throttle"; await dbl(0);
     assert.equal(cell(0)[0], "45%");
-    F.dialogs.prompt = "nonsense"; dbl(0);
+    F.dialogs.prompt = "nonsense"; await dbl(0);
     assert.deepEqual([F.toast().cls, cell(0)[0]], ["toast err", "45%"]);
-    F.dialogs.prompt = null; dbl(0);
+    F.dialogs.prompt = null; await dbl(0);
     assert.equal(cell(0)[0], "45%");
-    F.dialogs.prompt = " "; dbl(0);
+    F.dialogs.prompt = " "; await dbl(0);
     assert.equal(cell(0)[0], "5.0m/s");
     assert.equal(JSON.parse(F.window.localStorage.getItem("gcs-quick")).length, 9);
   });
@@ -308,6 +308,12 @@ describe("damaged saved data does not stop the flight screen", () => {
 
 describe("tabs and layouts", () => {
   beforeEach(async () => { F = await openFly(); });
+  test("an address typed into the open page changes the screen", () => {
+    const go = (h) => { F.window.history.replaceState(null, "", h || F.window.location.pathname); F.window.dispatchEvent(new F.window.Event("hashchange")); };
+    go("#rc"); assert.equal(F.$("#ws").classList.contains("rc-mode"), true);
+    go("#nonsense"); assert.equal(F.$("#ws").classList.contains("rc-mode"), true);
+    go(""); assert.equal(F.$("#ws").className.includes("-mode"), false);
+  });
   for (const v of ["plan", "params", "rc", "logs"]) {
     test(`${v} tab and back`, async () => {
       await F.click(`[data-view="${v}"]`);

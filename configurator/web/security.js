@@ -1,6 +1,6 @@
 // Settings > Security: each protection is a separate switch. Also the MAVLink2 key, the operator and the observers.
 import { tt } from "./i18n.js";
-import { $, api, esc } from "./util.js";
+import { $, api, askText, esc } from "./util.js";
 import { operator } from "./operator.js";
 
 const SWITCHES = () => [
@@ -117,7 +117,7 @@ export function initSecurity({ S, toast, act }) {
       if (d.kick) { await act(() => api("/api/observers/remove", { method: "POST", body: { id: d.kick } }), tt("Observer removed")); live(); }
       if (d.sg === "off") signing({ enable: false }, tt("Signing turned off"));
       if (d.sg === "show") {
-        try { const r = await api("/api/vehicle/signing/export", { method: "POST", body: {} }); prompt(tt("Signing key of this vehicle (64 hex digits). Keep it secret:"), r.key); }
+        try { const r = await api("/api/vehicle/signing/export", { method: "POST", body: {} }); await askText(tt("Signing key of this vehicle (64 hex digits). Keep it secret:"), r.key); }
         catch (err) { toast(err.message, "err"); }
       }
     };

@@ -186,6 +186,8 @@ class Vehicle:
         self._stop = threading.Event()
         self._cv = threading.Condition()
         self._op_lock = threading.Lock()      # one parameter operation at a time
+        self._connect_lock = threading.RLock()     # one connection attempt at a time
+        self._attempt = 0                     # number of the latest connect/disconnect: an older attempt gives up
         self.reset_state()
         self.jobs: dict[str, WriteJob] = {}
         self.hooks: list = []
@@ -379,9 +381,32 @@ class Vehicle:
         self.signing_key_stored = False
 
     # ------------------------------------------------------------- connection
-    def connect(self, url: str, baud: int = 115200, timeout: float = 10.0) -> None:
-        self.disconnect()
-        self.reset_state()
+    def _new_attempt(self, wanted=None) -> int:
+        with self._cv:
+            if wanted is not None and not wanted():
+                raise VehicleError(_("The connection was closed or changed meanwhile, stopped"))
+            self._attempt += 1
+            self._cv.notify_all()
+            return self._attempt
+
+    def connect(self, url: str, baud: int = 115200, timeout: float = 10.0, wanted=None, forget=None):
+        """The latest request counts: a newer connect or a disconnect ends this one. wanted(): asked before anything is closed.
+        forget(): called between the old and the new link, so nothing of the old vehicle is left."""
+        mine = self._new_attempt(wanted)
+        with self._connect_lock:
+            self._check_attempt(mine)
+            self._close()
+            self.reset_state()
+            if forget:
+                forget()
+            self._connect(url, baud, timeout, mine)
+            return self.conn
+
+    def _check_attempt(self, mine: int) -> None:
+        if self._attempt != mine:
+            raise VehicleError(_("The connection was closed or changed meanwhile, stopped"))
+
+    def _connect(self, url: str, baud: int, timeout: float, mine: int) -> None:
         self.url = url
         try:
             self.conn = link.open_link(url, baud)
@@ -395,13 +420,17 @@ class Vehicle:
                 return send(*a, **kw)
         self.conn.mav.send = locked_send
         self.recorder.start()
-        self._stop.clear()
-        self._beat = threading.Thread(target=self._heartbeat_loop, args=(self.conn,), name="mavlink-heartbeat", daemon=True)
+        self._stop = threading.Event()        # one per connection: a reader that is slow to end must not go on with the next link
+        self._beat = threading.Thread(target=self._heartbeat_loop, args=(self.conn, self._stop), name="mavlink-heartbeat", daemon=True)
         self._beat.start()
-        self._reader = threading.Thread(target=self._read_loop, name="mavlink-reader", daemon=True)
+        self._reader = threading.Thread(target=self._read_loop, args=(self.conn, self._stop), name="mavlink-reader", daemon=True)
         self._reader.start()
-        if not self._wait(lambda: self.target_system != 0, timeout):
-            self.disconnect()
+        found = self._wait(lambda: self.target_system != 0 or self._attempt != mine, timeout)
+        if self._attempt != mine:
+            self._close()
+            self._check_attempt(mine)
+        if not found:
+            self._close()
             if self.local_only_hint(url):
                 raise VehicleError(_("{url}: no autopilot heartbeat within {timeout:.0f} s. Only packets from this computer are accepted; for a "
                                      "vehicle on the network turn off \"Only this computer\" in Settings > Security", url=url, timeout=timeout))
@@ -409,6 +438,9 @@ class Vehicle:
         if not self._adopt_pending():
             self._apply_signing()
         self._request_version()
+        if self._attempt != mine:
+            self._close()
+            self._check_attempt(mine)
 
     @staticmethod
     def local_only_hint(url: str) -> bool:
@@ -416,6 +448,13 @@ class Vehicle:
         return url.startswith(("udpin:", "udp:")) and SETTINGS.get("local_only")
 
     def disconnect(self) -> None:
+        self._new_attempt()
+        if threading.current_thread() is self._reader:       # it holds the lock that a running connect() waits for
+            return self._close()
+        with self._connect_lock:
+            self._close()
+
+    def _close(self) -> None:
         self._stop.set()
         if self._reader and self._reader is not threading.current_thread():
             self._reader.join(timeout=2)
@@ -441,11 +480,12 @@ class Vehicle:
                 self._cv.wait(left)
         return True
 
-    def _heartbeat_loop(self, conn) -> None:
+    def _heartbeat_loop(self, conn, stop=None) -> None:
         """GCS heartbeat once per second, in its own thread so that incoming traffic cannot delay it. It is sent only while an
         operator screen is watching: if the browser closes or the network drops it stops, and the GCS failsafe on the vehicle
         (FS_GCS_ENABLE) can act."""
         from .safety import PRESENCE
+        stop = stop or self._stop
         while True:
             if PRESENCE.active() or self.always_heartbeat:
                 try:
@@ -455,16 +495,18 @@ class Vehicle:
                 pause = 1.0
             else:
                 pause = 0.1
-            if self._stop.wait(pause) or self.conn is not conn:
+            if stop.wait(pause) or self.conn is not conn:
                 return
 
-    def _read_loop(self) -> None:
-        while not self._stop.is_set():
+    def _read_loop(self, conn, stop) -> None:
+        while not stop.is_set():
             try:
-                msg = self.conn.recv_match(blocking=True, timeout=0.3)
+                msg = conn.recv_match(blocking=True, timeout=0.3)
             except Exception:
-                time.sleep(0.2)
+                stop.wait(0.2)
                 continue
+            if stop.is_set():
+                return
             if msg is None or msg.get_type() == "BAD_DATA":
                 continue
             self.recorder.put(bytes(msg.get_msgbuf()))
@@ -527,7 +569,8 @@ class Vehicle:
             self.target_system, self.target_component,
             mavutil.mavlink.MAV_CMD_REQUEST_MESSAGE, 0,
             mavutil.mavlink.MAVLINK_MSG_ID_AUTOPILOT_VERSION, 0, 0, 0, 0, 0, 0)
-        self._wait(lambda: self.fw_version is not None, 3)
+        mine = self._attempt
+        self._wait(lambda: self.fw_version is not None or self._attempt != mine, 3)
 
     def _same_link(self, conn) -> None:
         """A long operation belongs to one connection: it must not go on with the next vehicle."""

@@ -1,6 +1,6 @@
 // LOGS tab (Mission Planner "DataFlash Logs"): list, download, summarise and erase the .bin logs on the vehicle.
 import { tt } from "./i18n.js";
-import { $, esc } from "./util.js";
+import { $, ask, esc } from "./util.js";
 
 const fmtSize = (b) => b >= 1048576 ? `${(b / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`;
 const fmtDur = (sec) => {          // rounded once, before it is split
@@ -83,7 +83,7 @@ export function initLogs(C) {
     if (!ids.length) return;
     const total = L.list.filter((e) => L.sel.has(e.id)).reduce((a, e) => a + e.size, 0);
     const r = estRate();
-    if (r && total / r > 600 && !confirm(tt("The selected logs are {total}; over this link it takes about {r}. Continue?", { total: fmtSize(total), r: fmtDur(total / r) }))) return;
+    if (r && total / r > 600 && !await ask(tt("The selected logs are {total}; over this link it takes about {r}. Continue?", { total: fmtSize(total), r: fmtDur(total / r) }))) return;
     L.busy = true; info();
     $("#lg-progress").classList.remove("hidden"); $("#lg-cancel").classList.remove("hidden");
     try {
@@ -118,7 +118,7 @@ export function initLogs(C) {
   $("#lg-cancel").onclick = () => api("/api/vehicle/logs/cancel", { method: "POST" }).catch((e) => toast(e.message, "err"));
   $("#lg-files-reload").onclick = loadFiles;
   $("#lg-erase").onclick = async () => {
-    if (!confirm(tt("ALL {list} logs on the vehicle will be permanently erased. This cannot be undone.\n\nHave you downloaded the important ones? Erase?", { list: L.list.length }))) return;
+    if (!await ask(tt("ALL {list} logs on the vehicle will be permanently erased. This cannot be undone.\n\nHave you downloaded the important ones? Erase?", { list: L.list.length }))) return;
     L.busy = true; info();
     try {
       const r = await api("/api/vehicle/logs/erase", { method: "POST", body: { confirm: true }, timeout: 60000 });

@@ -204,7 +204,7 @@ def test_mission_change_during_auto_needs_confirm(client, monkeypatch):
 
 
 # ------------------------------------------------------------------ gcs: set_current_wp_out_of_range
-@pytest.mark.parametrize("seq,code", [(0, 422), (-1, 422), (5, 422), (99, 422), (3, 200)])
+@pytest.mark.parametrize("seq,code", [(0, 422), (-1, 422), (6, 422), (99, 422), (3, 200), (5, 200)])
 def test_set_current_bounds(client, seq, code):
     with fake_vehicle(mission_total=5) as mav:
         assert post(client, "/api/flight/mission/current", {"seq": seq}).status_code == code

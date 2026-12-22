@@ -3,15 +3,16 @@
 import { N_, tt } from "./i18n.js";
 import { esc, loadJSON, saveJSON } from "./util.js";
 
-const KEY = "gcs-fly-layout-v1";
+const KEY = "gcs-fly-layout-v1", LOCK_KEY = "gcs-layout-lock";
 const SNAP = 16;          // edge snapping distance (px)
 const $src = () => document.getElementById("panel-src");      // panels that are in no window
 const MIN_W = 160, MIN_H = 90;
+const CLICK = 6;          // px: a shorter movement of the full-screen panel is a click, not a drag
 
 export const PRESETS = {
   [N_("Main map")]: {
     map: { mode: "bg" },
-    hud: { x: .01, y: .02, w: .28, h: .36, op: 1 },
+    hud: { x: .01, y: .02, w: .28, h: .36, op: 1, pin: 1 },
     quick: { x: .01, y: .40, w: .28, h: .30, op: .92 },
     actions: { x: .01, y: .72, w: .28, h: .26, op: .92 },
     camera: { x: .70, y: .02, w: .29, h: .30, op: 1 },
@@ -19,7 +20,7 @@ export const PRESETS = {
   },
   [N_("Main camera")]: {
     camera: { mode: "bg" },
-    hud: { x: .30, y: .15, w: .40, h: .55, op: 1, clear: true },
+    hud: { x: .30, y: .15, w: .40, h: .55, op: 1, clear: true, pin: 1 },
     map: { x: .74, y: .66, w: .25, h: .32, op: .95 },
     quick: { x: .01, y: .02, w: .26, h: .26, op: .75, clear: true },
     actions: { x: .01, y: .72, w: .28, h: .26, op: .85 },
@@ -27,7 +28,7 @@ export const PRESETS = {
   },
   [N_("Side by side")]: {
     map: { x: .30, y: 0, w: .70, h: 1, op: 1 },
-    hud: { x: 0, y: 0, w: .30, h: .42, op: 1 },
+    hud: { x: 0, y: 0, w: .30, h: .42, op: 1, pin: 1 },
     quick: { x: 0, y: .42, w: .30, h: .30, op: 1 },
     actions: { x: 0, y: .72, w: .30, h: .28, op: 1 },
     camera: { x: .74, y: .01, w: .25, h: .28, op: 1, hidden: true },
@@ -43,10 +44,12 @@ export class Workspace {
     this.key = popup ? `${KEY}-${popup}` : KEY;
     this.out = {};                 // {panel: window} of the panels that are in a separate window now
     this.windows = null;           // set by windows.js
+    this.notify = null;            // (text, undo): tells the operator about a panel that went away
+    this.locked = !popup && loadJSON(LOCK_KEY, false) === true;
+    host.classList.toggle("locked", this.locked);
     this.defs = defs;
     this.onChange = onChange || (() => {});
     this.layout = this.load();
-    this.z = 10;
     this.wins = {};
     if (!popup) for (const [id, d] of Object.entries(defs)) this.build(id, d);
     this.apply();
@@ -61,7 +64,7 @@ export class Workspace {
       const saved = loadJSON(this.key, null);
       if (saved && typeof saved === "object" && !Array.isArray(saved)) {          // only valid window entries (#8)
         const good = Object.fromEntries(Object.entries(saved).filter(([, c]) => c && typeof c === "object" && !Array.isArray(c)
-          && ["x", "y", "w", "h", "op"].every((k) => c[k] === undefined || Number.isFinite(c[k]))));
+          && ["x", "y", "w", "h", "op", "z", "pin"].every((k) => c[k] === undefined || Number.isFinite(c[k]))));
         return this.popup ? good : { ...structuredClone(PRESETS["Main map"]), ...good };
       }
     } catch {}
@@ -70,6 +73,20 @@ export class Workspace {
   }
 
   save() { saveJSON(this.key, this.layout); }
+
+  /** Locked: no panel can be moved, resized, closed or brought to the front by a click */
+  setLock(on) {
+    this.locked = on; saveJSON(LOCK_KEY, on);
+    this.host.classList.toggle("locked", on);
+    this.host.querySelectorAll(".wmenu").forEach((m) => m.remove());
+  }
+
+  /** Runs a change of the layout; the operator can take it back. also: called after an undo */
+  undoable(text, change, also) {
+    const before = structuredClone(this.layout);
+    change();
+    this.notify?.(text, () => { this.layout = before; this.save(); this.apply(); this.host.dispatchEvent(new CustomEvent("layout")); also?.(); });
+  }
 
   // -------------------------------------------------------------- separate windows
   /** Main screen: these panels are shown elsewhere */
@@ -115,7 +132,7 @@ export class Workspace {
     w.className = "win";
     w.dataset.id = id;
     w.innerHTML = `<div class="whead">
-        <span class="wtitle">${esc(d.title)}</span>
+        <span class="wtitle">${esc(d.title)}</span><span class="wpin"></span>
         <span class="wtools">
           <button data-wact="clear" title="${tt("Make the background transparent (overlay)")}">◐</button>
           <input type="range" min="0.15" max="1" step="0.05" title="${tt("Opacity")}" data-wact="op">
@@ -125,7 +142,8 @@ export class Workspace {
           <button data-wact="hide" title="${tt("Close")}">✕</button>
         </span></div>
       <div class="wbody"></div>
-      <div class="wresize" title="${tt("Resize")}"></div>`;
+      ${["n", "s", "w", "e", "nw", "ne", "sw"].map((k) => `<div class="wedge" data-dir="${k}"></div>`).join("")}
+      <div class="wresize" data-dir="se" title="${tt("Resize")}"></div>`;
     w.querySelector(".wbody").appendChild(d.el);
     this.host.appendChild(w);
     this.wins[id] = w;
@@ -135,14 +153,15 @@ export class Workspace {
       if (e.target.closest("button, input")) return;
       this.drag(e, id, "move");
     });
-    w.querySelector(".wresize").addEventListener("pointerdown", (e) => this.drag(e, id, "resize"));
+    for (const el of w.querySelectorAll("[data-dir]")) el.addEventListener("pointerdown", (e) => this.drag(e, id, el.dataset.dir));
     w.querySelector('[data-wact="op"]').addEventListener("input", (e) => {
       this.cfg(id).op = Number(e.target.value); this.style(id); this.save();
     });
     w.querySelector('[data-wact="clear"]').onclick = () => {
       this.cfg(id).clear = !this.cfg(id).clear; this.style(id); this.save(); this.onChange(id);
     };
-    w.querySelector('[data-wact="hide"]').onclick = () => this.setVisible(id, false);
+    w.querySelector('[data-wact="hide"]').onclick = () =>
+      this.undoable(tt("Panel closed: {title}", { title: d.title }), () => this.setVisible(id, false));
     w.querySelector("[data-wmenu]").onclick = (e) => this.menu(e, id);
     if (this.popup) {
       w.querySelector('[data-wact="back"]').onclick = () => this.windows.back([id]);
@@ -153,9 +172,48 @@ export class Workspace {
 
   cfg(id) { return (this.layout[id] ||= { x: .33, y: .12, w: .34, h: .6, op: 1, hidden: true }); }
 
+  // -------------------------------------------------------------- layers
+  // cfg.pin: 1 = always on top, -1 = always at the bottom, otherwise a click brings the window to the front. cfg.z: order within these groups
+  /** Windows from the bottom to the top */
+  order() {
+    const pin = (id) => Math.sign(this.cfg(id).pin || 0), z = (id) => this.cfg(id).z || 0;
+    return Object.keys(this.wins).sort((a, b) => pin(a) - pin(b) || z(a) - z(b));
+  }
+
+  stack() { this.order().forEach((id, i) => { this.wins[id].style.zIndex = this.cfg(id).mode === "bg" ? 1 : 10 + i; }); }
+
+  setOrder(ids) { ids.forEach((id, i) => { this.cfg(id).z = i; }); this.stack(); this.save(); }
+
+  /** A click on a pinned window does not change the order */
   front(id) {
-    if (this.cfg(id).mode === "bg") return;
-    this.wins[id].style.zIndex = ++this.z;
+    const c = this.cfg(id);
+    if (this.locked || c.mode === "bg" || c.pin) return;
+    const before = this.order(), group = before.filter((k) => !this.cfg(k).pin);
+    if (group.at(-1) === id && c.z !== undefined) return;
+    this.setOrder([...before.filter((k) => k !== id), id]);
+  }
+
+  /** pin: 1, -1 or 0. The window becomes the topmost one of its new group. */
+  pin(id, pin) {
+    this.cfg(id).pin = pin;
+    this.setOrder([...this.order().filter((k) => k !== id), id]);
+    this.style(id);
+  }
+
+  /** The next visible window above (1) or below (-1) in the same pinned group */
+  neighbour(id, dir) {
+    const c = this.cfg(id);
+    if (!c.pin || c.mode === "bg") return undefined;
+    const group = this.order().filter((k) => k === id || (this.cfg(k).pin === c.pin && this.cfg(k).mode !== "bg" && this.isVisible(k)));
+    return group[group.indexOf(id) + dir];
+  }
+
+  shift(id, dir) {
+    const other = this.neighbour(id, dir);
+    if (!other) return;
+    const ids = this.order().filter((k) => k !== id);
+    ids.splice(ids.indexOf(other) + (dir > 0 ? 1 : 0), 0, id);
+    this.setOrder(ids);
   }
 
   // -------------------------------------------------------------- apply the layout
@@ -170,17 +228,17 @@ export class Workspace {
       w.classList.toggle("hidden", !!c.hidden);
       w.classList.toggle("bg", c.mode === "bg");
       if (c.mode === "bg") {
-        Object.assign(w.style, { left: "0px", top: "0px", width: `${W}px`, height: `${H}px`, zIndex: 1 });
+        Object.assign(w.style, { left: "0px", top: "0px", width: `${W}px`, height: `${H}px` });
       } else {
         const ww = Math.max(MIN_W, c.w * W), hh = Math.max(MIN_H, c.h * H);
         Object.assign(w.style, {
           left: `${Math.min(Math.max(0, c.x * W), W - 60)}px`, top: `${Math.min(Math.max(0, c.y * H), H - 30)}px`,
           width: `${ww}px`, height: `${hh}px`,
         });
-        if (!w.style.zIndex || w.style.zIndex === "1") w.style.zIndex = ++this.z;
       }
       this.style(id);
     }
+    this.stack();
     for (const id of Object.keys(this.wins)) this.onChange(id);
   }
 
@@ -190,6 +248,9 @@ export class Workspace {
     w.classList.toggle("clear", !!c.clear);
     w.querySelector('[data-wact="op"]').value = c.op ?? 1;
     w.querySelector('[data-wact="clear"]').classList.toggle("on", !!c.clear);
+    const mark = w.querySelector(".wpin"), pin = c.mode === "bg" ? 0 : c.pin;
+    mark.textContent = pin > 0 ? "⤒" : pin < 0 ? "⤓" : "";
+    mark.title = pin > 0 ? tt("Always on top") : pin < 0 ? tt("Always at the bottom") : "";
   }
 
   setVisible(id, on) {
@@ -209,15 +270,29 @@ export class Workspace {
   isVisible(id) { return !this.out[id] && (!this.cfg(id).hidden || !!this.wins[id]?.classList.contains("plan-keep")); }
 
   // -------------------------------------------------------------- drag / resize
+  /** kind: "move", or the edges that are pulled: "n", "se", … */
   drag(e, id, kind) {
+    if (this.locked || e.button > 0) return;
     if (this.popup && Object.keys(this.wins).length < 2) return;        // a single panel fills its window
     const c = this.cfg(id);
     const W = this.host.clientWidth, H = this.host.clientHeight;
     const w = this.wins[id];
-    if (c.mode === "bg") {          // dragging the background window turns it into a free window
+    if (c.mode === "bg") {          // dragging the background window turns it into a free window; a click does not
       if (kind !== "move") return;
-      Object.assign(c, { mode: "float", x: .25, y: .2, w: .5, h: .5 });
-      this.apply();
+      const from = (ev) => {
+        if (ev.pointerId !== e.pointerId || Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) < CLICK) return;
+        done();
+        this.undoable(tt("{title} is a window now", { title: this.defs[id].title }), () => {
+          Object.assign(c, { mode: "float", x: .25, y: .2, w: .5, h: .5 });
+          this.apply(); this.front(id); this.save();
+        });
+        this.drag(ev, id, "move");
+      };
+      const ends = ["pointerup", "pointercancel"];
+      const done = () => { document.removeEventListener("pointermove", from); for (const k of ends) document.removeEventListener(k, done); };
+      document.addEventListener("pointermove", from);
+      for (const k of ends) document.addEventListener(k, done);
+      return;
     }
     e.preventDefault();
     w.setPointerCapture(e.pointerId);
@@ -240,24 +315,32 @@ export class Workspace {
         if (Math.abs(t + start.h - H) < SNAP) t = H - start.h;
         w.style.left = `${l}px`; w.style.top = `${t}px`;
       } else {
-        let ww = Math.max(MIN_W, start.w + dx), hh = Math.max(MIN_H, start.h + dy);
-        if (Math.abs(start.l + ww - W) < SNAP) ww = W - start.l;
-        if (Math.abs(start.t + hh - H) < SNAP) hh = H - start.t;
-        w.style.width = `${ww}px`; w.style.height = `${hh}px`;
+        // [start, size] of one axis; the opposite edge stays where it is
+        const pull = (from, size, d, low, high, min, max) => {
+          let a = from, b = from + size;
+          if (low) { a = from + d; if (a < SNAP) a = 0; a = Math.min(a, b - min); }
+          if (high) { b += d; if (Math.abs(b - max) < SNAP) b = max; b = Math.max(b, a + min); }
+          return [a, b - a];
+        };
+        const has = (k) => kind.includes(k);
+        const [l, ww] = pull(start.l, start.w, dx, has("w"), has("e"), MIN_W, W), [t, hh] = pull(start.t, start.h, dy, has("n"), has("s"), MIN_H, H);
+        Object.assign(w.style, { left: `${l}px`, top: `${t}px`, width: `${ww}px`, height: `${hh}px` });
         this.onChange(id);
       }
     };
+    const ends = ["pointerup", "pointercancel", "lostpointercapture"];      // a touch or a lost window ends without "pointerup"
     const up = () => {
       w.removeEventListener("pointermove", move);
-      w.removeEventListener("pointerup", up);
+      for (const k of ends) w.removeEventListener(k, up);
       w.classList.remove("dragging");
       this.showSlot(null);
-      if (slot) { Object.assign(c, { mode: "float", x: slot.x, y: slot.y, w: slot.w, h: slot.h }); this.apply(); }
-      else Object.assign(c, { mode: "float", x: w.offsetLeft / W, y: w.offsetTop / H, w: w.offsetWidth / W, h: w.offsetHeight / H });
-      this.save(); this.onChange(id);
+      const inside = (v, max) => Math.min(Math.max(0, v), max);      // the title must stay reachable
+      if (slot) Object.assign(c, { mode: "float", x: slot.x, y: slot.y, w: slot.w, h: slot.h });
+      else Object.assign(c, { mode: "float", x: inside(w.offsetLeft, W - 60) / W, y: inside(w.offsetTop, H - 30) / H, w: w.offsetWidth / W, h: w.offsetHeight / H });
+      this.apply(); this.save();
     };
     w.addEventListener("pointermove", move);
-    w.addEventListener("pointerup", up);
+    for (const k of ends) w.addEventListener(k, up);
   }
 
   // -------------------------------------------------------------- empty slots
@@ -285,6 +368,12 @@ export class Workspace {
   }
 
   // -------------------------------------------------------------- placement menu
+  /** dock() by the operator: what goes to the background covers the whole area, so it can be taken back */
+  place(id, where) {
+    if (where === "bg") this.undoable(tt("{title} fills the background", { title: this.defs[id].title }), () => this.dock(id, where));
+    else this.dock(id, where);
+  }
+
   dock(id, where) {
     const c = this.cfg(id);
     const size = { w: .26, h: .30 };
@@ -307,16 +396,27 @@ export class Workspace {
     m.className = "wmenu";
     m.innerHTML = `<button data-win="detach">${tt("⧉ Separate window")}</button><button data-win="share">${tt("⧉ Add to the shared separate window")}</button><div class="sep"></div>` + [["bg", tt("⛶ Send to background (full screen)")], ["tl", tt("◸ Top left corner")], ["tr", tt("◹ Top right corner")],
       ["bl", tt("◺ Bottom left corner")], ["br", tt("◿ Bottom right corner")], ["left", tt("▌ Left edge")], ["right", tt("▐ Right edge")]]
-      .map(([k, l]) => `<button data-dock="${k}">${l}</button>`).join("");
+      .map(([k, l]) => `<button data-dock="${k}">${l}</button>`).join("") + this.layerHtml(id);
     const r = e.target.getBoundingClientRect(), hr = this.host.getBoundingClientRect();
     m.style.left = `${Math.min(r.left - hr.left, hr.width - 220)}px`;
-    m.style.top = `${r.bottom - hr.top + 4}px`;
     m.onclick = (ev) => {
-      const { dock, win } = ev.target.dataset;
-      if (dock) this.dock(id, dock);
+      const { dock, win, pin, shift } = ev.target.dataset;
+      if (pin) this.pin(id, Number(pin));
+      if (shift) this.shift(id, Number(shift));
+      if (dock) this.place(id, dock);
       if (win) this.windows[win](id);
-      if (dock || win) m.remove();
+      if (dock || win || pin || shift) m.remove();
     };
     this.host.appendChild(m);
+    m.style.top = `${Math.max(4, Math.min(r.bottom - hr.top + 4, hr.height - m.offsetHeight - 4))}px`;      // also for a window at the lower edge
+  }
+
+  layerHtml(id) {
+    const c = this.cfg(id), now = Math.sign(c.pin || 0), off = (x) => (x ? " disabled" : "");
+    if (c.mode === "bg") return "";              // the background is below everything
+    return `<div class="sep"></div><div class="h">${tt("Layer")}</div>` +
+      [[1, "⤒", tt("Always on top")], [0, "↕", tt("Normal (a click brings it to the front)")], [-1, "⤓", tt("Always at the bottom")]]
+        .map(([k, icon, l]) => `<button data-pin="${k}" class="${k === now ? "on" : ""}">${icon} ${l}${k === now ? " ✓" : ""}</button>`).join("") +
+      (now ? `<button data-shift="1"${off(!this.neighbour(id, 1))}>↑ ${tt("One layer up")}</button><button data-shift="-1"${off(!this.neighbour(id, -1))}>↓ ${tt("One layer down")}</button>` : "");
   }
 }

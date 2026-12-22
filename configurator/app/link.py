@@ -24,6 +24,7 @@ SOURCE_SYSTEM = 254          # QGC uses 255; avoid a clash
 SOURCE_COMPONENT = 190       # MAV_COMP_ID_MISSIONPLANNER
 LOCK_TIMEOUT_S = 5.0         # a silent sender loses the lock after this time (vehicle rebooted, new port)
 BUDGET_PER_S = 2000          # far above a normal link (a few hundred messages per second)
+TCP_TIMEOUT_S = 5.0          # an address that does not answer; the system itself would wait for minutes
 MAX_DATAGRAMS = 500          # handled per read, so a flood cannot keep the reader in one call
 
 # Never dropped by the flood guard: state, warnings, answers and transfers
@@ -191,6 +192,59 @@ class GuardedUdp(mavutil.mavudp):
                 "flood_dropped": self.flood.dropped, "flooding": self.flood.active(now)}
 
 
+class TimedTcp(mavutil.mavtcp):
+    """pymavlink tries an address that does not answer 6 times for about two minutes each. Here a try ends after TCP_TIMEOUT_S, only the
+    reader reconnects (not the thread that sends as well, which would open a second connection), and never after close()."""
+    _closed = False
+
+    def do_connect(self) -> None:
+        if self._closed:
+            raise OSError("closed")
+        port = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        try:
+            port.settimeout(TCP_TIMEOUT_S)
+            port.connect(self.destination_addr)
+            port.setblocking(False)
+            port.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+        except OSError:
+            port.close()
+            raise
+        self.port, self.fd = port, port.fileno()
+        if self._closed:                       # closed while it was connecting
+            self._drop()
+            raise OSError("closed")
+
+    def _drop(self) -> None:
+        port, self.port, self.fd = self.port, None, None
+        if port is not None:
+            port.close()
+
+    def close(self) -> None:
+        self._closed = True
+        self._drop()
+
+    def recv(self, n=None):
+        if self.port is None:
+            self.do_connect()                  # fails: the reader waits a little and tries again
+        try:
+            data = self.port.recv(self.mav.bytes_needed() if n is None else n)
+        except (BlockingIOError, InterruptedError):
+            return b""
+        except OSError:
+            data = b""
+        if not data:                           # the other side closed the connection
+            self._drop()
+        return data
+
+    def write(self, buf) -> None:
+        port = self.port
+        if port is not None:
+            try:
+                port.send(buf)
+            except OSError:                    # the reader notices it as well
+                pass
+
+
 # ----------------------------------------------------------------- address
 _NET = re.compile(r"(?:(udpin|udp|udpout|udpbcast|tcpin|tcp|mcast):)?([\w.\-]*):(\d{1,5})", re.ASCII)
 WILDCARDS = ("", "0.0.0.0")      # nosec B104 — compared with, not bound
@@ -223,5 +277,7 @@ def open_link(url: str, baud: int):
         url = f"{kind}:{host}:{port}"
     if kind in ("udpin", "udpout"):
         return GuardedUdp(host, int(port), server=kind == "udpin")
+    if kind == "tcp":
+        return TimedTcp(f"{host}:{port}", autoreconnect=True, source_system=SOURCE_SYSTEM, source_component=SOURCE_COMPONENT)
     return mavutil.mavlink_connection(url, baud=baud, source_system=SOURCE_SYSTEM, source_component=SOURCE_COMPONENT,
                                       autoreconnect=True)

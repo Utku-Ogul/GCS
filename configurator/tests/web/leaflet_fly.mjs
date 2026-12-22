@@ -145,8 +145,6 @@ export function page({ html = "fly.html", routes = {}, storage = {}, raw = {}, s
   px(E, "offsetLeft", 0); px(E, "offsetTop", 0);
   define(E, "setPointerCapture", () => {});
   define(E, "scrollIntoView", () => {});
-  define(window.HTMLDialogElement.prototype, "showModal", function () { this.open = true; });
-  define(window.HTMLDialogElement.prototype, "close", function () { this.open = false; });
   define(window.HTMLCanvasElement.prototype, "getContext", function () { if (!contexts.has(this)) contexts.set(this, new Ctx()); return contexts.get(this); });
   define(window.HTMLMediaElement.prototype, "load", () => {});
   define(window.HTMLMediaElement.prototype, "play", async () => {});

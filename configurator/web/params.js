@@ -2,7 +2,7 @@
 // Changes are not written at once: they first go to a pending list (yellow), are reviewed old → new with
 // "Write changes" and written in one go. Values loaded from a file also only become pending changes.
 import { tt } from "./i18n.js";
-import { $, esc, loadJSON, saveJSON } from "./util.js";
+import { $, ask, esc, loadJSON, saveJSON } from "./util.js";
 
 export function initParams(C) {
   const { S, api, toast } = C;
@@ -23,10 +23,11 @@ export function initParams(C) {
   const groupOf = (n) => n.split("_")[0].replace(/\d+$/, "") || n;
 
   async function load(force = false) {
-    if (!S.st?.connected) { P.list = []; render(); return; }
+    if (!S.st?.connected) { P.list = []; P.byName = new Map(); P.group = ""; render(); return; }
     try {
       P.list = await api("/api/vehicle/params");
       P.byName = new Map(P.list.map((p) => [p.name, p]));
+      if (!P.list.some((p) => groupOf(p.name) === P.group)) P.group = "";       // not on this vehicle: the list would be empty
       for (const n of [...P.pending.keys()]) if (!P.byName.has(n)) P.pending.delete(n);
       render();
       if (force) toast(tt("{list} parameters read", { list: P.list.length }), "ok");
@@ -131,9 +132,9 @@ export function initParams(C) {
     P.favs.has(f) ? P.favs.delete(f) : P.favs.add(f);
     saveJSON("gcs-param-favs", [...P.favs]); render();
   });
-  $("#pv-undo").onclick = () => { if (confirm(tt("Undo {size} pending changes?", { size: P.pending.size }))) { P.pending.clear(); render(); } };
+  $("#pv-undo").onclick = async () => { if (await ask(tt("Undo {size} pending changes?", { size: P.pending.size }))) { P.pending.clear(); render(); } };
   $("#pv-reload").onclick = async () => {
-    if (P.pending.size && !confirm(tt("Pending changes are kept; re-read the values from the vehicle?"))) return;
+    if (P.pending.size && !await ask(tt("Pending changes are kept; re-read the values from the vehicle?"))) return;
     try { await api("/api/vehicle/refresh", { method: "POST" }); toast(tt("Re-reading the parameters from the vehicle…"), "ok"); P.loadedKey = null; }
     catch (e) { toast(e.message, "err"); }
   };
@@ -143,7 +144,7 @@ export function initParams(C) {
     if (!items.length) return;
     const lines = items.slice(0, 25).map(([n, v]) => `${n}: ${fmt(P.byName.get(n)?.value)} → ${fmt(v)}${outOfRange(P.byName.get(n), v) ? tt("  (OUT OF RANGE)") : ""}`);
     const more = items.length > 25 ? tt("\n… and {items} more", { items: items.length - 25 }) : "";
-    if (!confirm(tt("{items} parameters will be written to the vehicle:\n\n{lines}{more}\n\nDo you confirm?", { items: items.length, lines: lines.join("\n"), more }))) return;
+    if (!await ask(tt("{items} parameters will be written to the vehicle:\n\n{lines}{more}\n\nDo you confirm?", { items: items.length, lines: lines.join("\n"), more }))) return;
     const btn = $("#pv-write"); btn.disabled = true; P.writing = true;
     let ok = 0; const fail = [];
     for (const [name, value] of items) {
@@ -158,9 +159,10 @@ export function initParams(C) {
     P.writing = false;
     render();
     if (fail.length) toast(`${tt("{ok} written, {fail} failed —", { ok, fail: fail.length })} ${fail.slice(0, 3).join(" · ")}`, "err");
-    else toast(tt("{ok} parameters written and verified on the vehicle", { ok }), "ok");
-    if (["FRAME_CLASS", "FRAME_TYPE", "SERIAL", "CAN_", "GPS_TYPE", "BRD_", "INS_"].some((k) => items.some(([n]) => n.startsWith(k))))
-      toast(tt("Some changes take effect after the autopilot is rebooted"), "ok");
+    else {
+      const reboot = ["FRAME_CLASS", "FRAME_TYPE", "SERIAL", "CAN_", "GPS_TYPE", "BRD_", "INS_"].some((k) => items.some(([n]) => n.startsWith(k)));
+      toast(tt("{ok} parameters written and verified on the vehicle", { ok }) + (reboot ? ` · ${tt("Some changes take effect after the autopilot is rebooted")}` : ""), "ok");
+    }
   };
 
   // ---------------------------------------------------------------- file (.param: NAME,VALUE — Mission Planner format)

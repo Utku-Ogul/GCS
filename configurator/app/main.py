@@ -378,13 +378,23 @@ def vehicle_connect(req: ConnectReq):
     return _vehicle_status()
 
 
-def _open_link(url: str, baud: int = 115200) -> None:
-    REPLAY.stop()          # before the link opens: recorded and live data never mix
+def _forget_vehicle() -> None:
     FLIGHT.reset()
     TRAFFIC.clear()
-    VEHICLE.connect(url, baud)
+
+
+def _open_link(url: str, baud: int = 115200, wanted=None) -> None:
+    REPLAY.stop()          # before the link opens: recorded and live data never mix
+    conn = VEHICLE.connect(url, baud, wanted=wanted, forget=_forget_vehicle)
     FLIGHT.ensure_streams()
     VEHICLE.fetch_params()
+    if VEHICLE.conn is not conn:
+        raise VehicleError(_("The connection was closed or changed meanwhile, stopped"))
+
+
+def _open_simulator(url: str) -> None:
+    """A simulator that was stopped meanwhile must not close the link of the vehicle connected after it."""
+    _open_link(url, wanted=lambda: bool(url) and SIM.url == url)
 
 
 def _vehicle_status() -> dict:
@@ -409,11 +419,14 @@ def simulator_status():
 @app.post("/api/simulator/start")
 def simulator_start(req: SimReq):
     """Never next to a vehicle: commands meant for the simulation must not be able to reach a real one."""
+    if VEHICLE.conn is not None and SIM.owned(VEHICLE.url) and not SIM.running:      # the link of a simulator that has ended
+        VEHICLE.disconnect()
+        VEHICLE.reset_state()
     if VEHICLE.conn is not None and not REPLAY.active:
         _err(SimError(_("A vehicle is connected: disconnect it first, then start the simulation")), 409)
     try:
         home = None if req.lat is None or req.lon is None else (req.lat, req.lon, req.alt)
-        SIM.start(req.components, req.options, None, _open_link, home, req.fresh)
+        SIM.start(req.components, req.options, None, _open_simulator, home, req.fresh)
     except SimError as e:
         _err(e, 409)
     return SIM.status()
@@ -421,8 +434,7 @@ def simulator_start(req: SimReq):
 
 @app.post("/api/simulator/stop")
 def simulator_stop():
-    was = SIM.linked(VEHICLE.url)
-    if was or SIM.busy:
+    if SIM.owned(VEHICLE.url) or SIM.busy:          # owned: also when the program has crashed, its link would block the next start
         VEHICLE.disconnect()
         VEHICLE.reset_state()
     SIM.stop()
@@ -683,8 +695,9 @@ def mission_current(r: SeqReq, request: Request):
     try:
         _view(request)
         total = (FLIGHT.raw.get("MISSION_CURRENT") or {}).get("total")
-        if not 1 <= r.seq < (total or 65536):
-            raise SafetyError(_("WP {seq} is not in the mission (1..{last})", seq=r.seq, last=(total or 65536) - 1), 422)
+        last = 65535 if total is None or total == 65535 else int(total)      # ArduPilot does not count home (send_mission_current)
+        if not 1 <= r.seq <= last:
+            raise SafetyError(_("WP {seq} is not in the mission (1..{last})", seq=r.seq, last=last), 422)
     except SafetyError as e:
         _safe(e)
     return _fly(FLIGHT.set_current, r.seq)

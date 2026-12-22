@@ -36,7 +36,7 @@ def test_safety_error_defaults():
 @pytest.mark.parametrize("cmd", sorted(MAV_CMD), ids=lambda c: MAV_CMD[c])
 def test_every_mavlink_command_is_decided(cmd, armed):
     if cmd in HARMLESS or (cmd in GROUND_ONLY and not armed):
-        assert safety.check_command(cmd, [0.0] * 7, armed) is None
+        assert safety.check_command(cmd, [0.0, 5.0 if cmd == 178 else 0.0, *[0.0] * 5], armed) is None
     else:
         e = refused(safety.check_command, cmd, [0.0] * 7, armed)
         assert e.code == (409 if cmd in GROUND_ONLY else 403)
@@ -72,7 +72,15 @@ def test_nonfinite_parameter_refused_in_every_position(pos, bad):
 
 @pytest.mark.parametrize("n", range(8))
 def test_missing_parameters_count_as_zero(n):
-    assert safety.check_command(178, [1.0] * n, True) is None
+    assert safety.check_command(205, [1.0] * n, True) is None
+
+
+@pytest.mark.parametrize("speed,ok", [(0.1, True), (5, True), (100, True), (-1, True), (-2, True), (0, False), (-3, False), (-0.5, False), (100.1, False), (9999, False)])
+def test_speed_must_be_possible(speed, ok):
+    if ok:
+        assert safety.check_command(178, [1, speed, -1, 0], True) is None
+    else:
+        assert refused(safety.check_command, 178, [1, speed, -1, 0], True).code == 422
 
 
 # ArduPilot SRV_Channel: Motor1-8 = 33-40, Motor9-12 = 82-85

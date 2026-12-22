@@ -143,11 +143,87 @@ def test_udpout(sockets, other, local):
     assert [a for _b, a in sockets[0].tx] == [("192.168.1.5", 14550)]
 
 
-@pytest.mark.parametrize("url,baud", [("/dev/ttyACM0", 115200), ("/dev/serial/by-id/usb-Hex_Cube-if00", 57600), ("COM3", 921600),
-                                      ("tcp:127.0.0.1:5760", 115200), ("tcp:192.168.1.5:5760", 57600)])
-def test_serial_and_tcp_are_passed_on(sockets, other, url, baud):
+@pytest.mark.parametrize("url,baud", [("/dev/ttyACM0", 115200), ("/dev/serial/by-id/usb-Hex_Cube-if00", 57600), ("COM3", 921600)])
+def test_serial_ports_are_passed_on(sockets, other, url, baud):
     assert link.open_link(url, baud) == "other link"
     assert other == [(url, {"baud": baud, "source_system": 254, "source_component": 190, "autoreconnect": True})] and sockets == []
+
+
+# ------------------------------------------------------------------ TCP client
+@pytest.fixture
+def real_sockets(sockets, monkeypatch):
+    """Only for the TCP client: both ends are on this computer."""
+    monkeypatch.setattr(link, "socket", socket)
+
+
+@pytest.fixture
+def tcp_server(real_sockets):
+    s = socket.create_server(("127.0.0.1", 0))
+    s.settimeout(5)
+    yield s
+    s.close()
+
+
+def _until(pred, seconds=3):
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        if pred():
+            return True
+        time.sleep(0.01)
+    return False
+
+
+def test_tcp_reads_writes_and_connects_again(tcp_server):
+    c = link.open_link(f"tcp:127.0.0.1:{tcp_server.getsockname()[1]}", 57600)
+    a, _addr = tcp_server.accept()
+    a.sendall(b"abc")
+    got = []
+    assert _until(lambda: got.append(c.recv(16)) or b"abc" in got) and c.recv(16) == b""
+    c.write(b"xyz")
+    a.settimeout(3)
+    assert a.recv(16) == b"xyz"
+    a.close()
+    assert _until(lambda: c.recv(16) == b"" and c.port is None)
+    c.write(b"lost")                          # the sending thread never opens a second connection
+    assert c.port is None
+    c.recv(16)
+    b, _addr = tcp_server.accept()
+    c.write(b"back")
+    b.settimeout(3)
+    assert b.recv(16) == b"back" and c.fd == c.port.fileno()
+    b.close(); c.close()
+
+
+def test_tcp_stays_closed(tcp_server):
+    c = link.open_link(f"tcp:127.0.0.1:{tcp_server.getsockname()[1]}", 57600)
+    c.close(); c.close()
+    with pytest.raises(OSError):
+        c.recv(16)
+    assert c.port is None
+
+
+def test_tcp_refused_at_once(real_sockets):
+    s = socket.create_server(("127.0.0.1", 0))
+    port = s.getsockname()[1]
+    s.close()
+    t = time.monotonic()
+    with pytest.raises(OSError):
+        link.open_link(f"tcp:127.0.0.1:{port}", 57600)
+    assert time.monotonic() - t < 4
+
+
+def test_tcp_address_that_does_not_answer(real_sockets, monkeypatch):
+    """pymavlink alone would wait for minutes here, and the operator could not even close the program."""
+    waits = []
+
+    class Silent:
+        def settimeout(self, s): waits.append(s)
+        def connect(self, _a): raise TimeoutError("timed out")
+        def close(self): waits.append("closed")
+    monkeypatch.setattr(link, "socket", SimpleNamespace(socket=lambda *_a: Silent(), AF_INET=2, SOCK_STREAM=1))
+    with pytest.raises(OSError):
+        link.open_link("tcp:192.0.2.1:5760", 57600)
+    assert waits == [link.TCP_TIMEOUT_S, "closed"]
 
 
 @pytest.mark.parametrize("url,passed", [("tcpin:0.0.0.0:5760", "tcpin:127.0.0.1:5760"), ("tcpin::5760", "tcpin:127.0.0.1:5760"),

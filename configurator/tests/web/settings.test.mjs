@@ -9,7 +9,7 @@ async function open({ saved, ...o } = {}) {
   F = page({ storage: saved === undefined ? {} : { "gcs-profiles-v1": saved }, ...o });
   view = "plan"; toasts = []; securityCalls = [];
   const win = () => F.document.createElement("div");
-  ws = { wins: { hud: win(), msgs: win() }, layout: { hud: { x: 0.5 } }, calls: [], preset(n) { this.calls.push(["preset", n]); }, save() { this.calls.push(["save"]); }, apply() { this.calls.push(["apply"]); } };
+  ws = { undoable(_text, change) { change(); }, wins: { hud: win(), msgs: win() }, layout: { hud: { x: 0.5 } }, calls: [], preset(n) { this.calls.push(["preset", n]); }, save() { this.calls.push(["save"]); }, apply() { this.calls.push(["apply"]); } };
   s = (await F.mod("settings.js")).initSettings({ ws, defs: { map: { title: "Map" }, hud: { title: "HUD<b>" }, msgs: { title: "Messages" } }, PRESETS, map: { invalidateSize() {} },
     toast: (t, c) => toasts.push([t, c]), view: () => view, security: (el) => securityCalls.push(el) });
 }

@@ -87,6 +87,9 @@ ALLOWED_COMMANDS = {
 MOTOR_FUNCTIONS = {*range(33, 41), *range(82, 86), *range(160, 180), 70, 73, 74, 81}
 
 
+MAX_SPEED = 100.0        # m/s
+
+
 def check_command(cmd: int, params: list[float], armed: bool, servo_function: float | None = None) -> None:
     p = list(params) + [0.0] * (7 - len(params))
     if cmd not in ALLOWED_COMMANDS:
@@ -95,6 +98,8 @@ def check_command(cmd: int, params: list[float], armed: bool, servo_function: fl
     for v in p:
         if not math.isfinite(v):
             raise SafetyError(_("The command parameter must be a number (NaN/Inf rejected)"), 422)
+    if cmd == 178 and p[1] not in (-1, -2) and not 0 < p[1] <= MAX_SPEED:
+        raise SafetyError(_("The speed must be above 0 and at most {max:g} m/s", max=MAX_SPEED), 422)
     if cmd == 183 and servo_function in MOTOR_FUNCTIONS:
         raise SafetyError(_("SERVO{p} is a motor output (function {servo_function}) — it cannot be driven with the "
                             "servo command", p=int(p[0]), servo_function=int(servo_function)), 403)

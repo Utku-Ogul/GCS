@@ -2,6 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { planPage, item, rtl, jump, haversine } from "./leaflet_plan.mjs";
+const tick = async () => { for (let i = 0; i < 4; i++) await new Promise((r) => setImmediate(r)); };
 
 const HOME = { lat: 39.9, lon: 32.8, alt: 900 };
 const st = (more = {}) => ({ connected: false, mode: "STABILIZE", telemetry: {}, home: HOME, ...more });
@@ -298,10 +299,27 @@ for (const [name, before, after] of [
 });
 for (const yes of [true, false]) test(`clear the plan, answer ${yes}`, async () => {
   const t = await planPage([A], { confirm: yes });
-  t.$("#btn-wp-clear").click();
+  t.$("#btn-wp-clear").click(); await tick();
   assert.equal(t.asked.length, 1);
   assert.equal(t.$$("#wp-body tr[data-i]").length, yes ? 0 : 1);
   assert.equal(t.calls.filter((c) => c.method !== "GET").length, 0);     // the vehicle keeps its mission
+});
+
+// ------------------------------------------------------------------ undo
+test("undo: button and Ctrl+Z take the changes back one by one", async () => {
+  const t = await planPage([A, B]), b = t.$("#btn-wp-undo");
+  assert.equal(b.disabled, true);
+  t.op(0, "del"); t.map.click(1, 1);
+  assert.equal(t.items().length, 2); assert.equal(b.disabled, false);
+  b.click(); assert.deepEqual(t.items(), [B]);
+  t.document.body.dispatchEvent(new t.window.KeyboardEvent("keydown", { key: "z", ctrlKey: true, bubbles: true }));
+  assert.deepEqual(t.items(), [A, B]); assert.equal(b.disabled, true);
+  b.onclick(); assert.deepEqual(t.items(), [A, B]);
+});
+test("undo brings a cleared plan back", async () => {
+  const t = await planPage([A, B]);
+  t.$("#btn-wp-clear").click(); await tick(); assert.deepEqual(t.items(), []);
+  t.$("#btn-wp-undo").click(); assert.deepEqual(t.items(), [A, B]);
 });
 
 // ------------------------------------------------------------------ DO_JUMP targets
@@ -329,40 +347,45 @@ for (const [a, prompts, want] of [
   ["loiter_time", ["45"], { command: 19, p1: 45 }], ["land", [], { command: 21, alt: 0 }], ["roi", [], { command: 201 }],
 ]) test(`menu ${a}`, async () => {
   const t = await planPage([A], { prompt: prompts });
-  t.menu(39.95, 32.85, a);
+  t.menu(39.95, 32.85, a); await tick();
   assert.deepEqual(t.items(), [A, item(39.95, 32.85, 30, want)]);
 });
 for (const a of ["loiter_turns", "loiter_time"]) for (const p of [null, "", "0", "-2", "abc"]) test(`menu ${a} with "${p}" adds nothing`, async () => {
   const t = await planPage([A], { prompt: [p] });
-  t.menu(39.95, 32.85, a);
+  t.menu(39.95, 32.85, a); await tick();
   assert.equal(t.$$("#wp-body tr[data-i]").length, 1);
 });
 for (const [to, rep] of [["1", "1"], ["2", "-1"], ["2", "0"]]) test(`menu jump to ${to}, ${rep} times`, async () => {
   const t = await planPage([A, B], { prompt: [to, rep] });
-  t.menu(1, 1, "jump");
+  t.menu(1, 1, "jump"); await tick();
   assert.deepEqual(t.items()[2], jump(Number(to), Number(rep)));
 });
-for (const p of [[null], ["0"], ["3"], ["-1"], ["x"], ["1", "-2"], ["1", "1.5"], ["1", "x"]]) test(`menu jump refuses ${JSON.stringify(p)}`, async () => {
+test("cancelling the first question adds no jump and is no error", async () => {
+  const t = await planPage([A, B], { prompt: [null] });
+  t.menu(1, 1, "jump"); await tick();
+  assert.deepEqual([t.$$("#wp-body tr[data-i]").length, t.errors().length], [2, 0]);
+});
+for (const p of [["0"], ["3"], ["-1"], ["x"], ["1", "-2"], ["1", "1.5"], ["1", "x"]]) test(`menu jump refuses ${JSON.stringify(p)}`, async () => {
   const t = await planPage([A, B], { prompt: p });
-  t.menu(1, 1, "jump");
+  t.menu(1, 1, "jump"); await tick();
   assert.equal(t.$$("#wp-body tr[data-i]").length, 2);
   assert.equal(t.errors().length, 1);
 });
 test("menu jump refuses a fractional point number", async () => {
   const t = await planPage([A, B], { prompt: ["1.5", "1"] });
-  t.menu(1, 1, "jump");
+  t.menu(1, 1, "jump"); await tick();
   assert.equal(t.$$("#wp-body tr[data-i]").length, 2);
 });
 test("cancelling the repeat question adds no jump", async () => {
   const t = await planPage([A, B], { prompt: ["1", null] });
-  t.menu(1, 1, "jump");
+  t.menu(1, 1, "jump"); await tick();
   assert.equal(t.$$("#wp-body tr[data-i]").length, 2);
 });
 test("menu: takeoff, RTL, clear and measure", async () => {
   const t = await planPage([A]);
   t.menu(1, 1, "takeoff"); t.menu(1, 1, "rtl");
   assert.deepEqual(t.items().map((i) => i.command), [22, 16, 20]);
-  t.menu(1, 1, "clear"); assert.deepEqual(t.items(), []);
+  t.menu(1, 1, "clear"); await tick(); assert.deepEqual(t.items(), []);
   t.menu(1, 2, "measure"); assert.deepEqual(t.asked.at(-1), ["measure", { lat: 1, lng: 2 }]);
 });
 test("every menu entry has an action", async () => {
@@ -370,7 +393,7 @@ test("every menu entry has an action", async () => {
   const el = t.document.createElement("div"); el.innerHTML = t.plan.ctxMenu({ lat: 1, lng: 2 }).html;
   for (const b of el.querySelectorAll("button")) {
     const before = JSON.stringify([t.items(), t.asked.length]);
-    t.menu(1, 2, b.dataset.a);
+    t.menu(1, 2, b.dataset.a); await tick();
     assert.notEqual(JSON.stringify([t.items(), t.asked.length]), before, b.dataset.a);
   }
 });

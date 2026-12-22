@@ -270,7 +270,14 @@ class Flight:
     def arm(self, arm: bool) -> None:
         self.command(M.MAV_CMD_COMPONENT_ARM_DISARM, 1 if arm else 0, timeout=5)
 
+    def flying(self) -> bool:
+        """ArduPilot reports STANDBY on the ground and ACTIVE in the air; after a failsafe the state says only that."""
+        state = self.t.get("system_status")
+        return self.v.armed and (state == M.MAV_STATE_ACTIVE or (state in (M.MAV_STATE_CRITICAL, M.MAV_STATE_EMERGENCY) and (self.t.get("alt") or 0) > 2))
+
     def takeoff(self, alt: float) -> None:
+        if self.flying():          # the vehicle would refuse, but the change to GUIDED has already ended the RTL or the mission
+            raise VehicleError(_("The vehicle is already flying: takeoff was not sent and the mode was not changed"))
         if self.mode != "GUIDED":
             self.set_mode("GUIDED")
         if not self.v.armed:
@@ -300,10 +307,21 @@ class Flight:
             0b110111111000, int(lat * 1e7), int(lon * 1e7), alt, 0, 0, 0, 0, 0, 0, 0, 0)
 
     def start_mission(self) -> None:
+        if (self.raw.get("MISSION_CURRENT") or {}).get("total") == 0:
+            raise VehicleError(_("There is no mission on the vehicle: write one first"))
         if not self.v.armed:
             self.set_mode("GUIDED")
             self.arm(True)
-        self.set_mode("AUTO")
+            try:
+                self.set_mode("AUTO")
+            except VehicleError:           # do not leave it armed on the ground; in the air ArduPilot refuses this
+                try:
+                    self.arm(False)
+                except VehicleError:
+                    pass
+                raise
+        else:
+            self.set_mode("AUTO")
         self.command(M.MAV_CMD_MISSION_START, 0, 0)
 
     # ------------------------------------------------------------------ mission protocol
@@ -377,6 +395,7 @@ class Flight:
                         raise VehicleError(_("The vehicle refused {what}: {name}", what=_what(mt), name=_result_name("MAV_MISSION_RESULT", m.type)))
                     if len(sent) < len(full):
                         continue                 # a late answer to something else: the vehicle does not have all items yet
+                    self._mission_total(mt, len(full) - 1)
                     return len(full) - (1 if mt == 0 else 0)
                 if not 0 <= m.seq < len(full):
                     continue
@@ -409,6 +428,12 @@ class Flight:
                 raise VehicleError(_("No confirmation of the deletion"))
             if m.type != M.MAV_MISSION_ACCEPTED:         # e.g. ArduPilot keeps a mission that is being flown
                 raise VehicleError(_("The vehicle did not delete {what}: {name}", what=_what(mt), name=_result_name("MAV_MISSION_RESULT", m.type)))
+            self._mission_total(mt, 0)
+
+    def _mission_total(self, mt: int, n: int) -> None:
+        """MISSION_CURRENT comes once a second; until then it still tells the length of the old mission."""
+        if mt == 0 and "MISSION_CURRENT" in self.raw:
+            self.raw["MISSION_CURRENT"] = {**self.raw["MISSION_CURRENT"], "total": n}
 
 
 def _what(mt: int) -> str:

@@ -1,6 +1,7 @@
 // Flight screen: which request every button and menu entry sends, and what is asked before.
 import test, { describe, before, beforeEach } from "node:test";
 import assert from "node:assert/strict";
+import { HOLD } from "./helpers.mjs";
 import { clock, openFly, state, refuse, need, advance, TELEMETRY } from "./leaflet_fly.mjs";
 
 const cmd = (command, params) => [["POST", "/api/flight/command", { command, params }]];
@@ -72,7 +73,7 @@ describe("action buttons", () => {
     assert.equal(F.dialogs.asked.length, 1);
     assert.match(F.dialogs.asked[0], /EVEN IN THE AIR/);
     assert.match(F.dialogs.prompts[0][0], /STOP MOTORS/);
-    assert.equal(F.dialogs.prompts[0][1], undefined, "the phrase must not be filled in beforehand");
+    assert.equal(F.dialogs.prompts[0][1], "", "the phrase must not be filled in beforehand");
     assert.deepEqual(F.server.log, [["POST", "/api/flight/emergency-stop", { confirm: "STOP MOTORS" }]]);
   });
   test("emergency stop: no at the question", async () => {
@@ -210,40 +211,57 @@ describe("action buttons", () => {
 describe("a question that is read slowly", () => {
   beforeEach(async () => { await reset(state({ mode: "AUTO" })); });
   const seen = () => { const h = F.server.sent().at(-1).headers; return [h["X-GCS-Seen-Mode"], Number(h["X-GCS-Seen-Age-Ms"])]; };
-  const slow = (answer) => () => { clock.now += 60000; return answer; };          // the page stands still, only the clock goes on
-  test("confirm: the state is read again, the mode is the one that was on the screen", async () => {
-    F.dialogs.confirm = slow(true); await F.click("#btn-home-here");
-    assert.equal(seen()[0], "AUTO"); assert.ok(seen()[1] < 200, String(seen()[1]));
+  const ok = () => F.click(".ask button.primary");
+  const read = async () => {          // ten seconds with the question on the screen
+    const before = F.server.gets("/api/flight").length;
+    await advance(10000);
+    assert.ok(F.server.gets("/api/flight").length > before + 30, "telemetry and the heartbeat for the failsafe go on");
+  };
+  test("the page goes on: the command has the real age and the mode of the question", async () => {
+    F.dialogs.confirm = HOLD; await F.click("#btn-home-here"); await read(); await ok();
+    assert.equal(seen()[0], "AUTO"); assert.ok(seen()[1] < 400, String(seen()[1]));
+    assert.equal(F.$(".ask"), null);
   });
   test("a question of the server (200 m: sure?)", async () => {
     F.server.routes["POST /api/flight/takeoff"] = (b) => (b.confirm ? { ok: true } : need("high"));
-    F.dialogs.confirm = slow(true); await F.click("#btn-takeoff");
-    assert.equal(F.server.sent().length, 2); assert.ok(seen()[1] < 200, String(seen()[1]));
+    F.dialogs.confirm = HOLD; await F.click("#btn-takeoff"); await read(); await ok();
+    assert.equal(F.server.sent().length, 2); assert.ok(seen()[1] < 400, String(seen()[1]));
   });
   test("a typed altitude", async () => {
-    F.dialogs.prompt = slow("30"); await F.menu(39.9, 32.8); await F.click('#ctx [data-a="gotoalt"]');
-    assert.equal(F.server.sent("/api/flight/goto").length, 1); assert.ok(seen()[1] < 200, String(seen()[1]));
+    F.dialogs.prompt = HOLD; await F.menu(39.9, 32.8); await F.click('#ctx [data-a="gotoalt"]'); await read();
+    F.$(".ask input").value = "30"; await ok();
+    assert.equal(F.server.sent("/api/flight/goto").length, 1); assert.ok(seen()[1] < 400, String(seen()[1]));
   });
-  test("the vehicle changed the mode while the question was open: the mode of the screen is sent, the server refuses", async () => {
-    F.dialogs.confirm = () => { clock.now += 60000; F.server.routes["GET /api/flight"] = () => state({ mode: "RTL" }); return true; };
-    await F.click("#btn-home-here");
-    assert.equal(seen()[0], "AUTO"); assert.ok(seen()[1] < 200, String(seen()[1]));
-    F.server.routes["GET /api/flight"] = () => F.st;
+  test("cancelling the altitude is not an error", async () => {
+    F.$("#toast").className = "toast hidden";
+    F.dialogs.prompt = null; await F.menu(39.9, 32.8); await F.click('#ctx [data-a="gotoalt"]');
+    assert.deepEqual(F.server.log, []); assert.equal(F.$("#toast").className, "toast hidden");
   });
-  test("the emergency stop does not wait for the state", async () => {
-    F.dialogs.confirm = slow(true); F.dialogs.prompt = slow("STOP MOTORS");
+  test("the vehicle changed the mode while the question was open: the mode of the question is sent, the server refuses", async () => {
+    F.dialogs.confirm = HOLD; await F.click("#btn-home-here");
+    await F.show(state({ mode: "RTL" })); await advance(1000); await ok();
+    assert.equal(seen()[0], "AUTO"); assert.ok(seen()[1] < 400, String(seen()[1]));
+    F.dialogs.confirm = true; await F.click("#btn-home-here");
+    assert.equal(seen()[0], "RTL", "only for the answer of that question");
+  });
+  test("the emergency stop needs no answer from the server before", async () => {
+    F.dialogs.confirm = true; F.dialogs.prompt = "STOP MOTORS";
     F.server.routes["GET /api/flight"] = () => new Promise(() => {});          // no answer
     await F.click("#btn-estop");
     assert.equal(F.server.sent("/api/flight/emergency-stop").length, 1);
     F.server.routes["GET /api/flight"] = () => F.st; await advance(1200);
   });
-  test("without a link after the question the real age is sent", async () => {
+  test("without a link the real age is sent", async () => {
     F.server.routes["GET /api/flight"] = () => { throw new TypeError("fetch failed"); };
-    await advance(3000); F.dialogs.confirm = slow(true); await F.click("#btn-home-here");
-    assert.ok(seen()[1] >= 62900, String(seen()[1]));
-    F.server.clear(); await advance(3000); await F.click("#btn-home-here");
-    assert.ok(seen()[1] >= 65900, "and goes on ageing");
+    F.dialogs.confirm = HOLD; await F.click("#btn-home-here"); await advance(3000); await ok();
+    assert.ok(seen()[1] >= 2900, String(seen()[1]));
     F.server.routes["GET /api/flight"] = () => F.st; await F.poll();
+  });
+  test("Escape and Cancel mean no", async () => {
+    F.dialogs.confirm = HOLD; await F.click("#btn-home-here");
+    F.fire(".ask", "cancel"); F.$(".ask").close(); await advance(100);
+    await F.click("#btn-home-here"); await F.click(".ask button.ghost");
+    assert.deepEqual(F.server.log, []); assert.equal(F.$(".ask"), null);
   });
 });
 
