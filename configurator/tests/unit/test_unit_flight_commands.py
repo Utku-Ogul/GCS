@@ -464,6 +464,37 @@ def test_start_stops_at_the_first_failure(rig, fails, sent):
     assert rig.commands() == sent
 
 
+def test_start_without_a_mission_does_not_arm(rig):
+    Autopilot(rig, 0, False)
+    rig.f.raw["MISSION_CURRENT"] = {"seq": 0, "total": 0}
+    with pytest.raises(VehicleError, match="no mission"):
+        rig.f.start_mission()
+    assert rig.commands() == []
+
+
+def test_start_disarms_again_when_auto_is_refused(rig, monkeypatch):
+    Autopilot(rig, 0, False)
+    real = rig.f.set_mode
+
+    def set_mode(name):
+        if name == "AUTO":
+            raise VehicleError("refused")
+        real(name)
+    monkeypatch.setattr(rig.f, "set_mode", set_mode)
+    with pytest.raises(VehicleError, match="refused"):
+        rig.f.start_mission()
+    assert [(m.command, m.param1) for m in rig.sent] == [(SET_MODE, 1), (ARM, 1), (ARM, 0)] and not rig.v.armed
+
+
+@pytest.mark.parametrize("status,alt,flying", [(3, 0, False), (4, 0.5, True), (5, 30, True), (6, 30, True), (5, 0.3, False), (5, None, False)])
+def test_flying(rig, status, alt, flying):
+    rig.v.armed = True
+    rig.f.t.update(system_status=status, alt=alt)
+    assert rig.f.flying() is flying
+    rig.v.armed = False
+    assert rig.f.flying() is False
+
+
 # ------------------------------------------------------------------ current waypoint
 @pytest.mark.parametrize("seq", [0, 1, 7, 700])
 def test_set_current(rig, seq):

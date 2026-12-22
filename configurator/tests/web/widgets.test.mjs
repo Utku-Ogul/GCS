@@ -16,7 +16,7 @@ const box = (id) => ["left", "top", "width", "height"].map((k) => Math.round(par
 const saved = () => JSON.parse(F.window.localStorage.getItem(KEY));
 const drag = (id, part, from, to) => {
   F.fire(win(id).querySelector(part), "pointerdown", { clientX: from[0], clientY: from[1], pointerId: 1 });
-  F.fire(win(id), "pointermove", { clientX: to[0], clientY: to[1] });
+  F.fire(win(id), "pointermove", { clientX: to[0], clientY: to[1], pointerId: 1 });
   F.fire(win(id), "pointerup");
 };
 beforeEach(() => open());
@@ -71,7 +71,19 @@ describe("moving and resizing", () => {
   test("resize with a minimum", () => { drag("hud", ".wresize", [290, 304], [390, 354]); assert.deepEqual(box("hud").slice(2), [380, 338]); drag("hud", ".wresize", [0, 0], [-900, -900]); assert.deepEqual(box("hud").slice(2), [160, 90]); });
   test("a window cannot leave the area", () => { ws.cfg("hud").x = 5; ws.cfg("hud").y = -3; ws.apply(); assert.deepEqual(box("hud").slice(0, 2), [940, 0]); ws.cfg("hud").y = 9; ws.apply(); assert.equal(box("hud")[1], 770); });
   test("buttons in the head do not start a move", () => { F.fire(win("hud").querySelector("button"), "pointerdown", { clientX: 0, clientY: 0, pointerId: 1 }); F.fire(win("hud"), "pointermove", { clientX: 500, clientY: 500 }); assert.equal(box("hud")[0], 10); });
-  test("the background window can be pulled out, but not resized", () => { drag("map", ".wresize", [0, 0], [50, 50]); assert.ok(win("map").classList.contains("bg")); drag("map", ".whead", [0, 0], [0, 0]); assert.ok(!win("map").classList.contains("bg")); });
+  test("the background window can be pulled out, but not resized", () => { drag("map", ".wresize", [0, 0], [50, 50]); assert.ok(win("map").classList.contains("bg")); drag("map", ".whead", [0, 0], [30, 30]); assert.ok(!win("map").classList.contains("bg")); });
+  test("a click on the title of the background window changes nothing", () => { drag("map", ".whead", [0, 0], [3, 3]); assert.ok(win("map").classList.contains("bg")); F.fire(win("map"), "pointermove", { clientX: 400, clientY: 400, pointerId: 1 }); assert.ok(win("map").classList.contains("bg")); });
+  for (const end of ["pointercancel", "lostpointercapture"]) test(`a drag ends with ${end}`, () => {
+    F.fire(win("hud").querySelector(".whead"), "pointerdown", { clientX: 100, clientY: 100, pointerId: 1 });
+    F.fire(win("hud"), "pointermove", { clientX: 200, clientY: 150, pointerId: 1 }); F.fire(win("hud"), end);
+    F.fire(win("hud"), "pointermove", { clientX: 900, clientY: 700, pointerId: 1 });
+    assert.deepEqual(box("hud").slice(0, 2), [110, 66]); assert.ok(!win("hud").classList.contains("dragging"));
+  });
+  test("a window dragged out of the area is saved where it can be reached", () => {
+    drag("hud", ".whead", [100, 100], [5000, 5000]);
+    assert.deepEqual(box("hud").slice(0, 2), [940, 770]); assert.ok(saved().hud.x < 1 && saved().hud.y < 1);
+    drag("hud", ".whead", [100, 100], [-5000, -5000]); assert.deepEqual([saved().hud.x, saved().hud.y], [0, 0]);
+  });
   test("dropping on the place of a closed window takes its size", () => {
     ws.setVisible("camera", false);
     F.fire(win("quick").querySelector(".whead"), "pointerdown", { clientX: 50, clientY: 350, pointerId: 1 });
@@ -90,9 +102,32 @@ test("close, opacity and overlay buttons", async () => {
   await F.click(b("hide")); assert.equal(ws.isVisible("hud"), false); assert.equal(saved().hud.hidden, true);
   win("hud").classList.add("plan-keep"); assert.equal(ws.isVisible("hud"), true, "drawn when the plan screen shows it");
 });
+describe("nothing disappears by accident", () => {
+  let notes;
+  beforeEach(() => { notes = []; ws.notify = (text, undo) => notes.push([text, undo]); });
+  test("a closed panel can be brought back", async () => {
+    await F.click(win("hud").querySelector('[data-wact="hide"]'));
+    assert.equal(ws.isVisible("hud"), false); assert.equal(notes.length, 1);
+    notes[0][1](); assert.equal(ws.isVisible("hud"), true); assert.deepEqual(box("hud"), [10, 16, 280, 288]); assert.ok(!saved().hud.hidden);
+  });
+  test("a panel sent to the background can be taken back", async () => {
+    await F.click(win("actions").querySelector("[data-wmenu]")); await F.click('.wmenu [data-dock="bg"]');
+    assert.ok(win("actions").classList.contains("bg")); notes[0][1]();
+    assert.ok(!win("actions").classList.contains("bg") && win("map").classList.contains("bg"));
+  });
+  test("the map pulled out of the background can be put back", () => { drag("map", ".whead", [0, 0], [30, 30]); assert.equal(notes.length, 1); notes[0][1](); assert.ok(win("map").classList.contains("bg")); });
+  test("locked: no move, no resize, no click to the front; it stays locked after a restart", async () => {
+    const before = [box("quick"), win("quick").style.zIndex];
+    ws.setLock(true); assert.ok(F.$("#ws").classList.contains("locked"));
+    drag("quick", ".whead", [100, 100], [400, 400]); drag("quick", ".wresize", [100, 100], [400, 400]);
+    assert.deepEqual([box("quick"), win("quick").style.zIndex], before);
+    await open({ storage: { "gcs-layout-lock": true } }); assert.equal(ws.locked, true);
+    ws.setLock(false); drag("quick", ".whead", [100, 100], [200, 100]); assert.equal(box("quick")[0], before[0][0] + 100);
+  });
+});
 test("a clicked window comes to the front, the background stays behind", () => {
   F.fire(win("quick"), "pointerdown");
-  assert.ok(IDS.every((id) => id === "quick" || Number(win(id).style.zIndex) < Number(win("quick").style.zIndex)));
+  assert.ok(IDS.every((id) => ["quick", "hud"].includes(id) || Number(win(id).style.zIndex) < Number(win("quick").style.zIndex)));
   F.fire(win("map"), "pointerdown"); assert.equal(win("map").style.zIndex, "1");
 });
 describe("saved layout", () => {
@@ -102,4 +137,42 @@ describe("saved layout", () => {
   }
   test("two background windows are reduced to one", async () => { await open({ storage: { [KEY]: { map: { mode: "bg" }, camera: { mode: "bg", x: 0, y: 0, w: 0.3, h: 0.3 } } } }); assert.equal(IDS.filter((id) => win(id).classList.contains("bg")).length, 1); });
   test("a hidden area changes nothing until it has a size", () => { const el = F.$("#ws"); el._px = { clientWidth: 0 }; changed = []; ws.apply(); assert.deepEqual(changed, []); el._px = { clientWidth: 500, clientHeight: 400 }; F.observed[0][1](); assert.deepEqual(box("map"), [0, 0, 500, 400]); });
+});
+
+describe("resizing from every edge", () => {
+  const edge = (dir, dx, dy) => drag("hud", `[data-dir="${dir}"]`, [500, 500], [500 + dx, 500 + dy]);
+  for (const [dir, want] of [["e", [10, 16, 320, 288]], ["s", [10, 16, 280, 338]], ["w", [50, 16, 240, 288]], ["n", [10, 66, 280, 238]], ["nw", [50, 66, 240, 238]], ["ne", [10, 66, 320, 238]], ["sw", [50, 16, 240, 338]], ["se", [10, 16, 320, 338]]]) {
+    test(dir, () => { edge(dir, 40, 50); assert.deepEqual(box("hud"), want); });
+  }
+  test("the opposite edge stays when the minimum is reached", () => { edge("nw", 900, 900); assert.deepEqual(box("hud"), [130, 214, 160, 90]); });
+  test("snaps to the left and upper border", () => { edge("nw", -4, -8); assert.deepEqual(box("hud"), [0, 0, 290, 304]); edge("nw", -300, -300); assert.deepEqual(box("hud"), [0, 0, 290, 304]); });
+});
+describe("layers", () => {
+  const z = (id) => Number(win(id).style.zIndex), click = (id) => F.fire(win(id), "pointerdown");
+  const choose = async (id, sel) => { await F.click(win(id).querySelector("[data-wmenu]")); await F.click(`.wmenu ${sel}`); };
+  test("a window kept on top stays above a clicked one", async () => {
+    await choose("hud", '[data-pin="1"]'); click("quick");
+    assert.ok(z("hud") > z("quick")); assert.equal(saved().hud.pin, 1); assert.equal(win("hud").querySelector(".wpin").textContent, "⤒");
+  });
+  test("a window kept at the bottom stays below, but above the background", async () => {
+    await choose("quick", '[data-pin="-1"]'); click("quick");
+    assert.ok(z("quick") < z("hud") && z("quick") > z("map"));
+  });
+  test("back to normal", async () => { assert.equal(ws.cfg("hud").pin, 1, "the HUD starts on top"); await choose("hud", '[data-pin="0"]'); click("quick"); assert.ok(z("hud") < z("quick")); assert.equal(win("hud").querySelector(".wpin").textContent, ""); });
+  test("order of pinned windows: a click keeps it, the menu changes it, closed windows are skipped", async () => {
+    for (const id of ["hud", "msgs", "quick"]) { ws.pin(id, 0); ws.pin(id, 1); }
+    click("hud"); assert.ok(z("hud") < z("quick"));
+    await choose("hud", '[data-shift="1"]'); assert.ok(z("hud") > z("quick"));
+    assert.equal(ws.neighbour("hud", 1), undefined);
+    await F.click(win("hud").querySelector("[data-wmenu]")); assert.ok(F.$('.wmenu [data-shift="1"]').disabled && !F.$('.wmenu [data-shift="-1"]').disabled);
+    ws.shift("hud", -1); assert.ok(z("hud") < z("quick"));
+  });
+  test("the order survives a restart", async () => {
+    ws.pin("hud", 1); click("actions"); click("quick");
+    const storage = { [KEY]: saved() }; await open({ storage }); click("actions");
+    assert.ok(z("hud") > z("actions") && z("actions") > z("quick"));
+  });
+  test("many clicks do not lift a window above the menu", () => { for (let i = 0; i < 50; i++) click(i % 2 ? "actions" : "quick"); assert.ok(z("actions") < 30); });
+  test("the background window has no layer choice", async () => { await F.click(win("map").querySelector("[data-wmenu]")); assert.equal(F.$(".wmenu [data-pin]"), null); });
+  test("a background window pulled out comes to the front", () => { drag("map", ".whead", [0, 0], [30, 30]); assert.ok(IDS.every((id) => ["map", "hud"].includes(id) || z(id) < z("map"))); assert.ok(z("hud") > z("map"), "the HUD is never covered"); });
 });

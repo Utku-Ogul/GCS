@@ -140,6 +140,10 @@ td.why { color: #b7c0cc; }
 /* ---------------------------------------------------------------- dialog */
 dialog { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 10px; padding: 0; width: min(640px, 92vw); }
 dialog::backdrop { background: rgba(0, 0, 0, .55); }
+dialog.ask { width: min(460px, 92vw); padding: 18px 20px; }
+dialog.ask p { margin: 0 0 14px; white-space: pre-line; overflow-wrap: anywhere; max-height: 60vh; overflow-y: auto; }
+dialog.ask input { width: 100%; box-sizing: border-box; margin-bottom: 14px; }
+.ask-act { display: flex; justify-content: flex-end; gap: 8px; }
 .dlg-body { padding: 18px; }
 .dlg-body h3 { margin: 0 0 12px; }
 .dlg-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }

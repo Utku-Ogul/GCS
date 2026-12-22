@@ -197,3 +197,13 @@ describe("saved work", () => {
   for (const raw of ["{", "null", "5", "[]", "{}", '{"components":null}']) test(`damaged ${raw}: example build`, async () => { await open({ raw: { [KEY]: raw } }); await go(1); assert.equal(F.$("#f-frame-0-size").value, "500"); });
   test("parts that are not lists do not stop the page", async () => { await open({ raw: { [KEY]: '{"components":{"frame":{"size":5}}}', "gcs-wizard-step": "1" } }).catch(() => {}); assert.ok(F.$("#f-frame-0-size")); });
 });
+
+describe("nothing is lost by accident", () => {
+  test("new and load ask when there are changes that are not saved", async () => {
+    await open(); await go(1); await F.set("#f-frame-0-size", "1");
+    F.dialogs.confirm = false; await F.click("#btn-new"); await advance(200);
+    assert.equal(F.dialogs.asked.length, 1); assert.match(F.text("#step-head"), /Step 2/); assert.equal(F.$("#f-frame-0-size").value, "1");
+    F.dialogs.confirm = true; await F.click("#btn-new"); await advance(200); assert.match(F.text("#step-head"), /Step 1/);
+    F.dialogs.asked.length = 0; await F.click("#btn-new"); assert.deepEqual(F.dialogs.asked, [], "nothing to lose now");
+  });
+});

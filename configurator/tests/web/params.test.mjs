@@ -136,7 +136,7 @@ test("show only modified", async () => {
 });
 for (const yes of [true, false]) test(`undo, answer ${yes}`, async () => {
   const t = await page({ confirm: yes });
-  t.set("ACRO_YAW_P", "6"); t.$("#pv-undo").onclick();
+  t.set("ACRO_YAW_P", "6"); await t.$("#pv-undo").onclick();
   assert.equal(t.p.pendingCount(), yes ? 0 : 1);
   assert.equal(t.box("ACRO_YAW_P").value, yes ? "4.5" : "6");
 });
@@ -178,7 +178,7 @@ test("the button is locked while writing", async () => {
   let release; const gate = new Promise((r) => { release = r; });
   const t = await page({ routes: { "POST /api/vehicle/param": async (b) => { await gate; return echo(b); } } });
   t.set("ACRO_YAW_P", "6");
-  const done = t.$("#pv-write").onclick();
+  const done = t.$("#pv-write").onclick(); await new Promise((r) => setImmediate(r));
   assert.equal(t.$("#pv-write").disabled, true);
   t.type("#pv-q", "ACRO", "input");                 // a redraw must not unlock it
   assert.equal(t.$("#pv-write").disabled, true);

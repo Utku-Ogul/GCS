@@ -1,6 +1,6 @@
 // Parts form (v2): category cards, multiple instances, templates, custom parameters, custom frame
 import { tt } from "./i18n.js";
-import { $, esc } from "./util.js";
+import { $, askText, esc } from "./util.js";
 
 export function visible(field, values) {
   if (!field.show_if) return true;
@@ -164,9 +164,9 @@ export class PartsForm {
     this.commit(true);
   }
 
-  saveMine(catId, i) {
+  async saveMine(catId, i) {
     const cat = this.cat(catId);
-    const name = window.prompt(tt("Name of this part"), "")?.trim();
+    const name = (await askText(tt("Name of this part")))?.trim();
     if (!name) return;
     const { _preset, _overrides, ...values } = structuredClone(this.components[catId][i]);
     const part = { id: `my_${Date.now().toString(36)}`, name: name.slice(0, 80), values };

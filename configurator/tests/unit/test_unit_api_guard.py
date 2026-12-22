@@ -215,7 +215,7 @@ def test_only_the_operator_reads_vehicle_data(client, connect, watched, route):
 @pytest.mark.parametrize("route", CHANGING, ids=ids)
 def test_the_operator_is_let_through(client, watched, route, monkeypatch):
     """Counter-check of the refusals above: the same request reaches the endpoint when the operator sends it."""
-    monkeypatch.setattr(VEHICLE, "connect", lambda *a: (_ for _ in ()).throw(main.VehicleError("no link in this test")))
+    monkeypatch.setattr(VEHICLE, "connect", lambda *a, **k: (_ for _ in ()).throw(main.VehicleError("no link in this test")))
     monkeypatch.setattr(main.SIM, "start", lambda *a: None)
     client.get("/api/flight", headers=seen(client=A))
     watched.clear()
@@ -298,7 +298,7 @@ def test_refused_browser_does_not_keep_the_heartbeat_alive(client, connect, monk
 # ------------------------------------------------------------------ playback: nothing may reach a vehicle
 @pytest.mark.parametrize("route", CHANGING, ids=ids)
 def test_playback_refuses_everything_that_could_transmit(client, connect, watched, replaying, route, monkeypatch):
-    monkeypatch.setattr(VEHICLE, "connect", lambda *a: (_ for _ in ()).throw(main.VehicleError("no link in this test")))
+    monkeypatch.setattr(VEHICLE, "connect", lambda *a, **k: (_ for _ in ()).throw(main.VehicleError("no link in this test")))
     monkeypatch.setattr(main.SIM, "start", lambda *a: None)
     v = connect()
     r = call(client, route, seen(client=A))

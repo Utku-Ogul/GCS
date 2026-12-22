@@ -47,8 +47,26 @@ export function loadPage({ html = "", storage = {}, language = "en-US", globals 
   for (const [k, v] of Object.entries({ ...values, ...globals })) {
     Object.defineProperty(globalThis, k, { value: v, configurable: true, writable: true });
   }
+  modalDialogs(window);
   const g = ++generation;
   return { dom, window, document: window.document, mod: (name) => import(`${WEB_URL}${name}?g=${g}`) };
+}
+
+/** Answer of a test that leaves the question open; the test clicks its buttons itself. */
+export const HOLD = Symbol("hold");
+/** jsdom has no modal dialogs. The questions of util.js are answered by the global confirm, prompt and alert of the test, at once. */
+export function modalDialogs(window) {
+  const D = window.HTMLDialogElement.prototype, define = (k, value) => Object.defineProperty(D, k, { value, configurable: true, writable: true });
+  define("close", function (v) { if (!this.open) return; if (v !== undefined) this.returnValue = v; this.open = false; this.dispatchEvent(new window.Event("close")); });
+  window.addEventListener("submit", (e) => { if (e.target.getAttribute("method") === "dialog") { e.preventDefault(); e.target.closest("dialog").close(e.submitter?.value ?? ""); } });
+  define("showModal", function () {
+    this.open = true;
+    if (!this.classList.contains("ask")) return;
+    const text = this.querySelector("p").textContent, box = this.querySelector("input");
+    if (box) { const v = globalThis.prompt(text, box.value); if (v === HOLD) return; if (v !== null && v !== undefined) box.value = v; this.close(v === null || v === undefined ? "" : "ok"); }
+    else if (this.querySelector("button.ghost")) { const v = globalThis.confirm(text); if (v !== HOLD) this.close(v ? "ok" : ""); }
+    else { globalThis.alert(text); this.close("ok"); }
+  });
 }
 
 /** Minimal Response for a fake fetch. */

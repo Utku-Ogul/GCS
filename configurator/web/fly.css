@@ -36,16 +36,30 @@ body.fly { height: 100vh; display: flex; flex-direction: column; overflow: hidde
 .wtools button { background: transparent; border: 0; color: var(--muted); padding: 2px 6px; font-size: 13px; }
 .wtools button:hover, .wtools button.on { color: var(--text); background: var(--line); }
 .wtools input[type=range] { width: 60px; padding: 0; height: 14px; }
-.wresize { position: absolute; right: 0; bottom: 0; width: 16px; height: 16px; cursor: nwse-resize; z-index: 950;
+/* locked layout: nothing moves or closes by accident */
+.ws.locked :is(.wtools, .wedge, .wresize) { display: none; }
+.ws.locked .whead { cursor: default; }
+.wresize { position: absolute; right: 0; bottom: 0; width: 16px; height: 16px; cursor: nwse-resize; z-index: 1011;      /* above the controls of the map (1000) */
   background: linear-gradient(135deg, transparent 50%, var(--muted) 50%, var(--muted) 58%, transparent 58%, transparent 70%, var(--muted) 70%, var(--muted) 78%, transparent 78%); opacity: .6; }
-.win.bg .wresize { display: none; }
+.wedge { position: absolute; z-index: 1010; touch-action: none; }
+.wedge[data-dir="n"], .wedge[data-dir="s"] { left: 0; right: 0; height: 5px; cursor: ns-resize; }
+.wedge[data-dir="w"], .wedge[data-dir="e"] { top: 0; bottom: 0; width: 5px; cursor: ew-resize; }
+.wedge[data-dir^="n"] { top: 0; } .wedge[data-dir^="s"] { bottom: 0; } .wedge[data-dir$="w"] { left: 0; } .wedge[data-dir$="e"] { right: 0; }
+.wedge[data-dir="nw"], .wedge[data-dir="ne"], .wedge[data-dir="sw"] { width: 10px; height: 10px; cursor: nwse-resize; }
+.wedge[data-dir="ne"], .wedge[data-dir="sw"] { cursor: nesw-resize; }
+.win.bg .wresize, .win.bg .wedge { display: none; }
+.ws.plan-mode > .win[data-id="map"] :is(.wresize, .wedge) { display: none; }
+.wpin { color: var(--accent); } .wpin:empty { display: none; }
 .wmenu, .dropdown { position: absolute; z-index: 5000; background: var(--panel); border: 1px solid var(--line); border-radius: 6px;
   padding: 4px; min-width: 210px; box-shadow: 0 6px 20px #0009; }
 .wmenu button, .dropdown button, .dropdown label { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; border: 0;
   background: transparent; padding: 7px 10px; font-size: 13px; color: var(--text); cursor: pointer; border-radius: 4px; }
 .wmenu button:hover, .dropdown button:hover, .dropdown label:hover { background: var(--panel-2); }
 .dropdown .sep { border-top: 1px solid var(--line); margin: 4px 0; }
-.dropdown .h { color: var(--muted); font-size: 11px; padding: 4px 10px; text-transform: uppercase; letter-spacing: .04em; }
+.wmenu { max-height: calc(100% - 8px); overflow-y: auto; }
+.wmenu button.on { color: var(--accent); }
+.wmenu button:disabled { opacity: .4; cursor: default; }
+.wmenu .h, .dropdown .h { color: var(--muted); font-size: 11px; padding: 4px 10px; text-transform: uppercase; letter-spacing: .04em; }
 .dropdown { position: fixed; max-height: calc(100vh - 64px); overflow-y: auto; }
 
 /* ---------------------------------------------------------------- panels */
@@ -77,7 +91,8 @@ label.inline input[type=range] { width: 160px; }
 .msgs .WARN { color: var(--warn); }
 .msgs .t { color: var(--muted); margin-right: 6px; }
 
-.map-overlay { position: absolute; left: 10px; bottom: 10px; z-index: 500; display: flex; gap: 6px; pointer-events: none; flex-wrap: wrap; }
+.map-overlay { position: absolute; left: 10px; bottom: 34px;          /* above the scale */
+  z-index: 500; display: flex; gap: 6px; pointer-events: none; flex-wrap: wrap; }
 .map-overlay .chip { background: rgba(15, 18, 22, .85); padding: 4px 9px; border-radius: 6px; font-size: 12px; font-variant-numeric: tabular-nums; }
 .ctx { position: absolute; z-index: 1000; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 4px; min-width: 190px; box-shadow: 0 6px 20px #0008; }
 .ctx button { display: block; width: 100%; text-align: left; border: 0; background: transparent; padding: 7px 10px; }
@@ -137,6 +152,8 @@ label.inline input[type=range] { width: 160px; }
 
 .toast { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); z-index: 9000; padding: 10px 16px; border-radius: 8px;
   background: var(--panel-2); border: 1px solid var(--line); box-shadow: 0 6px 20px #0008; max-width: 70vw; }
+.toast button { margin-left: 6px; }
+body.simulated .toast { bottom: 58px; }          /* above the simulation banner */
 .toast.err { border-color: var(--err); color: var(--err); }
 .toast.ok { border-color: var(--ok); }
 .leaflet-container { font: inherit; }
@@ -146,12 +163,15 @@ label.inline input[type=range] { width: 160px; }
 .act-grid button.warn { background: color-mix(in srgb, var(--warn) 12%, var(--panel-2)) !important; }
 
 /* link/staleness band — cannot be hidden by the layout settings */
-.link-banner { position: fixed; top: 46px; left: 50%; transform: translateX(-50%); z-index: 9999; padding: 6px 14px;
+.banner-place { position: relative; height: 0; z-index: 9999; }          /* right below the toolbar, however many rows it has */
+.banner-place:has(.link-banner:not([hidden])) + .ws:is(.params-mode, .rc-mode, .logs-mode) { margin-top: 36px; }      /* these screens start with their own toolbar */
+.link-banner { position: absolute; top: 5px; left: 50%; transform: translateX(-50%); width: max-content; max-width: 94vw; box-sizing: border-box; padding: 6px 14px;
   border-radius: 6px; font-weight: 700; font-size: 13px; pointer-events: none; box-shadow: 0 2px 10px #0008; }
 .link-banner.crit { background: #c62828; color: #fff; }
 .link-banner.warn { background: #f9a825; color: #111; }
-body.stale #map, body.stale .win:not([data-id="map"]):not([data-id="actions"]) .wbody { filter: grayscale(.8) brightness(.8); }
-body.stale button:not(#btn-connect):not(#btn-estop) { pointer-events: none; opacity: .45; }
+body.stale #map, body.stale .win:not([data-id="map"]):not([data-id="actions"]) .wbody,
+body.lost #map, body.lost .win:not([data-id="map"]):not([data-id="actions"]):not([data-id="camera"]) .wbody { filter: grayscale(.8) brightness(.8); }
+body.stale button:not(#btn-connect):not(#btn-estop):not(dialog button):not(.toast button):not(.wtools button) { pointer-events: none; opacity: .45; }
 #btn-estop { background: #7f0000; color: #fff; font-weight: 700; border: 1px solid #ff5252; }
 #sig-pill { border: 0; cursor: pointer; }
 
@@ -405,5 +425,21 @@ body.popup .link-banner { top: 32px; max-width: 94vw; }
 body.popup [data-wact="hide"], body.popup [data-wmenu], body.popup [data-wact="clear"], body.popup [data-wact="op"] { display: none; }
 body.popup .win.bg .whead { position: static; opacity: 1; cursor: default; }
 body.popup .win.bg .cam-bar { position: static; opacity: 1; }
-body.popup .ws.single .wresize { display: none; }
+body.popup .ws.single :is(.wresize, .wedge) { display: none; }
 body.popup .sim-banner:not([hidden]) { position: static; transform: none; border-radius: 0; text-align: center; padding: 2px 12px; font-size: 11px; }      /* a strip below the panels, never on the data */
+#btn-wp-undo { grid-column: 1 / -1; }
+
+/* ---------------------------------------------------------------- small windows: the toolbar must not eat the map and the HUD */
+@media (max-width: 1250px) {
+  body.fly .topbar { gap: 4px 8px; padding: 4px 8px; }
+  body.fly .topbar .subtitle, body.fly .topbar .spacer { display: none; }
+  body.fly .topbar .brand { margin-right: 0; }
+  body.fly .topbar .lang-switch { margin-left: auto; }
+  body.fly .tabs button, body.fly .tabs a { padding: 6px 8px; }
+  body.fly .vehicle-box { flex-wrap: wrap; }
+}
+@media (max-width: 700px) {
+  body.fly .topbar .logo { font-size: 18px; }
+  body.fly .tabs { width: 100%; overflow-x: auto; }
+  body.fly #conn-host, body.fly #conn-url { width: 130px; }
+}

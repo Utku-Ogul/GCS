@@ -12,6 +12,13 @@ const stale = () => F.document.body.classList.contains("stale");
 const pill = (id = "#veh-pill") => [F.$(id).className, F.text(id)];
 const flight = (r) => { F.server.routes["GET /api/flight"] = r; };
 
+test("the last values of a lost link are marked", async () => {
+  const lost = () => F.document.body.classList.contains("lost");
+  F = await openFly({ st: { connected: false, link_age_s: 5 } }); assert.equal(lost(), true);
+  F = await openFly({ st: { connected: false, link_age_s: null } }); assert.equal(lost(), false, "nothing was ever shown");
+  F = await openFly(); assert.equal(lost(), false);
+});
+
 describe("banner", () => {
   before(async () => { F = await openFly(); });
   const fs = { enabled: true, watches_us: true, watched_sysid: 255, our_sysid: 255 };
@@ -109,7 +116,7 @@ describe("stylesheet of the stale state", () => {
   const hit = (sel, prop) => { for (let el = F.$(sel); el; el = el.parentElement) if (rules.some(([s, b]) => b.includes(prop) && el.matches(s))) return true; return false; };
   test("buttons are blocked, except connecting and the emergency stop", () => {
     const blocked = (b) => rules.some(([s, body]) => /pointer-events:\s*none/.test(body) && b.matches(s));
-    for (const b of F.$$("button")) assert.equal(blocked(b), !["btn-connect", "btn-estop"].includes(b.id), b.outerHTML.slice(0, 80));
+    for (const b of F.$$("button")) assert.equal(blocked(b), !["btn-connect", "btn-estop"].includes(b.id) && !b.closest("dialog, .wtools"), b.outerHTML.slice(0, 80));
   });
   test("the map is greyed", () => assert.ok(hit("#map", "grayscale")));
   test("HUD and gauges are greyed too", () => {

@@ -37,10 +37,10 @@ def test_no_build_is_a_standard_quad_without_generating(components, monkeypatch)
 
 
 def test_build_with_errors_is_not_used_and_says_so(monkeypatch):
-    generated(monkeypatch, {"FRAME_CLASS": 2}, errors=["broken"], files=[{"name": "a.lua", "content": "x"}])
+    generated(monkeypatch, {"FRAME_CLASS": 2}, errors=["broken", "worse", "broken"], files=[{"name": "a.lua", "content": "x"}])
     plan, result = sim.make_plan({"frame": [{"frame_class": 2}]})
     assert result is None and plan.model == "x" and plan.defaults["FRAME_CLASS"] == 1
-    assert len(plan.notes) == 1 and "errors" in plan.notes[0]
+    assert "errors" in plan.notes[0] and plan.notes[1:] == ["broken", "worse"]
 
 
 def test_options_and_firmware_reach_the_rule_engine(monkeypatch):

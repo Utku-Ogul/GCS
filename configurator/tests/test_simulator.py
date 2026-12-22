@@ -84,6 +84,7 @@ def test_broken_or_missing_build_flies_a_standard_quad():
     for comps in ({}, build(propeller=[])):
         plan, result = make_plan(comps)
         assert result is None and plan.model == "x" and plan.defaults["FRAME_CLASS"] == 1
+    assert "Required part missing: Propeller" in plan.notes
 
 
 def test_airframe_without_a_model_is_refused_not_replaced():

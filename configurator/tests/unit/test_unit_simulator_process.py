@@ -379,8 +379,22 @@ def test_old_job_cannot_touch_a_newer_start(env):
     assert s.phase == "running" and len(env.procs) == 1
 
 
+def test_late_failure_of_a_stopped_run_does_not_touch_the_next_one(env):
+    """stop() ends the waiting connection; its thread reports that after the next run has begun."""
+    s = sim.Simulator()
+
+    def stopped_meanwhile(url):
+        s.stop()
+        s.start(None, None, None, env.connect)
+        env.run()
+        raise RuntimeError("closed")
+    s.start(None, None, None, stopped_meanwhile)
+    env.run()
+    assert s.status()["phase"] == "running" and s.status()["error"] == "" and s.running and env.procs[1].poll() is None
+
+
 # ---------------------------------------------------------------- the program dies later
-@pytest.mark.parametrize("log,error", [(b"a\nSegmentation fault\n", "Segmentation fault"), (b"", "The simulator has ended"), (b"  \n\n", "The simulator has ended")])
+@pytest.mark.parametrize("log,error", [(b"a\nSegmentation fault\n", "The simulator has ended (Segmentation fault)"), (b"", "The simulator has ended"), (b"  \n\n", "The simulator has ended")])
 def test_crash_after_the_start_is_shown(env, log, error):
     env.output = log
     s = running(env)

@@ -184,6 +184,80 @@ def test_failed_reconnect_does_not_keep_the_first_vehicle(rig):
     assert v.conn is None and v.target_system == 0 and not v.connected
 
 
+# ------------------------------------------------------------------ several requests at once
+def _in_thread(fn):
+    out = []
+
+    def run():
+        try:
+            out.append(fn())
+        except Exception as e:      # noqa: BLE001
+            out.append(e)
+    t = threading.Thread(target=run)
+    t.start()
+    return t, out
+
+
+def test_a_newer_connection_ends_the_waiting_one(rig):
+    dead, good = FakeLink(), FakeLink(hb(sysid=7))
+    v = rig(dead, good)
+    t, out = _in_thread(lambda: v.connect("dead", timeout=30))
+    assert eventually(lambda: v.conn is dead)
+    assert v.connect("good", timeout=3) is good
+    t.join(3)
+    assert isinstance(out[0], VehicleError), "it must not say that it is connected"
+    assert v.conn is good and v.url == "good" and v.target_system == 7 and dead.closed == 1 and good.closed == 0
+    assert eventually(lambda: len(threads()) == 2)
+
+
+def test_disconnect_ends_a_waiting_connection(rig):
+    dead = FakeLink()
+    v = rig(dead)
+    t, out = _in_thread(lambda: v.connect("dead", timeout=30))
+    assert eventually(lambda: v.conn is dead)
+    v.disconnect()
+    t.join(3)
+    assert not t.is_alive() and isinstance(out[0], VehicleError) and v.conn is None and dead.closed == 1
+
+
+def test_request_that_is_no_longer_wanted_changes_nothing(rig):
+    c = FakeLink(hb())
+    v = rig(c)
+    v.connect("x", timeout=3)
+    with pytest.raises(VehicleError):
+        v.connect("late", wanted=lambda: False)
+    assert v.conn is c and c.closed == 0 and v.opened == [("x", 115200)]
+
+
+def test_nothing_of_the_old_vehicle_after_the_change(rig):
+    """The old link still delivers messages until it is closed: forget() has to come after that."""
+    a, b = FakeLink(hb()), FakeLink(hb(sysid=2))
+    v = rig(a, b)
+    v.connect("a", timeout=3)
+    closed_then = []
+    v.connect("b", timeout=3, forget=lambda: closed_then.append((a.closed, len(v.opened))))
+    assert closed_then == [(1, 1)]
+
+
+def test_a_slow_reader_does_not_read_the_next_link(rig):
+    a, b = FakeLink(hb()), FakeLink(hb(sysid=2))
+    v = rig(a, b)
+    v.connect("a", timeout=3)
+    old, gate, entered = v._reader, threading.Event(), threading.Event()
+    real = a.recv_match
+
+    def stuck(**kw):
+        entered.set(); gate.wait(5)
+        return real(**kw)
+    a.recv_match = stuck
+    assert entered.wait(3)
+    v._reader = None                          # as after the 2 s that disconnect() waits
+    v.connect("b", timeout=3)
+    a.feed(text("from the old vehicle"))
+    gate.set(); old.join(3)
+    assert not old.is_alive() and "from the old vehicle" not in v.statustext and v.conn is b
+
+
 def test_disconnect_stops_everything(rig):
     c = FakeLink(hb())
     v = rig(c)

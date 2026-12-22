@@ -1,7 +1,7 @@
 // Settings: screen layout profiles. Each tab (Flight Data / Flight Plan) has built-in profiles and
 // profiles saved by the user; the active profile and customisations are stored in the browser.
 import { N_, tt } from "./i18n.js";
-import { $, esc, loadJSON, saveJSON } from "./util.js";
+import { $, ask, askText, esc, loadJSON, saveJSON } from "./util.js";
 import { U, UNIT_OPTS, setUnits } from "./units.js";
 
 const KEY = "gcs-profiles-v1";
@@ -68,9 +68,12 @@ export function initSettings({ ws, defs, PRESETS, map, toast, view, security }) 
     persist(); applyPlan();
   }
   function useData(name) {
-    if (name in PRESETS) ws.preset(name);
-    else if (st.data.custom[name]) { ws.layout = structuredClone(st.data.custom[name]); ws.save(); ws.apply(); }
-    else return;
+    if (!Object.hasOwn(PRESETS, name) && !st.data.custom[name]) return;
+    const before = st.data.active;
+    ws.undoable(tt("Layout: {name}", { name: tt(name) }), () => {
+      if (Object.hasOwn(PRESETS, name)) ws.preset(name);
+      else { ws.layout = structuredClone(st.data.custom[name]); ws.save(); ws.apply(); }
+    }, () => { st.data.active = before; persist(); });
     st.data.active = name; persist();
   }
 
@@ -83,8 +86,9 @@ export function initSettings({ ws, defs, PRESETS, map, toast, view, security }) 
       st.plan.cfg.botH = Math.round(Math.min(Math.max(h0 - (ev.clientY - y0), 110), wsEl.clientHeight * 0.7));
       wsEl.style.setProperty("--bot-h", `${st.plan.cfg.botH}px`); map.invalidateSize();
     };
-    const up = () => { grip.removeEventListener("pointermove", mv); grip.removeEventListener("pointerup", up); setPlan({}); };
-    grip.addEventListener("pointermove", mv); grip.addEventListener("pointerup", up);
+    const ends = ["pointerup", "pointercancel", "lostpointercapture"];
+    const up = () => { grip.removeEventListener("pointermove", mv); for (const k of ends) grip.removeEventListener(k, up); setPlan({}); };
+    grip.addEventListener("pointermove", mv); for (const k of ends) grip.addEventListener(k, up);
   });
 
   // ---------------------------------------------------------------- settings window
@@ -149,7 +153,7 @@ export function initSettings({ ws, defs, PRESETS, map, toast, view, security }) 
     for (const b of dlg.querySelectorAll(".set-tabs button")) b.classList.toggle("on", b.dataset.tab === tab);
   }
 
-  dlg.addEventListener("click", (e) => {
+  dlg.addEventListener("click", async (e) => {
     const t = e.target.closest("button"); if (!t) return;
     if (t.dataset.tab) { tab = t.dataset.tab; return render(); }
     if (t.dataset.upre) { setUnits(JSON.parse(t.dataset.upre)); return render(); }
@@ -163,13 +167,13 @@ export function initSettings({ ws, defs, PRESETS, map, toast, view, security }) 
     if (a === "reset") { usePlan(st.plan.active); render(); }
     if (a === "del") {
       const store = tab === "plan" ? st.plan : st.data;
-      if (!confirm(tt("Delete the profile \"{active}\"?", { active: store.active }))) return;
+      if (!await ask(tt("Delete the profile \"{active}\"?", { active: store.active }))) return;
       delete store.custom[store.active];
       if (tab === "plan") usePlan(PLAN_DEFAULT); else { st.data.active = "Main map"; persist(); }
       render();
     }
     if (a === "save") {
-      const name = (prompt(tt("Profile name:"), tab === "plan" ? tt("My plan layout") : tt("My layout")) || "").trim().slice(0, 40);
+      const name = (await askText(tt("Profile name:"), tab === "plan" ? tt("My plan layout") : tt("My layout")) || "").trim().slice(0, 40);
       if (!name) return;
       if (Object.hasOwn(tab === "plan" ? PLAN_PRESETS : PRESETS, name)) return toast(tt("A built-in profile has the same name"), "err");
       if (name.startsWith("__") || name in Object.prototype) return toast(tt("This name cannot be used"), "err");      // (#19)

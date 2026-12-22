@@ -1,7 +1,7 @@
 // RADIO tab (Mission Planner "Radio Calibration" + "Flight Modes" + RC options + radio failsafe).
 // Every section shows the changes first (old → new) and writes them as parameters once confirmed. Only while DISARMED.
 import { tt } from "./i18n.js";
-import { $, esc } from "./util.js";
+import { $, ask, esc, patch } from "./util.js";
 
 const N = 16;
 // ArduCopter flight mode channel PWM thresholds → 6 positions
@@ -14,6 +14,7 @@ export function initRc(C) {
   const R = { params: new Map(), meta: new Map(), cal: null, loadedKey: null };
   const pv = (n) => R.params.get(n);
   const rc = (ch) => { const v = Number(S.status?.[`RC_CHANNELS.chan${ch}_raw`]) || 0; return v === 65535 ? 0 : v; };      // 65535: channel not used
+  const vehicle = () => `${!!S.st?.connected}|${S.st?.firmware}|${S.st?.params_complete}`;
   const modeCh = () => pv("FLTMODE_CH") ?? 5;          // 0: no channel switches the mode
 
   async function load() {
@@ -26,12 +27,15 @@ export function initRc(C) {
   }
 
   // ---------------------------------------------------------------- bulk write (confirmed)
+  /** true if nothing is left to write */
   async function writeAll(changes, title) {
+    const at = vehicle();
     const list = Object.entries(changes).filter(([n, v]) => R.params.has(n) && Number.isFinite(v) && v !== pv(n));
-    if (!list.length) return toast(tt("No changes"), "ok");
-    if (S.st?.armed) return toast(tt("Radio settings can only be written while DISARMED"), "err");
+    if (!list.length) { toast(tt("No changes"), "ok"); return true; }
+    if (S.st?.armed) return void toast(tt("Radio settings can only be written while DISARMED"), "err");
     const fmt = (v) => String(+Number(v).toPrecision(7));
-    if (!confirm(`${tt("{title}: {list} parameters will be written\n\n", { title, list: list.length })}${list.map(([n, v]) => `${n}: ${fmt(pv(n))} → ${fmt(v)}`).join("\n")}${tt("\n\nDo you confirm?")}`)) return;
+    if (!await ask(`${tt("{title}: {list} parameters will be written\n\n", { title, list: list.length })}${list.map(([n, v]) => `${n}: ${fmt(pv(n))} → ${fmt(v)}`).join("\n")}${tt("\n\nDo you confirm?")}`)) return;
+    if (vehicle() !== at) return void toast(tt("The connection was closed or changed meanwhile, stopped"), "err");
     let ok = 0; const fail = [];
     for (const [name, value] of list) {
       try { const r = await api("/api/vehicle/param", { method: "POST", body: { name, value } }); R.params.set(name, r.value); ok++; }
@@ -39,6 +43,7 @@ export function initRc(C) {
     }
     renderStatic();
     toast(fail.length ? tt("{ok} written, {fail} failed: {fail2}", { ok, fail: fail.length, fail2: fail[0] }) : tt("{ok} parameters written", { ok }), fail.length ? "err" : "ok");
+    return !fail.length;
   }
 
   // ---------------------------------------------------------------- static sections (depend on parameters)
@@ -88,7 +93,7 @@ export function initRc(C) {
   function renderBars() {
     const roles = roleOf();
     const nCh = Math.max(8, Number(S.status?.["RC_CHANNELS.chancount"]) || 8);
-    $("#rc-bars").innerHTML = Array.from({ length: Math.min(nCh, N) }, (_, k) => k + 1).map((ch) => {
+    patch($("#rc-bars"), Array.from({ length: Math.min(nCh, N) }, (_, k) => k + 1).map((ch) => {
       const v = rc(ch), lo = pv(`RC${ch}_MIN`) ?? 1000, hi = pv(`RC${ch}_MAX`) ?? 2000, tr = pv(`RC${ch}_TRIM`) ?? 1500;
       const pos = (x) => `${Math.min(100, Math.max(0, (x - 800) / 1400 * 100))}%`;
       const c = R.cal?.[ch];
@@ -99,7 +104,7 @@ export function initRc(C) {
           <i class="tr" style="left:${pos(tr)}" title="TRIM ${tr}"></i>
           <b style="left:${pos(v)}" class="${v ? "" : "none"}"></b></div>
         <span class="val">${v || "—"}</span></div>`;
-    }).join("");
+    }).join(""));
     if (R.cal) for (let ch = 1; ch <= N; ch++) {
       const v = rc(ch); if (v < 800 || v > 2200) continue;
       const c = (R.cal[ch] ||= { min: v, max: v });
@@ -125,10 +130,17 @@ export function initRc(C) {
       `</tbody></table><div class="act-row"><button class="primary small" data-w="cal">${tt("Write calibration")}</button><button class="ghost small" data-w="cal-cancel">${tt("Discard")}</button></div>`;
   }
 
-  $("#rc-cal").onclick = () => {
+  function endCal() { R.cal = null; $("#rc-cal").textContent = tt("Start calibration"); $("#rc-cal").classList.remove("armed"); }
+  /** The recorded stick ends belong to one vehicle on the ground */
+  function watchCal() {
+    if (!R.cal || (S.st?.connected && !S.st.armed)) return;
+    endCal(); toast(tt("Radio calibration stopped: the vehicle was armed or the connection was lost"), "err");
+  }
+  $("#rc-cal").onclick = async () => {
     if (S.st?.armed) return toast(tt("DISARM to calibrate"), "err");
     if (!R.cal) {
-      if (!confirm(tt("Radio calibration:\n\n1) Remove the propellers and turn the radio on.\n2) After pressing Start, move ALL sticks and switches to their end points.\n3) Centre the sticks, put the throttle at the bottom and press 'Finish'.\n\nStart?"))) return;
+      if (!S.st?.connected) return toast(tt("Vehicle not connected."), "err");
+      if (!await ask(tt("Radio calibration:\n\n1) Remove the propellers and turn the radio on.\n2) After pressing Start, move ALL sticks and switches to their end points.\n3) Centre the sticks, put the throttle at the bottom and press 'Finish'.\n\nStart?"))) return;
       R.cal = {}; R.calDone = null; renderCalTable();
       $("#rc-cal").textContent = tt("Finish (sticks centred, throttle down)"); $("#rc-cal").classList.add("armed");
       return;
@@ -142,13 +154,13 @@ export function initRc(C) {
       const now = rc(ch);
       done[ch] = { min: c.min, max: c.max, trim: Number(ch) === thrCh ? c.min : Math.min(c.max, Math.max(c.min, now)) };
     }
-    R.cal = null; $("#rc-cal").textContent = tt("Start calibration"); $("#rc-cal").classList.remove("armed");
+    endCal();
     if (!Object.keys(done).length) { toast(tt("No channel was moved enough (at least 200 µs range)"), "err"); return; }
     R.calDone = done; renderCalTable();
   };
 
   // ---------------------------------------------------------------- write buttons
-  $("#rc-view").addEventListener("click", (e) => {
+  $("#rc-view").addEventListener("click", async (e) => {
     const w = e.target.closest("[data-w]")?.dataset.w; if (!w) return;
     const val = (sel) => Number($(`#rc-view [data-k="${sel}"]`)?.value);
     if (w === "modes") writeAll(Object.fromEntries([1, 2, 3, 4, 5, 6].map((i) => [`FLTMODE${i}`, val(`FLTMODE${i}`)])), tt("Flight modes"));
@@ -161,22 +173,27 @@ export function initRc(C) {
     if (w === "fs") {
       const thrCh = pv("RCMAP_THROTTLE") || 3, v = val("FS_THR_VALUE");
       if (v !== pv("FS_THR_VALUE") && !(v >= 910 && v <= 1100)) return toast(tt("The threshold must be between 910 and 1100"), "err");
-      if (val("FS_THR_ENABLE") > 0 && v >= (pv(`RC${thrCh}_MIN`) ?? 1000) - 10 && !confirm(tt("The threshold is very close to the throttle MIN: the failsafe may trigger in normal flight. Write anyway?"))) return;
+      if (val("FS_THR_ENABLE") > 0 && v >= (pv(`RC${thrCh}_MIN`) ?? 1000) - 10 && !await ask(tt("The threshold is very close to the throttle MIN: the failsafe may trigger in normal flight. Write anyway?"))) return;
       writeAll({ FS_THR_ENABLE: val("FS_THR_ENABLE"), FS_THR_VALUE: v }, tt("Radio failsafe"));
     }
     if (w === "cal") {
       const ch = {};
       for (const [c, d] of Object.entries(R.calDone || {})) Object.assign(ch, { [`RC${c}_MIN`]: d.min, [`RC${c}_MAX`]: d.max, [`RC${c}_TRIM`]: d.trim });
-      writeAll(ch, tt("Radio calibration")).then(() => { R.calDone = null; renderCalTable(); });
+      writeAll(ch, tt("Radio calibration")).then((done) => { if (done) { R.calDone = null; renderCalTable(); } });      // refused or failed: the measured values stay
     }
     if (w === "cal-cancel") { R.calDone = null; renderCalTable(); }
   });
 
   return {
-    show() { const key = `${S.st?.firmware}|${S.st?.params_complete}`; if (key !== R.loadedKey) { R.loadedKey = key; load(); } renderStatic(); renderBars(); },
+    show() { const key = vehicle(); if (key !== R.loadedKey) { R.loadedKey = key; load(); } renderStatic(); renderBars(); },
+    /** With every telemetry answer, whatever screen is shown */
+    watch: watchCal,
     onTelemetry() {
-      const key = `${S.st?.firmware}|${S.st?.params_complete}`;
-      if (key !== R.loadedKey) { R.loadedKey = key; load(); }
+      const key = vehicle();
+      if (key !== R.loadedKey) {
+        if (R.loadedKey && R.calDone) { R.calDone = null; renderCalTable(); }      // of the vehicle before
+        R.loadedKey = key; load();
+      }
       renderBars();
     },
   };

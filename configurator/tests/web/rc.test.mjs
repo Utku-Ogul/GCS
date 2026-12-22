@@ -121,6 +121,16 @@ describe("calibration", () => {
       if (!used) assert.equal(toasts.at(-1)[1], "err");
     });
   }
+  for (const [why, change] of [["the vehicle was armed", () => { S.st.armed = true; }], ["the link was lost", () => { S.st.connected = false; }]]) test(`recording stops when ${why}`, async () => {
+    await start(); sticks({ 1: 1000 }); change(); rc.watch();
+    assert.equal(F.text("#rc-cal"), "Start calibration"); assert.equal(toasts.at(-1)[1], "err");
+    const n = toasts.length; rc.watch(); assert.equal(toasts.length, n, "said once");
+  });
+  test("a refused write keeps the measured values", async () => {
+    await start(); for (const v of [1000, 2000, 1500]) sticks({ 1: v });
+    await F.click("#rc-cal"); F.dialogs.confirm = false; await F.click('[data-w="cal"]');
+    assert.deepEqual(F.server.log, []); assert.match(F.text("#rc-cal-result"), /CH1/);
+  });
   test("impossible pulses and signal gaps do not become end points", async () => {
     await start();
     for (const v of [1000, 799, 0, 2201, 65535, 2000, 1500]) sticks({ 1: v });

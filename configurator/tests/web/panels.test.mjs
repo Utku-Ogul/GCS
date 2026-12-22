@@ -27,6 +27,7 @@ describe("pre-flight checklist", () => {
   for (const [label, want, st, tel, status] of [
     ["Link", "ok"], ["Link", "bad", { connected: false }],
     ["GPS 3D fix", "ok", {}, { fix: 3 }], ["GPS 3D fix", "bad", {}, { fix: 2 }], ["GPS 3D fix", "bad", {}, { fix: null }],
+    ["GPS 3D fix", "warn", { connected: false }, { fix: 3 }], ["Battery ≥ 50%", "warn", { connected: false }], ["No PreArm errors", "warn", { connected: false }],
     ["HDOP < 2", "ok", {}, { hdop: 1.99 }], ["HDOP < 2", "bad", {}, { hdop: 2 }], ["HDOP < 2", "bad", {}, { hdop: null }],
     ["EKF healthy", "ok", {}, { ekf_ok: true }], ["EKF healthy", "bad", {}, { ekf_ok: false }], ["EKF healthy", "bad", {}, { ekf_ok: undefined }],
     ["Home position", "ok"], ["Home position", "bad", { home: null }],

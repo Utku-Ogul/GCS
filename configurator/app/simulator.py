@@ -213,6 +213,7 @@ def make_plan(components: dict | None, options: dict | None = None, firmware: st
     result = rules.generate(components, options, firmware) if components else None
     if result and result["errors"]:
         plan.notes.append(_("The build still has errors, so a standard quadcopter is simulated"))
+        plan.notes += dict.fromkeys(result["errors"])      # which ones, each once
         result = None
     if not result:
         plan.defaults.update(FRAME_CLASS=1, FRAME_TYPE=1, BATT_MONITOR=4)
@@ -423,9 +424,14 @@ class Simulator:
         """Is this link the simulator? Decides what is adapted, so it must never be true for a real vehicle."""
         return bool(self.url) and url == self.url and self.running
 
+    def owned(self, url: str | None) -> bool:
+        """The address of our simulator, also after the program has ended: such a link leads nowhere and may be closed."""
+        return bool(self.url) and url == self.url
+
     def status(self) -> dict:
         if self.phase == "running" and not self.running:
-            self.phase, self.error = "failed", self.last_words() or _("The simulator has ended")
+            words = self.last_words()
+            self.phase, self.error = "failed", _("The simulator has ended") + (f" ({words})" if words else "")
         plan = self.plan
         return {"phase": self.phase, "progress": round(self.progress, 2), "error": self.error, "running": self.running,
                 "vehicle": plan.vehicle if plan else None, "model": plan.model if plan else None, "notes": list(plan.notes) if plan else []}
@@ -474,13 +480,15 @@ class Simulator:
                 self._launch(program, plan, files, home, fresh)
                 self.phase = "connecting"
             connect(self.url)
-            if self._alive(run):
-                self.phase = "running"
+            with LOCK:
+                if self._alive(run):
+                    self.phase = "running"
         except Exception as e:  # noqa: BLE001
-            if self._alive(run):
-                words = self.last_words() if self.proc and not self.running else ""
-                self._kill()
-                self.phase, self.error = "failed", str(e) + (f" ({words})" if words else "")
+            with LOCK:              # without it a run that was stopped could end the program of the next one
+                if self._alive(run):
+                    words = self.last_words() if self.proc and not self.running else ""
+                    self._kill()
+                    self.phase, self.error = "failed", str(e) + (f" ({words})" if words else "")
 
     def _launch(self, program: Path, plan: Plan, files, home, fresh) -> None:
         slot = re.sub(r"[^\w+-]", "_", f"{plan.vehicle}-{plan.model}").replace("+", "plus")

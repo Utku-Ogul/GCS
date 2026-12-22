@@ -2,7 +2,7 @@
 import { initSimulator } from "./simulator.js";
 import { langSwitch, translateDom, tt } from "./i18n.js";
 import { showVersion } from "./version.js";
-import { $, esc, api, setViewState, loadJSON, saveJSON, OBSERVER } from "./util.js";
+import { $, esc, api, ask, askText, patch, setQuestionHook, setViewState, loadJSON, saveJSON, OBSERVER } from "./util.js";
 import { initOperator, operator } from "./operator.js";
 import { initSecurity } from "./security.js";
 import { initReplay } from "./replay.js";
@@ -26,32 +26,28 @@ export const fmtN = (v, d = 1) => (v === null || v === undefined || Number.isNaN
 
 const S = { view: "data", st: null, trail: [], following: true, status: {}, lastOk: 0 };
 // The mode the operator sees and the telemetry age are sent to the server; commands given on a stale view are rejected
-// The page stands still while a question is open, so afterwards the state is read again: the command goes out with the real age and with
-// the mode that was on the screen. If the vehicle changed the mode meanwhile, or the state cannot be read, the server refuses.
+// A command after a question goes out with the mode that was on the screen when the question opened: if the vehicle changed the mode
+// meanwhile, the server refuses.
 const stateUrl = () => (mainAlive() ? "/api/flight" : "/api/flight?observer=1");      // a panel window alone is not an operator
 let question = null;
-setViewState(async (path) => {
-  const mode = question ? question.mode : S.st?.mode;
-  if (question && path !== "/api/flight/emergency-stop") {          // that one never waits, and the server takes it from any view
-    question = null;
-    const sent = performance.now();
-    try { S.st = await api(stateUrl(), { timeout: 1000 }); S.lastOk = sent; } catch {}
-  }
-  return { mode, ageMs: S.lastOk ? performance.now() - S.lastOk : null };
+setViewState(() => ({ mode: question ? question.mode : S.st?.mode, ageMs: S.lastOk ? performance.now() - S.lastOk : null }));
+setQuestionHook(() => {
+  const mode = S.st?.mode;
+  return () => { question = { mode }; setTimeout(() => { question = null; }, 0); };      // the answer is used at once or never
 });
-for (const k of ["confirm", "prompt"]) {
-  const ask = window[k].bind(window);
-  window[k] = (...a) => {
-    const mode = S.st?.mode;
-    try { return ask(...a); } finally { question = { mode }; setTimeout(() => { question = null; }, 0); }      // the answer is used at once or never
-  };
-}
 
 // ======================================================================= helpers
-function toast(text, cls = "") {
+/** undo: function of an "Undo" button; such a message stays longer. */
+function toast(text, cls = "", undo = null) {
   const el = $("#toast");
   el.textContent = text; el.className = `toast ${cls}`;
-  clearTimeout(toast._t); toast._t = setTimeout(() => el.classList.add("hidden"), 4500);
+  if (undo) {
+    const b = document.createElement("button");
+    b.className = "ghost small"; b.textContent = tt("Undo");
+    b.onclick = () => { el.classList.add("hidden"); undo(); };
+    el.append(" ", b);
+  }
+  clearTimeout(toast._t); toast._t = setTimeout(() => el.classList.add("hidden"), undo ? 12000 : 4500);
 }
 async function act(fn, okText) {
   try {
@@ -72,6 +68,7 @@ const hooks = { resize: {}, show: {} };
 const ws = new Workspace($("#ws"), defs, (id) => {
   hooks.resize[id]?.();
 }, POPUP);
+ws.notify = (text, undo) => toast(text, "", undo);
 const windows = initWindows({ ws, defs, toast, onOut: (id, away) => hooks.out?.[id]?.(away) });
 
 // ======================================================================= HUD
@@ -182,19 +179,20 @@ function drawHUD(t = {}, st = {}) {
       g.fillStyle = "#fff"; g.fillText(txt, cx, cy + 64);
     }
   }
-  if (!clear) { g.fillStyle = "rgba(0,0,0,.55)"; g.fillRect(0, H - 40, W, 40); }
+  const slim = W < 300, foot = slim ? 72 : 40;          // a narrow HUD: battery and GPS get their own rows above the mode
+  if (!clear) { g.fillStyle = "rgba(0,0,0,.55)"; g.fillRect(0, H - foot, W, foot); }
   g.textAlign = "left"; g.font = "bold 16px system-ui";
-  g.fillStyle = st.armed ? "#ff6b6b" : "#3ecf8e";
+  g.fillStyle = st.armed || !st.connected ? "#ff6b6b" : "#3ecf8e";
   g.fillText(st.connected ? (st.armed ? "ARMED" : "DISARMED") : tt("NO CONNECTION"), 8, H - 26);
   g.fillStyle = "#fff"; g.fillText(st.mode || "—", 8, H - 9);
   g.textAlign = "right"; g.font = "13px system-ui";
   const old = battAge(t);
   let bat = t.voltage != null ? `${fmtN(t.voltage, 2)} V  ${fmtN(t.current, 1)} A  ${t.battery ?? "—"}%` : tt("Battery —");
   if (old) bat = tt("{value} · {age} s old", { value: bat, age: old.toFixed(0) });
-  g.fillStyle = t.battery != null && t.battery < 25 ? "#ff6b6b" : old ? "#f2b84b" : "#fff"; g.fillText(bat, W - 8, H - 26);
+  g.fillStyle = t.battery != null && t.battery < 25 ? "#ff6b6b" : old ? "#f2b84b" : "#fff"; g.fillText(bat, W - 8, slim ? H - 58 : H - 26);
   const fixName = [tt("None"), tt("None"), "2D", "3D", "DGPS", "RTK Float", "RTK Fixed"][t.fix ?? 0] || "?";
   g.fillStyle = (t.fix ?? 0) >= 3 ? "#fff" : "#f2b84b";
-  g.fillText(tt("GPS {fixName}  {sats} sats  HDOP {hdop}", { fixName, sats: t.sats ?? "—", hdop: fmtN(t.hdop, 1) }), W - 8, H - 9);
+  g.fillText(tt("GPS {fixName}  {sats} sats  HDOP {hdop}", { fixName, sats: t.sats ?? "—", hdop: fmtN(t.hdop, 1) }), W - 8, slim ? H - 43 : H - 9);
   g.shadowBlur = 0;
 }
 
@@ -240,13 +238,16 @@ function updateMap() {
   const h = S.st?.home;
   if (h && h.lat) { homeMarker.setLatLng([h.lat, h.lon]); if (!map.hasLayer(homeMarker)) homeMarker.addTo(map); }
   else if (map.hasLayer(homeMarker)) homeMarker.remove();          // drop the old home when connecting to another vehicle (#13)
-  $("#map-overlay").innerHTML = t.lat != null ? `
+  if (S.target && (!S.st?.connected || (performance.now() - S.target > 3000 && S.st.mode !== "GUIDED"))) showTarget();
+  patch($("#map-overlay"), t.lat != null ? `
     <span class="chip">${fmtN(t.lat, 7)}, ${fmtN(t.lon, 7)}</span>
     ${t.home_dist != null ? `<span class="chip">${tt("Home {home_dist}", { home_dist: fmtDist(t.home_dist) })}</span>` : ""}
     <span class="chip">${fmtU("alt", t.alt)} ${uLabel("alt")} · ${fmtU("speed", t.groundspeed)} ${uLabel("speed")}</span>
-    ${!S.following ? `<span class="chip" style="pointer-events:auto;cursor:pointer" id="follow">${tt("⌖ Follow vehicle")}</span>` : ""}` : "";
-  const f = $("#follow"); if (f) f.onclick = () => { S.following = true; updateMap(); };
+    ${!S.following ? `<span class="chip" style="pointer-events:auto;cursor:pointer" id="follow">${tt("⌖ Follow vehicle")}</span>` : ""}` : "");
 }
+$("#map-overlay").addEventListener("click", (e) => { if (e.target.id === "follow") { S.following = true; updateMap(); } });
+/** Line to the target of "Fly here"; without points it goes away. */
+function showTarget(points = []) { S.target = points.length ? performance.now() : 0; targetLine.setLatLngs(points); }
 
 // right-click menu
 const ctx = $("#ctx");
@@ -285,19 +286,23 @@ map.on("contextmenu", (e) => {
       const cur = Number(S.st?.telemetry?.alt);
       let alt = cur > 2 ? cur : readSI($("#to-alt"));
       if (a === "gotoalt") {
-        const v = Number(prompt(tt("Target altitude ({unit}, relative to home):", { unit: uLabel("alt") }), toDisp("alt", alt).toFixed(0)));
-        alt = v / (toDisp("alt", 1) || 1);
+        const v = await askText(tt("Target altitude ({unit}, relative to home):", { unit: uLabel("alt") }), toDisp("alt", alt).toFixed(0));
+        if (v === null) return;
+        alt = Number(v) / (toDisp("alt", 1) || 1);
         if (!(alt > 0 && alt <= 1000)) return toast(tt("Invalid altitude"), "err");
       }
       const tl = S.st?.telemetry;
       if (tl?.lat == null || tl?.lon == null) return toast(tt("Vehicle position unknown — a GPS position is needed first"), "err");   // (#14)
-      targetLine.setLatLngs([[tl.lat, tl.lon], [lat, lng]]);
-      act(() => api("/api/flight/goto", { method: "POST", body: { lat, lon: lng, alt } }), tt("Flying to target ({alt} {unit})", { alt: fmtU("alt", alt, 0), unit: uLabel("alt") }));
+      const r = await act(() => api("/api/flight/goto", { method: "POST", body: { lat, lon: lng, alt } }), tt("Flying to target ({alt} {unit})", { alt: fmtU("alt", alt, 0), unit: uLabel("alt") }));
+      if (r) showTarget([[tl.lat, tl.lon], [lat, lng]]);
     }
     if (a === "wp") plan.addAt(e.latlng);
     if (a === "roi") command(195, [0, 0, 0, 0, lat, lng, 0], tt("ROI set"));      // DO_SET_ROI_LOCATION
     if (a === "home" && S.st?.home?.alt == null) return toast(tt("The home altitude is not known yet — wait for a GPS position and try again"), "err");   // 0 would be sea level
-    if (a === "home" && confirm(tt("Set the home (RTL) position here?"))) command(179, [0, 0, 0, 0, lat, lng, S.st.home.alt], tt("Home position set"));
+    if (a === "home") {
+      const { alt } = S.st.home;
+      if (await ask(tt("Set the home (RTL) position here?"))) command(179, [0, 0, 0, 0, lat, lng, alt], tt("Home position set"));
+    }
     if (a === "copy") navigator.clipboard?.writeText(`${lat.toFixed(7)}, ${lng.toFixed(7)}`);
     if (a === "measure") measureFrom(e.latlng);
     if (a === "cleartrail") clearTrail();
@@ -365,7 +370,7 @@ function quickValue(key) {
 }
 function renderQuick() {
   const t = S.st?.telemetry || {}, old = battAge(t);
-  $("#quick").innerHTML = quickFields.map((k, i) => {
+  patch($("#quick"), quickFields.map((k, i) => {
     const q = quickValue(k);
     let cls = "";
     if (k === "battery" && t.battery != null) cls = t.battery < 20 ? "err" : t.battery < 35 ? "warn" : "ok";
@@ -376,13 +381,13 @@ function renderQuick() {
     if (k === "sats") cls = (t.fix ?? 0) >= 3 ? "ok" : "warn";
     if (k === "hdop" && t.hdop > 2) cls = "warn";
     return `<div class="q ${cls}" data-i="${i}" title="${tt("Double-click: change")}"><div class="l">${esc(q.label)}</div><div class="v">${q.val}<span class="u">${q.unit}</span></div></div>`;
-  }).join("");
+  }).join(""));
 }
-$("#quick").addEventListener("dblclick", (e) => {
+$("#quick").addEventListener("dblclick", async (e) => {
   const i = e.target.closest(".q")?.dataset.i; if (i === undefined) return;
   const options = [...Object.keys(QUICK_META), ...Object.keys(S.status)];
   const cur = quickFields[+i];
-  const v = prompt(`${tt("Value to show (e.g.")} ${Object.keys(QUICK_META).slice(0, 6).join(", ")} ${tt("or VIBRATION.vibration_x). Leave empty to remove:")}`, cur);
+  const v = await askText(`${tt("Value to show (e.g.")} ${Object.keys(QUICK_META).slice(0, 6).join(", ")} ${tt("or VIBRATION.vibration_x). Leave empty to remove:")}`, cur);
   if (v === null) return;
   if (!v.trim()) quickFields.splice(+i, 1);
   else if (options.includes(v.trim())) quickFields[+i] = v.trim();
@@ -399,8 +404,8 @@ window.addEventListener("storage", (e) => {
 // ======================================================================= messages, status
 function renderMsgs() {
   const m = S.st?.messages || [];
-  $("#msgs").innerHTML = m.slice().reverse().map((x) =>
-    `<div class="${x.sev}"><span class="t">${new Date(x.t * 1000).toLocaleTimeString()}</span>${esc(x.text)}</div>`).join("");
+  patch($("#msgs"), m.slice().reverse().map((x) =>
+    `<div class="${x.sev}"><span class="t">${new Date(x.t * 1000).toLocaleTimeString()}</span>${esc(x.text)}</div>`).join(""));
 }
 
 let lastModes = "", lastMode;
@@ -432,16 +437,16 @@ function renderStatus() {
 const setMode = (mode) => act(() => api("/api/flight/mode", { method: "POST", body: { mode } }), tt("Mode: {mode}", { mode }));
 document.querySelectorAll("[data-mode]").forEach((b) => { b.onclick = () => setMode(b.dataset.mode); });
 $("#btn-mode").onclick = () => setMode($("#mode-select").value);
-$("#btn-arm").onclick = () => {
+$("#btn-arm").onclick = async () => {
   const arm = !S.st?.armed;
-  if (!arm && (S.st?.telemetry?.alt ?? 0) > 1 && !confirm(tt("The vehicle seems to be in the air. Try to DISARM?\n(If it is flying the vehicle refuses; use the separate EMERGENCY STOP button to force the motors off.)"))) return;
+  if (!arm && (S.st?.telemetry?.alt ?? 0) > 1 && !await ask(tt("The vehicle seems to be in the air. Try to DISARM?\n(If it is flying the vehicle refuses; use the separate EMERGENCY STOP button to force the motors off.)"))) return;
   act(() => api("/api/flight/arm", { method: "POST", body: { arm } }), arm ? tt("ARMED") : tt("DISARMED"));
 };
 // Forced disarm: the vehicle falls. Two steps: confirmation + typing the phrase exactly. A normal DISARM is never escalated to this.
-$("#btn-estop").onclick = () => {
-  if (!confirm(tt("EMERGENCY STOP: the motors stop EVEN IN THE AIR and the vehicle falls. Continue?"))) return;
+$("#btn-estop").onclick = async () => {
+  if (!await ask(tt("EMERGENCY STOP: the motors stop EVEN IN THE AIR and the vehicle falls. Continue?"))) return;
   const PHRASE = "STOP MOTORS";          // the server expects this exact phrase in every language
-  const phrase = prompt(tt("To confirm, type exactly: {phrase}", { phrase: PHRASE }));
+  const phrase = await askText(tt("To confirm, type exactly: {phrase}", { phrase: PHRASE }));
   if (phrase === null) return;
   act(() => api("/api/flight/emergency-stop", { method: "POST", body: { confirm: phrase.trim() } }), tt("Motors stopped"));
 };
@@ -460,12 +465,16 @@ $("#btn-chg-alt").onclick = () => {
   if (S.st?.mode !== "GUIDED") return toast(tt("Altitude can only be changed in Guided mode"), "err");
   act(() => api("/api/flight/goto", { method: "POST", body: { lat: t.lat, lon: t.lon, alt: readSI($("#chg-alt")) } }), tt("Changing altitude"));
 };
-$("#btn-chg-spd").onclick = () => command(178, [1, readSI($("#chg-spd")), -1, 0], tt("Speed {spd} {unit}", { spd: $("#chg-spd").value, unit: uLabel("speed") }));
+$("#btn-chg-spd").onclick = () => {
+  const v = readSI($("#chg-spd"));
+  if (!(v > 0)) return toast(tt("Enter a positive value"), "err");      // an empty box is not 0 m/s
+  command(178, [1, v, -1, 0], tt("Speed {spd} {unit}", { spd: $("#chg-spd").value, unit: uLabel("speed") }));
+};
 $("#btn-clear-trail").onclick = () => clearTrail();
-$("#btn-home-here").onclick = () => { if (confirm(tt("Set the home position to the vehicle's current position?"))) command(179, [1], tt("Home position updated")); };
-$("#btn-reboot").onclick = () => {
+$("#btn-home-here").onclick = async () => { if (await ask(tt("Set the home position to the vehicle's current position?"))) command(179, [1], tt("Home position updated")); };
+$("#btn-reboot").onclick = async () => {
   if (S.st?.armed) return toast(tt("Cannot reboot while ARMED"), "err");
-  if (confirm(tt("Reboot the autopilot?"))) act(() => api("/api/vehicle/reboot", { method: "POST" }), tt("Rebooting"));
+  if (await ask(tt("Reboot the autopilot?"))) act(() => api("/api/vehicle/reboot", { method: "POST" }), tt("Rebooting"));
 };
 
 // ======================================================================= top menus
@@ -488,7 +497,7 @@ $("#btn-panels").onclick = (e) => {
     const p = ev.target.dataset.p, bg = ev.target.dataset.bg, w = ev.target.dataset.w;
     if (w) { windows.menuClick(w); dd.classList.add("hidden"); }
     if (p) ws.setVisible(p, ev.target.checked);
-    if (bg) { if (ws.out[bg]) windows.back([bg]); ws.dock(bg, "bg"); dd.classList.add("hidden"); }
+    if (bg) { if (ws.out[bg]) windows.back([bg]); ws.place(bg, "bg"); dd.classList.add("hidden"); }
   });
 };
 $("#btn-layouts").onclick = (e) => {
@@ -508,12 +517,15 @@ $("#btn-layouts").onclick = (e) => {
   const active = settings.dataActive();
   dropdown(btn, `<div class="h">${tt("Preset layouts")}</div>` +
     [...Object.keys(PRESETS), ...settings.dataCustom()].map((n) => `<button data-l="${esc(n)}">${n === active ? "✓ " : ""}${esc(tt(n))}</button>`).join("") +
-    `<div class="sep"></div><button data-l="__settings">${tt("⚙ Manage profiles…")}</button><button data-l="__save">${tt("Save layout to file")}</button><button data-l="__load">${tt("Load layout from file")}</button>`,
+    `<div class="sep"></div><button data-l="__lock">${ws.locked ? "✓ " : ""}${tt("🔒 Lock the layout")}</button><button data-l="__settings">${tt("⚙ Manage profiles…")}</button><button data-l="__save">${tt("Save layout to file")}</button><button data-l="__load">${tt("Load layout from file")}</button>`,
   (ev) => {
     const l = ev.target.dataset.l; if (!l) return;
     dd.classList.add("hidden");
     if (l === "__settings") settings.open("data");
-    else if (l === "__save") {
+    else if (l === "__lock") {
+      ws.setLock(!ws.locked);
+      toast(ws.locked ? tt("Layout locked: the panels cannot be moved or closed by accident") : tt("Layout unlocked"), "ok");
+    } else if (l === "__save") {
       const a = document.createElement("a");
       a.href = URL.createObjectURL(new Blob([JSON.stringify(ws.layout, null, 1)], { type: "application/json" }));
       a.download = "gcs-layout.json"; a.click();
@@ -523,9 +535,9 @@ $("#btn-layouts").onclick = (e) => {
         try {
           const lay = JSON.parse(await inp.files[0].text());
           const ok = lay && typeof lay === "object" && !Array.isArray(lay) && Object.values(lay).every((c) => c && typeof c === "object"
-            && ["x", "y", "w", "h"].every((k) => c[k] === undefined || Number.isFinite(c[k])));
+            && ["x", "y", "w", "h", "op", "z", "pin"].every((k) => c[k] === undefined || Number.isFinite(c[k])));
           if (!ok) throw new Error();
-          ws.layout = { ...ws.layout, ...lay }; ws.apply(); ws.save();
+          ws.undoable(tt("Layout loaded"), () => { ws.layout = { ...ws.layout, ...lay }; ws.apply(); ws.save(); });
         } catch { toast(tt("Invalid layout file"), "err"); }
       };
       inp.click();
@@ -678,7 +690,7 @@ async function poll() {
   if (ws.isVisible("quick")) renderQuick();
   if (ws.isVisible("msgs")) renderMsgs();
   plan.onTelemetry();
-  if (!OBSERVER) params.onTelemetry();      // on every view: pending changes must not go to another vehicle
+  if (!OBSERVER) { params.onTelemetry(); rc.watch(); }      // on every view: pending changes must not go to another vehicle
   if (S.refused) return;
   if (OBSERVER && tick % 30 === 0) watchMission();
   if (++tick % (S.view === "rc" ? 1 : 3) === 0 && !S.statusBusy) {      // on the radio screen, channels every round
@@ -718,6 +730,7 @@ function renderLink() {
   const el = $("#link-banner");
   el.textContent = msg; el.className = `link-banner ${cls}`; el.hidden = !msg;
   document.body.classList.toggle("stale", age > 1.5);
+  document.body.classList.toggle("lost", st.connected === false && st.link_age_s != null);
 }
 
 // MAVLink2 signing state: badge + click to turn on/off
@@ -751,7 +764,8 @@ function frame() {
 (async function main() {
   loadConn();
   await plan.init();
-  if (!POPUP && ["#plan", "#params", "#rc", "#logs"].includes(location.hash)) setView(location.hash.slice(1));
+  const fromAddress = () => { const v = location.hash.slice(1) || "data"; if (!POPUP && v !== S.view && ["data", "plan", "params", "rc", "logs"].includes(v)) setView(v); };
+  fromAddress(); addEventListener("hashchange", fromAddress);       // an edited address or a bookmark, without a new page load
   await poll();
   setInterval(poll, 150);
   requestAnimationFrame(frame);

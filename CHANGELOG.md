@@ -20,7 +20,13 @@ Add every change under **Unreleased** as you work; `make release-patch|minor|maj
 - Desktop builds for Linux and Windows as a workflow started by hand (not verified yet).
 - **Run simulation** button in the connection bar: ArduPilot itself (SITL) flies the airframe of the current build. Parameters are
   written, read back and kept over a reboot exactly as on a real vehicle; parameters of hardware that cannot exist in a simulation are
-  listed. The simulator is downloaded from firmware.ardupilot.org on first use, or a local build is used.
+  listed. The simulator is downloaded from firmware.ardupilot.org on first use, or a local build is used. If the build has errors and a
+  standard quadcopter is simulated instead, the errors are listed.
+- Panels of the flight screen: resize from every edge and corner, and **⋮ > Layer** keeps a panel always on top or always at the
+  bottom; pinned panels can be ordered among each other. The order is stored with the layout.
+- **Layout > Lock the layout**: panels cannot be moved, resized or closed by accident. Closing a panel, taking it off the background
+  and loading a layout can be undone from the message for 12 seconds.
+- Undo in the flight plan (button and Ctrl+Z), also for deleting the whole plan or loading another one.
 - QuadPlane support (ArduPlane): airframe category with separate motor, tilting motors and tailsitter, `Q_` parameters, output
   assignment, failsafes, VTOL modes on the flight screen.
 - Settings > Security: UDP/TCP listeners for this computer only, lock on the first autopilot, message budget, each with its own switch.
@@ -44,6 +50,13 @@ Add every change under **Unreleased** as you work; `make release-patch|minor|maj
   (`make private-check`; `make hooks` runs it before every push).
 
 ### Changed
+- Questions are asked inside the page. The question boxes of the browser stopped the whole page: the telemetry stood still and the
+  GCS heartbeat to the vehicle ended while one was open.
+- The HUD is above the other panels in every ready-made layout. The toolbar takes less room in small windows, and warnings no longer
+  cover the tabs and the connection box.
+- Takeoff is refused in flight: it changed the mode (for example out of RTL) before the vehicle refused it.
+- A mission starts only if there is one on the vehicle; if AUTO is refused after arming, the vehicle is disarmed again.
+- Leaving a part configurator build with unsaved changes asks first.
 - The packaged program keeps builds, logs, recordings and backups in a folder of the user; started from source nothing moves.
 - Files with keys, settings, builds, backups, logs and recordings are created private from the first moment and replaced as a whole.
 - Failsafe actions of a QuadPlane build are written with the numbers of ArduPlane (ArduCopter's 3 means "Terminate" there).
@@ -76,6 +89,17 @@ Add every change under **Unreleased** as you work; `make release-patch|minor|maj
 - Tricopter outputs are 1, 2 and 4; `.param` files keep the exact 32-bit value.
 - Builds with similar names could overwrite each other.
 - On Windows the link to the parameter backup did not work after writing.
+- A connection attempt to an address that does not answer blocked every other connection, and the program could not be closed. A new
+  attempt or **Disconnect** now ends the waiting one; two attempts at the same time no longer mix.
+- A simulator that had crashed could not be started again, and a quick stop and start could end the new one.
+- The last waypoint of a mission could not be chosen as the target; a mission just written counted as empty for a second.
+- A speed command without limits (0 or 9999 m/s) was sent to the vehicle.
+- After a lost link the pre-flight checklist kept its green ticks and the HUD looked live; the last values are now greyed out.
+- Clicks were lost in lists that are redrawn with new data (checklist, servo outputs, messages, follow button).
+- A panel stuck to the mouse if the drag ended outside the window, and could be dropped where it cannot be reached.
+- The "Go to" line was drawn for refused commands and stayed after a mode change.
+- Radio calibration went on after arming or a lost link, and a refused write lost the measured values.
+- An address such as `fly.html#params` typed into an open page did not change the screen.
 
 ## [0.1.0] - 2026-12-22
 

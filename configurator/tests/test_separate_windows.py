@@ -72,4 +72,4 @@ def test_a_lone_window_does_not_keep_the_heartbeat_alive(monkeypatch):
     # the page asks that way: every poll goes through mainAlive()
     fly = (WEB / "fly.js").read_text(encoding="utf-8")
     assert 'const stateUrl = () => (mainAlive() ? "/api/flight" : "/api/flight?observer=1");' in fly
-    assert fly.count('"/api/flight"') == 1 and len(re.findall(r"api\(stateUrl\(\), \{ timeout", fly)) == 2      # poll, and after a question
+    assert fly.count('"/api/flight"') == 1 and len(re.findall(r"api\(stateUrl\(\), \{ timeout", fly)) == 1

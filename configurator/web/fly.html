@@ -52,6 +52,7 @@
     </div>
   </header>
 
+  <div class="banner-place"><div id="link-banner" class="link-banner" hidden></div></div>
   <main id="ws" class="ws">
     <!-- FLIGHT PLAN layout (like Mission Planner's "Flight Plan"): map + action box on the right + WP table below -->
     <aside id="plan-side" class="plan-side">
@@ -83,6 +84,7 @@
           <button id="btn-wp-land" class="ghost small">+ Land (at end)</button>
           <button id="btn-wp-rtl" class="ghost small">+ RTL (at end)</button>
           <button id="btn-wp-reverse" class="ghost small">Reverse order</button>
+          <button id="btn-wp-undo" class="ghost small wide" disabled>Undo the last change (Ctrl+Z)</button>
         </div>
         <button id="btn-survey" class="ghost small wide">Draw survey area</button>
         <div class="survey hidden" id="survey">
@@ -218,7 +220,6 @@
   </dialog>
   <div id="replay-bar" class="replay-bar" hidden></div>
   <div id="traffic-chip" class="traffic-chip" hidden></div>
-  <div id="link-banner" class="link-banner" hidden></div>
   <div id="toast" class="toast hidden"></div>
 
   <!-- Panel contents: widgets.js moves these into the windows -->

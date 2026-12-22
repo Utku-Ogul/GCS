@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { reply } from "./helpers.mjs";
 import { setup, haversine } from "./leaflet_plan.mjs";
+const tick = async () => { for (let i = 0; i < 4; i++) await new Promise((r) => setImmediate(r)); };
 
 const RET = 5000, IN = 5001, OUT = 5002, CIN = 5003, COUT = 5004, RALLY = 5100;       // MAV_CMD_NAV_FENCE_* / MAV_CMD_NAV_RALLY_POINT
 const TRI = [[39.9, 32.8], [39.91, 32.8], [39.91, 32.82]], SQ = [[-1, -2], [-1, 3], [4, 3], [4, -2]];
@@ -203,7 +204,7 @@ test("show on map", async () => {
 });
 for (const yes of [true, false]) test(`clear, answer ${yes}`, async () => {
   const t = await page({ fence: [poly(TRI)], rally: [{ lat: 1, lon: 1, alt: 5 }], confirm: yes });
-  t.$("#geo-clear").click();
+  t.$("#geo-clear").click(); await tick();
   assert.equal(t.rows(), yes ? 0 : 2);
   assert.equal(t.calls.length, 0);
 });

@@ -32,7 +32,7 @@ def steps(monkeypatch):
     monkeypatch.setattr(REPLAY, "stop", lambda: log.append("replay off"))
     monkeypatch.setattr(FLIGHT, "reset", lambda: log.append("old telemetry gone"))
     monkeypatch.setattr(TRAFFIC, "clear", lambda: log.append("traffic gone"))
-    monkeypatch.setattr(VEHICLE, "connect", lambda url, baud: log.append((url, baud)))
+    monkeypatch.setattr(VEHICLE, "connect", lambda url, baud, wanted=None, forget=None: (forget(), log.append((url, baud))) and VEHICLE.conn)
     monkeypatch.setattr(FLIGHT, "ensure_streams", lambda: log.append("streams"))
     monkeypatch.setattr(VEHICLE, "fetch_params", lambda: log.append("parameters"))
     yield log
@@ -50,7 +50,7 @@ def test_connecting_leaves_nothing_of_the_previous_source(client, steps, body, l
 
 @pytest.mark.parametrize("error", [VehicleError("no autopilot heartbeat"), OSError(2, "could not open port"), PermissionError(13, "Permission denied")])
 def test_failed_connection_is_reported(client, steps, monkeypatch, error):
-    def fail(*_a):
+    def fail(*_a, **_kw):
         raise error
     monkeypatch.setattr(VEHICLE, "connect", fail)
     r = post(client, P + "connect")
@@ -693,7 +693,24 @@ def test_simulator_never_next_to_a_vehicle(client, connect, started):
 def test_simulator_start(client, started, body, home, fresh):
     assert post(client, "/api/simulator/start", {**body, "components": {"a": []}, "options": {"b": 1}}).status_code == 200
     components, options, firmware, link, at, new = started[0]
-    assert (components, options, firmware, at, new) == ({"a": []}, {"b": 1}, None, home, fresh) and link is main._open_link
+    assert (components, options, firmware, at, new) == ({"a": []}, {"b": 1}, None, home, fresh) and link is main._open_simulator
+
+
+def test_simulator_again_after_it_has_ended(client, connect, started, monkeypatch):
+    """The link of a simulator that crashed is still open; it must not keep the operator from starting a new one."""
+    connect()
+    monkeypatch.setattr(SIM, "url", VEHICLE.url)
+    assert post(client, "/api/simulator/start").status_code == 200 and len(started) == 1 and VEHICLE.conn is None
+
+
+def test_late_simulator_does_not_close_the_link_of_a_vehicle(client, connect, monkeypatch):
+    """The simulator was stopped while it started; its link request comes after the vehicle was connected."""
+    v = connect()
+    conn = VEHICLE.conn
+    monkeypatch.setattr(SIM, "url", "")
+    with pytest.raises(VehicleError):
+        main._open_simulator("udpin:127.0.0.1:40000")
+    assert VEHICLE.conn is conn and VEHICLE.connected and v.sent == []
 
 
 def test_simulator_that_cannot_start(client, monkeypatch):
@@ -709,11 +726,12 @@ def test_simulator_with_wrong_values(client, started, body):
     assert post(client, "/api/simulator/start", body).status_code == 422 and started == []
 
 
-@pytest.mark.parametrize("linked,busy,cut", [(True, False, True), (False, True, True), (False, False, False)])
-def test_stopping_the_simulator_only_closes_its_own_link(client, connect, monkeypatch, linked, busy, cut):
+@pytest.mark.parametrize("own,busy,cut", [(True, False, True), (False, True, True), (False, False, False)])
+def test_stopping_the_simulator_only_closes_its_own_link(client, connect, monkeypatch, own, busy, cut):
+    """Also when the program has crashed (SIM.running is False here): its dead link would block the next start."""
     connect()
     stopped = []
-    monkeypatch.setattr(SIM, "linked", lambda url: linked)
+    monkeypatch.setattr(SIM, "url", VEHICLE.url if own else "udpin:127.0.0.1:40000")
     monkeypatch.setattr(type(SIM), "busy", property(lambda self: busy))
     monkeypatch.setattr(SIM, "stop", lambda: stopped.append(1))
     assert post(client, "/api/simulator/stop").status_code == 200 and stopped

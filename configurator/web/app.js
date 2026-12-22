@@ -2,7 +2,7 @@
 import { initSimulator } from "./simulator.js";
 import { langSwitch, translateDom, tt } from "./i18n.js";
 import { showVersion } from "./version.js";
-import { $, esc, fmt, api, download, loadJSON } from "./util.js";
+import { $, ask, esc, fmt, api, download, loadJSON, patch } from "./util.js";
 import { initOperator } from "./operator.js";
 import { PartsForm, presetValues } from "./parts.js";
 translateDom();
@@ -37,6 +37,7 @@ const state = {
   vehicle: null,
   filter: "all",
   search: "",
+  dirty: false,         // changes that are in no saved build
   step: Math.trunc(Number(localStorage.getItem("gcs-wizard-step"))) || 0,
 };
 
@@ -72,12 +73,12 @@ function renderAlerts() {
 }
 
 function renderStepper() {
-  $("#stepper").innerHTML = STEPS.map((s, i) => {
+  patch($("#stepper"), STEPS.map((s, i) => {
     const c = alertsOf("critical", s.id).length, w = alertsOf("caution", s.id).length;
     return `<button class="st ${i === state.step ? "on" : ""} ${i < state.step ? "past" : ""}" data-step="${i}">
       <span class="no">${i + 1}</span><span class="nm">${esc(s.title)}</span>
       ${c ? `<span class="bd critical" title="${tt("{n} critical", { n: c })}">${c}</span>` : ""}${w ? `<span class="bd caution" title="${tt("{n} caution", { n: w })}">${w}</span>` : ""}</button>`;
-  }).join("");
+  }).join(""));
 }
 
 function renderFoot() {
@@ -208,8 +209,9 @@ async function loadParamNames() {
 
 // =============================================================== generation
 let genTimer = null;
-function changed() {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify({ build: state.build, components: state.form.components, options: state.form.options }));
+function changed(dirty = true) {
+  state.dirty = dirty;
+  localStorage.setItem(STORAGE_KEY, JSON.stringify({ dirty, build: state.build, components: state.form.components, options: state.form.options }));
   clearTimeout(genTimer);
   genTimer = setTimeout(generate, 200);
 }
@@ -340,18 +342,29 @@ async function toggleConnect() {
   await pollVehicle();
 }
 
+let answer = null;          // answers the open dialog() with nothing
 function dialog(title, html, buttons) {
   const dlg = $("#dlg");
+  answer?.();
   $("#dlg-title").textContent = title;
   $("#dlg-content").innerHTML = html;
   const acts = $("#dlg-actions");
   acts.innerHTML = "";
   return new Promise((resolve) => {
+    const finish = (value) => {
+      if (answer !== none) return;
+      answer = dlg.onclose = null;
+      if (dlg.open) dlg.close();
+      resolve(value);
+    };
+    const none = () => finish(undefined);
+    answer = none;
+    dlg.oncancel = null; dlg.onclose = none;          // Escape
     for (const [label, value, cls] of buttons) {
       const b = document.createElement("button");
       b.textContent = label;
       b.className = cls || "ghost";
-      b.onclick = () => { dlg.close(); resolve(value); };
+      b.onclick = () => finish(value);
       acts.appendChild(b);
     }
     dlg.showModal();
@@ -383,8 +396,13 @@ async function writeToVehicle() {
   } catch (e) { return dialog(tt("Writing could not be started"), `<p>${esc(e.message)}</p>`, [[tt("OK")]]); }
 
   const dlg = $("#dlg");
+  answer?.();
   $("#dlg-title").textContent = tt("Writing parameters");
   $("#dlg-actions").innerHTML = "";
+  let writing = true;
+  dlg.oncancel = (e) => e.preventDefault();                  // Escape does not stop the writing, so it must not hide it either
+  dlg.onclose = () => { if (writing) dlg.showModal(); };     // a browser lets a second Escape through
+  const closeProgress = () => { writing = false; dlg.oncancel = dlg.onclose = null; dlg.close(); };
   dlg.showModal();
   try {
     while (job.state === "running") {
@@ -394,10 +412,10 @@ async function writeToVehicle() {
       job = await api(`/api/vehicle/jobs/${job.id}`);
     }
   } catch (e) {                            // the dialog must not hang if the progress cannot be read (#11)
-    dlg.close();
+    closeProgress();
     return dialog(tt("The write status could not be read"), `<p>${esc(e.message)}</p><p>${tt("Writing may still be in progress on the vehicle: check the connection and read the parameters again.")}</p>`, [[tt("OK")]]);
   }
-  dlg.close();
+  closeProgress();
 
   const label = { written: tt("written"), same: tt("same"), failed: tt("Error"), not_on_vehicle: tt("not on vehicle") };
   const counts = job.results.reduce((a, x) => ((a[x.status] = (a[x.status] || 0) + 1), a), {});
@@ -453,16 +471,20 @@ async function saveBuild() {
   const name = $("#build-name").value.trim();
   if (!name) return dialog(tt("A build name is required"), `<p>${tt("Type a name in the box at the top to save (e.g. X500-01).")}</p>`, [[tt("OK")]]);
   state.build.name = name;
-  const body = payload();
+  const body = structuredClone(payload());
   try {
     await api(`/api/builds/${encodeURIComponent(name)}`, { method: "PUT", body });
+    changed(JSON.stringify(payload()) !== JSON.stringify(body));      // edited while it was being saved
     await refreshBuildList();
     $("#build-list").value = name;
   } catch (e) { dialog(tt("Could not save"), `<p>${esc(e.message)}</p>`, [[tt("OK")]]); }
 }
 
+const mayDiscard = () => !state.dirty || ask(tt("The changes to this build are not saved. Discard them?"));
+
 async function loadBuild(name) {
   if (!name) return;
+  if (!await mayDiscard()) { $("#build-list").value = ""; return; }
   let b;
   try { b = await api(`/api/builds/${encodeURIComponent(name)}`); }
   catch (e) { return dialog(tt("Could not load"), `<p>${esc(e.message)}</p>`, [[tt("OK")]]); }
@@ -471,7 +493,7 @@ async function loadBuild(name) {
   state.form.components = partLists(b.components);
   state.form.options = b.options || {};
   $("#build-name").value = b.name;
-  goStep(state.step); changed();
+  goStep(state.step); changed(false);
 }
 
 async function exportParam() {
@@ -504,10 +526,10 @@ async function main() {
   $("#fw-select").innerHTML = `<option value="">${tt("automatic")}</option>` +
     state.catalog.versions.map((v) => `<option value="${v}">${v}</option>`).join("");
 
-  state.form = new PartsForm($("#parts"), state.catalog, changed);
+  state.form = new PartsForm($("#parts"), state.catalog, () => changed());
   const saved = loadJSON(STORAGE_KEY, null);
   if (saved?.components) {
-    state.build = saved.build || state.build;
+    state.build = saved.build || state.build; state.dirty = saved.dirty !== false;
     state.form.components = partLists(saved.components);
     state.form.options = saved.options || {};
   } else initialBuild();
@@ -537,11 +559,12 @@ async function main() {
   $("#btn-reboot").onclick = () => rebootVehicle();
   $("#btn-export").onclick = exportParam;
   $("#btn-save").onclick = saveBuild;
-  $("#btn-new").onclick = () => {
+  $("#btn-new").onclick = async () => {
+    if (!await mayDiscard()) return;
     state.build = { name: "", firmware: null };
     initialBuild();
-    $("#build-name").value = ""; $("#build-list").value = "";
-    goStep(0); changed();
+    $("#build-name").value = ""; $("#build-list").value = ""; $("#fw-select").value = "";
+    goStep(0); changed(false);
   };
   $("#build-list").onchange = (e) => loadBuild(e.target.value);
   $("#search").oninput = (e) => { state.search = e.target.value; renderResult(); };
