@@ -33,7 +33,8 @@ CATALOG_FILES = [ROOT / "catalog" / "options.yaml", *sorted((ROOT / "catalog" / 
                  *sorted((ROOT / "catalog" / "research").glob("*.yaml"))]
 CATALOG_NAMES = {"name", "unit"}      # mostly product names: translated only when the catalog has an entry
 # Files allowed to contain Turkish: the catalogs themselves and the language name
-TURKISH_OK = {WEB / "locales" / "tr.js", APP / "locales" / "tr.py", WEB / "i18n.js"}
+TURKISH_OK = {WEB / "locales" / "tr.js", APP / "locales" / "tr.py", WEB / "i18n.js",
+              Path(__file__).resolve().parents[1] / "tests" / "test_windows_use.py"}          # Turkish folder names on purpose
 
 JS_T = re.compile(r"""\b(?:tt|N_)\(\s*(?:"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'|`((?:[^`\\$]|\\.)*)`)\s*[,)]""")
 PY_F = re.compile(r"""\b_\(\s*f["']""")
@@ -139,7 +140,7 @@ def repo_lines():
     skip = {*TURKISH_OK, Path(__file__).resolve()}
     for rel in files:
         p = REPO / rel
-        if p in skip or p.suffix in (".png", ".svg", ".lock", ".json") or not p.is_file():
+        if p in skip or p.suffix in (".png", ".jpg", ".svg", ".lock", ".json") or not p.is_file():
             continue
         try:
             lines = p.read_text(encoding="utf-8").splitlines()

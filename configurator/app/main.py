@@ -43,6 +43,7 @@ VEHICLE.hooks.append(TRAFFIC.handle)
 
 @asynccontextmanager
 async def lifespan(_app):
+    platform_files.stop_when_terminal_closes()
     if SETTINGS.get("observers"):          # switched on before the restart: open again, with a new code
         try:
             DOOR.open()

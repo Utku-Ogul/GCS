@@ -29,6 +29,7 @@ Add every change under **Unreleased** as you work; `make release-patch|minor|maj
 - Telemetry recording (`.tlog`) and playback on the flight screen.
 - ADS-B traffic on the map (optional, off by default).
 - 82 more parts and 6 QuadPlane airframes in the research catalogue, with sources.
+- README with a step-by-step tour and pictures.
 - GPLv3 licence, `THIRD_PARTY.md`, own artwork, pull request checks.
 
 ### Changed
@@ -37,6 +38,8 @@ Add every change under **Unreleased** as you work; `make release-patch|minor|maj
 
 ### Fixed
 - With MAVLink2 signing on, a forged packet with a future timestamp could block the messages of the real vehicle (a flaw in pymavlink).
+- After **Reboot autopilot** on the flight screen the parameters were not read again, and arming and takeoff stayed blocked.
+- Closing the program window (or a crash on Windows) could leave the simulator running in the background.
 - The flight display could freeze after rebooting the vehicle, because the telemetry was not requested again.
 - Takeoff directly after arming was ignored by ArduCopter (arming delay).
 - A GPS on `SERIAL4` was not found when nothing was connected to `SERIAL3`: empty ports in front of the receiver are now cleared.

@@ -53,7 +53,7 @@ def station(tmp_path, monkeypatch):
         if program is None:
             pytest.fail("no simulator on this computer: a skipped flight must not look like a successful one")
         monkeypatch.setenv("GCS_SITL_DIR", str(program.parent))
-        monkeypatch.setenv("GCS_DATA_DIR", str(tmp_path / "data"))
+        monkeypatch.setenv("GCS_DATA_DIR", str(tmp_path / "Yer \u0130stasyonu \u00e7\u011f\u0131\u015f"))      # a user name with a space and Turkish letters
         monkeypatch.setattr(vehicle, "BACKUP_DIR", tmp_path / "backups")
         return client
     client = TestClient(main.app, base_url="http://127.0.0.1:8080", client=("127.0.0.1", 5000), headers=HEAD)
@@ -137,8 +137,7 @@ def test_upload_reboot_and_hover(name, station):
         ok(c.post("/api/vehicle/reboot"))
         time.sleep(3)
         assert wait(lambda: main.VEHICLE.connected, 25), "no link after the reboot"
-        ok(c.post("/api/vehicle/refresh"))
-        assert wait(main._params_complete, 25)
+        assert wait(main._params_complete, 60), "the parameters were not read again after the reboot"
     assert not todo, "still different on the vehicle: " + str([p["name"] for p in todo])
     # both paths end in the same takeoff command of the application
     if vehicle_kind == "plane":

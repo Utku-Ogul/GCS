@@ -428,11 +428,13 @@ async function rebootVehicle(skipConfirm = false) {
     if (!state.vehicle?.connected) dropped = true;
     else if (dropped || i >= 12) break;    // if the drop is never seen (very fast boot), continue after 12 s
   }
-  if (state.vehicle?.connected) {
-    await new Promise((res) => setTimeout(res, 2000));
-    try { await api("/api/vehicle/refresh", { method: "POST" }); } catch {}
+  // The server reads the parameters again by itself
+  for (let i = 0; i < 90 && state.vehicle?.connected; i++) {
+    const v = state.vehicle;
+    if (v.param_count && !v.params_loading && v.params_received >= v.param_count) break;
+    await new Promise((res) => setTimeout(res, 1000));
+    await pollVehicle();
   }
-  await pollVehicle();
 }
 
 // =============================================================== save / export

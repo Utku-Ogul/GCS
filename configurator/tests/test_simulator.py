@@ -336,9 +336,10 @@ def test_windows_starts_without_a_console_window(monkeypatch, tmp_path):
     seen = {}
     monkeypatch.setattr(sim, "WINDOWS", True)
     monkeypatch.setattr(sim.subprocess, "CREATE_NO_WINDOW", 0x08000000, raising=False)
-    monkeypatch.setattr(sim.subprocess, "Popen", lambda args, **kw: seen.update(args=args, **kw))
+    monkeypatch.setattr(sim.subprocess, "Popen", lambda args, **kw: seen.update(args=args, **kw) or type("P", (), {"_handle": 77})())
+    monkeypatch.setattr(sim.platform_files, "end_with_us", lambda handle: seen.update(job=handle))
     Simulator()._launch(tmp_path / "ArduCopter.exe", make_plan(build())[0], [], sim.HOME, False)
-    assert seen["creationflags"] == 0x08000000 and "start_new_session" not in seen
+    assert seen["creationflags"] == 0x08000000 and seen["job"] == 77 and "start_new_session" not in seen
     assert not [a for a in seen["args"][1:] if "\\" in a or re.match(r"^[A-Za-z]:[\\/]", a)]        # relative names only
 
 

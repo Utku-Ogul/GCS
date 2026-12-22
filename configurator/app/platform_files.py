@@ -12,8 +12,10 @@ import errno
 import mimetypes
 import os
 import re
+import signal
 import socket
 import sys
+import threading
 import time
 from functools import lru_cache
 from pathlib import Path
@@ -60,6 +62,43 @@ def child_env() -> dict[str, str]:
         if env.get("LD_LIBRARY_PATH_ORIG"):
             env["LD_LIBRARY_PATH"] = env["LD_LIBRARY_PATH_ORIG"]
     return env
+
+
+def end_with_us(pid_handle: int):
+    """Windows: the program and everything it starts ends when we end, however that happens (window closed, Task Manager, crash).
+    The job object has one owner, this process: when Windows closes our handles it ends the programs in the job.
+    Returns the handle to keep; None if Windows refuses (the program then only ends with a normal stop)."""
+    ctypes, w, k, _a = _api()
+
+    class Basic(ctypes.Structure):
+        _fields_ = [("process_time", ctypes.c_int64), ("job_time", ctypes.c_int64), ("flags", w.DWORD), ("min_set", ctypes.c_size_t),
+                    ("max_set", ctypes.c_size_t), ("processes", w.DWORD), ("affinity", ctypes.c_size_t), ("priority", w.DWORD), ("scheduling", w.DWORD)]
+
+    class Extended(ctypes.Structure):
+        _fields_ = [("basic", Basic), ("io", ctypes.c_uint64 * 6), ("memory", ctypes.c_size_t * 4)]
+    k.CreateJobObjectW.restype, k.CreateJobObjectW.argtypes = w.HANDLE, [ctypes.c_void_p, w.LPCWSTR]
+    k.SetInformationJobObject.argtypes = [w.HANDLE, ctypes.c_int, ctypes.c_void_p, w.DWORD]
+    k.AssignProcessToJobObject.argtypes = [w.HANDLE, w.HANDLE]
+    job = k.CreateJobObjectW(None, None)
+    if not job:
+        return None
+    info = Extended()
+    info.basic.flags = 0x2000                    # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+    if k.SetInformationJobObject(job, 9, ctypes.byref(info), ctypes.sizeof(info)) and k.AssignProcessToJobObject(job, pid_handle):
+        return job
+    k.CloseHandle(job)
+    return None
+
+
+def close_job(job) -> None:
+    if job:
+        _api()[2].CloseHandle(job)
+
+
+def stop_when_terminal_closes() -> None:
+    """Linux: closing the terminal window ends us like Ctrl+C, so that the simulator is stopped as well. nohup is respected."""
+    if hasattr(signal, "SIGHUP") and threading.current_thread() is threading.main_thread() and signal.getsignal(signal.SIGHUP) == signal.SIG_DFL:
+        signal.signal(signal.SIGHUP, lambda *_: signal.raise_signal(signal.SIGTERM))
 
 
 # ================================================================= names

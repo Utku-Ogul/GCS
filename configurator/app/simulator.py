@@ -399,6 +399,7 @@ def command_line(program: Path, plan: Plan, port: int, rc_port: int, home) -> li
 class Simulator:
     def __init__(self):
         self.proc: subprocess.Popen | None = None
+        self._job = None                 # Windows: ends the simulator together with this program
         self.phase = "off"                    # off | downloading | starting | connecting | running | failed
         self.progress = 0.0
         self.error = ""
@@ -492,13 +493,17 @@ class Simulator:
         with open(folder / "simulator.log", "wb") as log:
             self.proc = subprocess.Popen(command_line(program, plan, port, _free_port(), home), cwd=folder, env=platform_files.child_env(), stdin=subprocess.DEVNULL,
                                          stdout=log, stderr=subprocess.STDOUT, close_fds=True, **extra)
+        if WINDOWS:
+            self._job = platform_files.end_with_us(int(self.proc._handle))
 
     def _kill(self) -> None:
         p, self.proc, self.url = self.proc, None, ""
         if p is None or p.poll() is not None:
             return
         if WINDOWS:           # after a reboot of the vehicle the program runs in a child process
+            job, self._job = self._job, None
             subprocess.run(["taskkill", "/PID", str(p.pid), "/T", "/F"], capture_output=True, creationflags=subprocess.CREATE_NO_WINDOW, check=False)
+            platform_files.close_job(job)      # whatever taskkill did not reach
         else:
             p.terminate()
         try:

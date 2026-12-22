@@ -517,6 +517,21 @@ class Vehicle:
             self.params.clear()
             self.param_count = 0
             self.last_heartbeat = 0  # "not connected" until the heartbeat returns
+        start_thread(self._read_after_reboot, self.conn)
+
+    def _read_after_reboot(self, conn, settle: float = 3.0, timeout: float = 90.0) -> None:
+        """Arming and takeoff wait for the complete parameter list, so read it again whichever screen asked for the reboot."""
+        end = time.monotonic() + timeout
+        while self.conn is conn and time.monotonic() < end:
+            time.sleep(settle)                 # heartbeats sent just before the reboot do not count
+            if self.conn is not conn or not self.connected or self.params_loading:
+                continue
+            if self.param_count and len(self.params) >= self.param_count:
+                return
+            try:
+                self.fetch_params()
+            except (VehicleError, OSError, AttributeError):       # still booting, or the link was closed meanwhile
+                continue
 
     def backup(self) -> Path:
         path = BACKUP_DIR / f"{time.strftime('%Y%m%d-%H%M%S')}_sys{self.target_system}.param"
