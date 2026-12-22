@@ -12,6 +12,8 @@ Add every change under **Unreleased** as you work; `make release-patch|minor|maj
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-22
+
 ### Added
 - Windows support: the web GCS runs on Windows 10/11, and the whole test suite runs on Linux and Windows in CI.
 - Packages that need no Python or installation: `GCS-<version>-windows-x64.zip` and `GCS-<version>-linux-x86_64.tar.gz`, with
@@ -122,5 +124,6 @@ First tracked release.
 - Tests: golden cases, safety/fault scenarios, security catalogue, API fuzzing, SITL integration.
 - Build and versioning: `Makefile`, `pyproject.toml` + `uv.lock`, generated `requirements*.txt`, GitHub Actions CI.
 
-[Unreleased]: https://github.com/Utku-Ogul/GCS/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/Utku-Ogul/GCS/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/Utku-Ogul/GCS/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/Utku-Ogul/GCS/releases/tag/v0.1.0
