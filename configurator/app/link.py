@@ -28,9 +28,23 @@ from .settings import SETTINGS  # noqa: E402
 
 M = mavutil.mavlink
 SOURCE_SYSTEM = 254          # QGC uses 255; avoid a clash
+
+
+def _computer(machine_id: Path = Path("/etc/machine-id")) -> str:
+    """The same at every start: ArduPilot keeps every ID it has heard, and its table is small. The network address is random (bit 40 set)
+    when Python cannot read it, with some builds up to 3.12 always."""
+    address: int | str = uuid.getnode()
+    if int(address) >> 40 & 1:
+        try:
+            address = machine_id.read_text(encoding="ascii").strip()
+        except (OSError, ValueError):
+            address = ""
+    return f"{address} {platform.node()}"
+
+
 # Differs from computer to computer, so that two copies of this program on one link notice each other: ArduPilot does not pass on
 # the heartbeat of a station whose IDs it knows from the other link as well. Taken from the range for private use (MAV_COMP_ID_USER)
-SOURCE_COMPONENT = [*range(25, 68), *range(69, 100)][zlib.crc32(f"{uuid.getnode()} {platform.node()}".encode()) % 74]
+SOURCE_COMPONENT = [*range(25, 68), *range(69, 100)][zlib.crc32(_computer().encode()) % 74]
 LOCK_TIMEOUT_S = 5.0         # a silent sender loses the lock after this time (vehicle rebooted, new port)
 BUDGET_PER_S = 2000          # far above a normal link (a few hundred messages per second)
 TCP_TIMEOUT_S = 5.0          # an address that does not answer; the system itself would wait for minutes

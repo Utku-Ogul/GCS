@@ -67,14 +67,35 @@ class Station:
         raise AssertionError(f"not reached within {seconds} s: {got}")
 
 
+class Air:
+    """The radio of the vehicle. Not udpout of pymavlink: on Windows it occupies the port of the ground station as well, which then answers
+    itself."""
+
+    def __init__(self, port: int) -> None:
+        self.to, self.mav = ("127.0.0.1", port), M.MAVLink(self, srcSystem=1, srcComponent=1)
+        self.mav.robust_parsing = True
+        self.socket = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self.socket.bind(("127.0.0.1", 0))
+        self.socket.settimeout(0.2)
+
+    def write(self, data) -> None:
+        self.socket.sendto(data, self.to)
+
+    def read(self) -> list:
+        try:
+            return self.mav.parse_buffer(self.socket.recv(2048)) or []
+        except TimeoutError:
+            return []
+
+
 class Vehicle:
     """Answers like ArduCopter. loss: share of the packets lost in each direction. silent: hears and sends nothing."""
 
     def __init__(self, params=None, items=(), armed=False, loss=0.0, version=(4, 7, 0), log=b"", uid=0) -> None:
         self.params, self.items, self.armed, self.loss, self.version, self.log, self.uid = dict(params or PARAMS), list(items), armed, loss, version, log, uid
         self.mode, self.silent, self.running, self.heard, self.answers = 5, False, True, [], True
-        self.random, self.lock, self.url = random.Random(7), threading.RLock(), f"udpin:127.0.0.1:{free_port()}"
-        self.link = mavutil.mavlink_connection(self.url.replace("udpin", "udpout"), source_system=1, source_component=1)
+        self.random, self.lock, self.air = random.Random(7), threading.RLock(), Air(free_port())
+        self.url = f"udpin:127.0.0.1:{self.air.to[1]}"
         self.threads = [threading.Thread(target=f, daemon=True) for f in (self._beat, self._listen)]
         for t in self.threads:
             t.start()
@@ -86,7 +107,7 @@ class Vehicle:
         with self.lock:
             if not self._lost():
                 try:
-                    getattr(self.link.mav, name + "_send")(*args)
+                    getattr(self.air.mav, name + "_send")(*args)
                 except OSError:                  # nobody listens yet
                     pass
 
@@ -98,13 +119,14 @@ class Vehicle:
     def _listen(self) -> None:
         while self.running:
             try:
-                m = self.link.recv_match(blocking=True, timeout=0.2)
-            except OSError:
+                got = self.air.read()
+            except OSError:                      # Windows: nobody listens yet
                 time.sleep(0.05)
                 continue
-            if m and not self._lost():
-                self.heard.append(m)
-                getattr(self, "on_" + m.get_type().lower(), lambda m: None)(m)
+            for m in got:
+                if not self._lost():
+                    self.heard.append(m)
+                    getattr(self, "on_" + m.get_type().lower(), lambda m: None)(m)
 
     def _param(self, name, index) -> None:
         self.send("param_value", name if isinstance(name, bytes) else name.encode(), self.params[name], 9, len(self.params), index)
@@ -167,7 +189,7 @@ class Vehicle:
         self.running = False
         for t in self.threads:
             t.join(2)
-        self.link.close()
+        self.air.socket.close()
 
 
 @pytest.fixture(scope="module")
@@ -243,7 +265,7 @@ def test_telemetry_that_is_no_number(gcs, fly):
         everything_answers(gcs)
     with v.lock:
         for _i in range(200):
-            v.link.port.sendto(v.random.randbytes(v.random.randint(1, 280)), v.link.destination_addr)
+            v.air.write(v.random.randbytes(v.random.randint(1, 280)))
     everything_answers(gcs)
     assert gcs("POST", "/api/flight/mode", {"mode": "RTL"})[0] == 200
 

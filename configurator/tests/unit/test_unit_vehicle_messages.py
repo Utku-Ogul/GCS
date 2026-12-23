@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from app.link import SOURCE_COMPONENT
-from app import vehicle as vmod
+from app import link, vehicle as vmod
 from app.vehicle import VehicleError, clean_text, packet_signed, same_value, signing_timestamp
 from test_unit_vehicle_rig import ARMED, F32, I32, M, Autopilot, Conn, bench, fw, hb, pv, text, wire  # noqa: F401
 
@@ -385,6 +385,17 @@ def test_component_id_is_private_and_stays_the_same():
     code = "from app.link import SOURCE_COMPONENT; print(SOURCE_COMPONENT)"
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, encoding="utf-8", cwd=Path(vmod.__file__).parent.parent, timeout=60)
     assert out.stdout.strip() == str(SOURCE_COMPONENT), "the routing table of the vehicle would fill up with a new one at every start"
+
+
+def test_a_network_address_that_python_made_up_is_not_used(monkeypatch, tmp_path):
+    known, unknown = tmp_path / "id", tmp_path / "missing"
+    known.write_text("abc123\n", encoding="ascii")
+    monkeypatch.setattr(link.platform, "node", lambda: "field")
+    monkeypatch.setattr(link.uuid, "getnode", lambda: 0x02_11_22_33_44_55)
+    assert link._computer(known) == f"{0x02_11_22_33_44_55} field"
+    for made_up in (0x01_00_00_00_00_01, 0xFF_12_34_56_78_9A):
+        monkeypatch.setattr(link.uuid, "getnode", lambda n=made_up: n)
+        assert link._computer(known) == "abc123 field" and link._computer(unknown) == " field"
 
 
 def test_second_vehicle_on_the_link_is_reported_and_not_mixed_in(fresh, bench):
