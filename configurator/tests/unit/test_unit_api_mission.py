@@ -3,6 +3,7 @@ import pytest
 
 from test_unit_api_support import (H, HOME, M, PARAMS, VEHICLE, clean, client, clock, connect, item, need_confirm, post, refusal, seen)  # noqa: F401
 
+from app.link import SOURCE_COMPONENT
 from app.flight import FLIGHT
 
 URL, FENCE, RALLY = "/api/flight/mission", "/api/flight/fence", "/api/flight/rally"
@@ -52,7 +53,7 @@ def test_mission_without_home_uses_the_first_point_as_placeholder(client, connec
 
 BAD_ITEMS = {
     "lat 90.1": item(lat=90.1), "lat -90.1": item(lat=-90.1), "lon 180.1": item(lon=180.1), "lon -181": item(lon=-181), "0,0": item(lat=0, lon=0),
-    "no position": {"command": 16, "alt": 20}, "alt < 0": item(alt=-1), "alt < 0 terrain": item(alt=-1, frame=10), "land 0,0": item(21, 0, 0, 0),
+    "no position": {"command": 16, "alt": 20}, "alt < 0": item(alt=-1), "alt < 0 terrain": item(alt=-1, frame=10), "roi 0,0": item(201, 0, 0, 0),
     "takeoff outside": item(22, 95, 30), "text": item(lat="north"), "None": item(lon=None), "list": item(alt=[1]), "command text": item("land"),
     "command None": item(None), "frame text": item(frame="relative")}
 
@@ -100,7 +101,34 @@ def test_mission_limits(client, connect, params, it, ask):
     if ask:
         assert need_confirm(r) and v.sent == []
         r = post(client, URL, {"items": [it], "confirm": True})
-    assert r.status_code == 200 and len(r.json()["warnings"]) == ask and len(uploaded(v)) == 2
+    warnings = [w for w in r.json()["warnings"] if "terrain" not in w]
+    assert r.status_code == 200 and len(warnings) == ask and len(uploaded(v)) == 2
+
+
+CIRCLE = {**PARAMS, "FENCE_ENABLE": 1.0, "FENCE_TYPE": 7.0, "FENCE_ALT_MAX": 60.0, "FENCE_RADIUS": 300.0}
+
+
+@pytest.mark.parametrize("params,north,ask", [(CIRCLE, 299, False), (CIRCLE, 301, True), ({**CIRCLE, "FENCE_ENABLE": 0.0}, 301, False),
+                                              ({**CIRCLE, "FENCE_TYPE": 5.0}, 301, False), ({**CIRCLE, "FENCE_RADIUS": float("nan")}, 301, False)])
+def test_mission_and_target_outside_the_circle_fence(client, connect, params, north, ask):
+    v = connect(params=params, mode="GUIDED", armed=True, alt=20)
+    there = {"lat": 40 + north * M_LAT, "lon": 30.0}
+    for url, body in ((URL, {"items": [item(**there)]}), ("/api/flight/goto", {**there, "alt": 20.0})):
+        v.sent.clear()
+        r = post(client, url, body)
+        if ask:
+            assert need_confirm(r) and "OUTSIDE the circle fence" in r.text and v.sent == []
+            r = post(client, url, {**body, "confirm": True})
+        assert r.status_code == 200 and v.sent, r.text
+
+
+def test_every_question_is_shown_before_the_one_yes(client, connect):
+    v = connect(mode="AUTO", armed=True, params=ALT)
+    items = [item(alt=61), item(lat=40 + 5001 * M_LAT, lon=30), item(frame=0, alt=-50)]
+    r = post(client, URL, {"items": items})
+    text = r.json()["detail"]["msg"]
+    assert need_confirm(r) and v.sent == []
+    assert all(x in text for x in ("Item 1: altitude 61", "Item 2 is 5.0 km", "BELOW home", "flying an AUTO mission")), text
 
 
 @pytest.mark.parametrize("params,ok", [({"TERRAIN_ENABLE": 0.0}, False), ({"TERRAIN_ENABLE": 1.0}, True), ({"TERRAIN_ENABLE": 0.0, "RNGFND1_TYPE": 1.0}, True), ({}, True)])
@@ -108,6 +136,17 @@ def test_terrain_altitude_needs_terrain_data(client, connect, params, ok):
     v = connect(params={**PARAMS, **params})
     r = post(client, URL, {"items": [item(frame=10)], "confirm": True})
     assert r.status_code == 200 and uploaded(v)[1][1] == 10 if ok else refusal(r, 422) and v.sent == []
+
+
+@pytest.mark.parametrize("params,ask", [({"TERRAIN_ENABLE": 1.0}, True), ({}, True), ({"TERRAIN_ENABLE": 1.0, "RNGFND1_TYPE": 1.0}, False)])
+def test_terrain_altitude_asks_when_only_a_map_could_give_the_ground_height(client, connect, params, ask):
+    v = connect(params={**PARAMS, **params})
+    items = [item(frame=10), item(frame=10)]
+    r = post(client, URL, {"items": items})
+    if ask:
+        assert need_confirm(r) and v.sent == []
+        r = post(client, URL, {"items": items, "confirm": True})
+    assert r.status_code == 200 and len(r.json()["warnings"]) == ask
 
 
 @pytest.mark.parametrize("mode,armed,ask", [("AUTO", True, True), ("AUTO", False, False), ("LOITER", True, False)])
@@ -118,6 +157,75 @@ def test_changing_the_mission_that_is_being_flown(client, connect, mode, armed, 
         r = send(False)
         assert need_confirm(r) and v.sent == [] if ask else r.status_code == 200
         assert send(True).status_code == 200 and v.sent
+
+
+def test_a_shorter_mission_than_the_item_being_flown(client, connect):
+    """The copter finished its leg, hovered in AUTO and never flew the new points; the page said "written and verified"."""
+    v = connect(mode="AUTO", armed=True, alt=20)
+    v.reply("mission_current", 4, 6, 3, 0)
+    r = post(client, URL, {"items": [item(), item()]})
+    assert need_confirm(r) and "flying item 4" in r.text and "wait in AUTO" in r.text and v.sent == []
+    r = post(client, URL, {"items": [item(), item()], "confirm": True})
+    assert any("Restart mission" in w for w in r.json()["warnings"])
+    assert not any("item 4" in w for w in post(client, URL, {"items": [item()] * 4, "confirm": True}).json()["warnings"])
+
+
+# ---- commands without a position, and commands that are not in the list
+@pytest.mark.parametrize("cmd", [17, 18, 19, 21, 31, 85, 94])
+def test_a_command_where_the_vehicle_is_asks(client, connect, cmd):
+    v = connect()
+    r = post(client, URL, {"items": [item(22, 0, 0, 10), item(cmd, 0, 0, 0)]})
+    assert need_confirm(r) and "Item 2 has no position" in r.text and v.sent == []
+    r = post(client, URL, {"items": [item(22, 0, 0, 10), item(cmd, 0, 0, 0)], "confirm": True})
+    assert r.status_code == 200 and r.json()["verified"] is True and uploaded(v)[-1][2:] == (cmd, 0, 0, 0)
+
+
+@pytest.mark.parametrize("cmd", [84, 188, 189, 207, 208, 212, 218, 223, 3000, 191, 210, 222, 42600, 530])
+def test_a_mission_read_from_the_vehicle_can_be_written_back(client, connect, cmd):
+    """Each time "Item 2 has no position", nothing was sent, and the table had no way round it."""
+    v = connect()
+    v.store = lambda mt, items: [changed(m, z=0.0) if m.command == cmd else m for m in items]          # ArduPilot keeps no altitude for most of them
+    r = post(client, URL, {"items": [item(22, 0, 0, 10), item(cmd, 0, 0, 0 if cmd in (84, 188, 189, 191) else 30, p1=1)]})
+    assert r.status_code == 200 and r.json()["verified"] is True and r.json()["warnings"] == [] and uploaded(v)[-1][2] == cmd
+
+
+def test_a_photo_is_a_number_and_no_position(client, connect):
+    """Multiplied by 1e7 the vehicle kept 128 instead of 1 and took no photo; the page said "verified"."""
+    v = connect()
+    r = post(client, URL, {"items": [item(), item(203, 1, 7, 0)]})
+    assert r.json()["verified"] is True and r.json()["warnings"] == [] and uploaded(v)[-1][2:5] == (203, 1, 7)
+    back = client.get(URL, headers=H).json()["result"]["items"][-1]
+    assert (back["command"], back["lat"], back["lon"]) == (203, 1, 7)
+    v.store = lambda mt, items: [changed(m, x=0) if m.command == 203 else m for m in items]
+    assert post(client, URL, {"items": [item(), item(203, 1, 7, 0)]}).json()["verified"] is False
+
+
+def test_a_photo_command_that_takes_none_asks(client, connect):
+    connect()
+    r = post(client, URL, {"items": [item(), item(203, 0, 0, 0)]})
+    assert need_confirm(r) and "takes NO photo" in r.text
+    assert post(client, URL, {"items": [item(), item(203, 0, 0, 0, p2=3)]}).status_code == 200              # zoom
+
+
+def test_distances_of_a_plane_waypoint_are_compared(client, connect):
+    v = connect(type_=1, mode="RTL")
+    r = post(client, URL, {"items": [item(p1=5, p2=40, p3=300)]})
+    assert r.status_code == 200
+    v.store = lambda mt, items: [changed(m, param1=0, param3=min(m.param3, 255)) for m in items]
+    assert post(client, URL, {"items": [item(p1=5, p2=40, p3=300)]}).json()["verified"] is True
+    v.store = lambda mt, items: [changed(m, param2=0) for m in items]
+    assert post(client, URL, {"items": [item(p2=40)]}).json()["verified"] is False
+
+
+def test_known_mission(client, connect):
+    v = connect()
+    get = lambda: client.get(URL + "/known", headers=H).json()                                   # noqa: E731
+    assert get() == {"total": None, "commands": None}
+    v.reply("mission_current", 0, 2, 2, 0)
+    post(client, URL, {"items": [item(22, 0, 0, 10), item()]})
+    assert get() == {"total": 2, "commands": [22, 16]}
+    v.reply("mission_current", 0, 5, 2, 0)                    # somebody else has written another one
+    assert get() == {"total": 5, "commands": None}
 
 
 # ---- read-back
@@ -276,7 +384,7 @@ def test_deletion_not_confirmed(client, connect):
 def test_deletion_refused_by_the_vehicle(client, connect, path):
     v = connect()
     v.silent.add("MISSION_CLEAR_ALL")
-    v.on_message = lambda m: m.get_type() == "MISSION_CLEAR_ALL" and v.reply("mission_ack", 254, 190, M.MAV_MISSION_DENIED, m.mission_type)
+    v.on_message = lambda m: m.get_type() == "MISSION_CLEAR_ALL" and v.reply("mission_ack", 254, SOURCE_COMPONENT, M.MAV_MISSION_DENIED, m.mission_type)
     r = client.delete(path, headers=H) if path == URL else post(client, path, {"items": []})
     assert r.status_code == 409
 
@@ -378,6 +486,64 @@ def test_fence_read_back_impossible(client, connect):
     assert r.status_code == 200 and r.json()["verified"] is False
 
 
+# ArduPilot (AC_Fence::update) reads FENCE_TYPE only when FENCE_ENABLE changes: a type added to a fence that is on was never watched
+FENCED = {**PARAMS, "FENCE_ENABLE": 1.0, "FENCE_TYPE": 1.0, "FENCE_RADIUS": 300.0}
+PARAM = "/api/vehicle/param"
+
+
+def watch(v):
+    return [(m.param1, m.param2) for m in v.commands(M.MAV_CMD_DO_FENCE_ENABLE)]
+
+
+@pytest.mark.parametrize("types,asked", [(3, 3), (7, 7), (15, 7), (4, 4), (9, 1)])
+def test_a_fence_type_added_later_is_watched(client, connect, types, asked):
+    v = connect(params=FENCED)
+    r = post(client, PARAM, {"name": "FENCE_TYPE", "value": types})
+    assert r.json() == {"name": "FENCE_TYPE", "value": types}
+    assert watch(v) == [(1, asked)]                      # never the lowest altitude: on the ground it would be a breach
+    names = [m.param_id for m in v.got("PARAM_SET")]
+    assert names == ["FENCE_TYPE"]                       # and the fence is not switched off for it
+
+
+@pytest.mark.parametrize("params,name,value", [({**FENCED, "FENCE_ENABLE": 0.0}, "FENCE_TYPE", 3), (FENCED, "FENCE_TYPE", 8), (FENCED, "FENCE_TYPE", 0),
+                                               (FENCED, "FENCE_RADIUS", 60), (FENCED, "WPNAV_SPEED", 600)])
+def test_nothing_is_switched_on_that_was_not_asked_for(client, connect, params, name, value):
+    v = connect(params=params)
+    assert post(client, PARAM, {"name": name, "value": value}).json() == {"name": name, "value": value}
+    assert watch(v) == []
+
+
+@pytest.mark.parametrize("answer", [M.MAV_RESULT_FAILED, M.MAV_RESULT_UNSUPPORTED, None])
+def test_a_type_the_vehicle_does_not_watch_is_not_reported_as_done(client, connect, answer):
+    v = connect(params=FENCED)
+    v.results[M.MAV_CMD_DO_FENCE_ENABLE] = answer
+    r = post(client, PARAM, {"name": "FENCE_TYPE", "value": 4}).json()
+    assert r["value"] == 4 and "does NOT watch" in r["warning"]
+
+
+def test_shapes_written_to_a_fence_that_is_on_are_watched(client, connect):
+    v = connect(params={**FENCED, "FENCE_TYPE": 7.0})
+    assert post(client, FENCE, {"items": ring()}).json()["warnings"] == [] and watch(v) == [(1, 7)]
+
+
+def test_shapes_the_vehicle_loads_a_moment_later_are_watched(client, connect):
+    v = connect(params={**FENCED, "FENCE_TYPE": 4.0})
+    v.results[M.MAV_CMD_DO_FENCE_ENABLE] = M.MAV_RESULT_FAILED
+
+    def loaded(m):
+        if m.get_type() == "COMMAND_LONG" and len(watch(v)) == 3:
+            del v.results[M.MAV_CMD_DO_FENCE_ENABLE]
+    v.on_message = loaded
+    assert post(client, FENCE, {"items": ring()}).json()["warnings"] == [] and watch(v) == [(1, 4)] * 3
+
+
+@pytest.mark.parametrize("params,items,text", [(FENCED, ring(), "does NOT watch these shapes"), ({**FENCED, "FENCE_ENABLE": 0.0}, ring(), None), ({**FENCED, "FENCE_TYPE": 7.0}, [], None)])
+def test_shapes_that_nobody_watches_are_mentioned(client, connect, params, items, text):
+    v = connect(params=params)
+    warnings = post(client, FENCE, {"items": items}).json()["warnings"]
+    assert watch(v) == [] and (text in warnings[0] if text else warnings == [])
+
+
 @pytest.mark.parametrize("p1", ["NaN", "Infinity"])
 @pytest.mark.parametrize("cmd", [5001, 5002])
 def test_fence_corner_count_not_finite(client, connect, cmd, p1):
@@ -400,6 +566,71 @@ def test_fence_download(client, connect):
 
 
 # ------------------------------------------------------------------ rally points
+def rally(north=0, alt=20.0, **kw):
+    return {"command": 5100, "lat": 40 + north * M_LAT, "lon": 30.0, "alt": alt, "p1": 0, **kw}
+
+
+@pytest.mark.parametrize("frame", [0, 3, 10])
+def test_a_rally_point_keeps_its_altitude_reference(client, connect, frame):
+    """110 m above sea level was read as 110 m above home and written back like that; the page said "verified"."""
+    v = connect()
+    point = rally(alt=938 + 60 if frame == 0 else 60, frame=frame)
+    r = post(client, RALLY, {"items": [point]})
+    assert r.status_code == 200 and r.json()["verified"] is True and v.missions[2][0].frame == frame
+    back = client.get(RALLY, headers=H).json()["result"]["items"][0]
+    assert (back["frame"], back["alt"]) == (frame, point["alt"])
+    v.store = lambda mt, items: [changed(m, frame=0 if frame else 3) for m in items]
+    assert post(client, RALLY, {"items": [point]}).json()["verified"] is False
+
+
+def test_rally_altitude_above_sea_level_is_checked_against_home(client, connect):
+    connect()
+    for alt, code in ((938, 422), (939, 200), (938 + 500, 200), (938 + 501, 422), (110, 422)):
+        assert post(client, RALLY, {"items": [rally(alt=alt, frame=0)]}).status_code == code, alt
+
+
+def test_rally_altitude_above_sea_level_without_home(client, connect):
+    connect(home=None)
+    r = post(client, RALLY, {"items": [rally(alt=998, frame=0)], "confirm": True})
+    assert refusal(r, 422) and "home is not known" in r.text
+
+
+INSIDE = {"FENCE_ENABLE": 1.0, "FENCE_TYPE": 7.0, "FENCE_ALT_MAX": 40.0, "FENCE_RADIUS": 80.0}
+
+
+@pytest.mark.parametrize("params,north,alt,ask", [
+    (INSIDE, 79, 39, False), (INSIDE, 79, 41, True), (INSIDE, 81, 39, True), ({**INSIDE, "FENCE_ENABLE": 0.0}, 81, 41, False),
+    ({**INSIDE, "FENCE_ENABLE": 0.0, "FENCE_AUTOENABLE": 3.0}, 81, 39, True), ({**INSIDE, "FENCE_TYPE": 4.0}, 81, 41, False)])
+def test_a_rally_point_that_a_copter_ignores(client, connect, params, north, alt, ask):
+    """AP_Rally_Copter::is_valid: the copter landed at home, and the page had said "written and verified"."""
+    v = connect(params={**PARAMS, **params})
+    r = post(client, RALLY, {"items": [rally(north, alt)]})
+    assert need_confirm(r) and "will not use it" in r.text and v.sent == [] if ask else r.status_code == 200
+    if ask:
+        r = post(client, RALLY, {"items": [rally(north, alt)], "confirm": True})
+        assert r.status_code == 200 and len(r.json()["warnings"]) == 1
+
+
+def test_a_plane_uses_every_rally_point(client, connect):
+    connect(params={**PARAMS, **INSIDE}, type_=1, mode="RTL")
+    assert post(client, RALLY, {"items": [rally(200, 60)]}).status_code == 200
+
+
+@pytest.mark.parametrize("how", ["written", "read"])
+@pytest.mark.parametrize("command,ask", [(5001, (False, True)), (5002, (True, False)), (5003, (False, True)), (5004, (True, False))])
+def test_a_rally_point_and_the_shapes_of_the_fence(client, connect, command, ask, how):
+    """A shape around home of about 50 m: is the point inside or outside refused?"""
+    connect(params={**PARAMS, "FENCE_ENABLE": 1.0, "FENCE_TYPE": 4.0})
+    shape = [{**p, "command": command} for p in ring(at=HOME)] if command < 5003 else [{"command": command, "lat": HOME[0], "lon": HOME[1], "p1": 50}]
+    assert post(client, FENCE, {"items": shape, "confirm": True}).status_code == 200
+    if how == "read":
+        FLIGHT.fence = []
+        assert client.get(FENCE, headers=H).status_code == 200
+    for north, expected in zip((5, 5000 - 1), ask):
+        r = post(client, RALLY, {"items": [rally(north)]})
+        assert need_confirm(r) and "will not use it" in r.text if expected else r.status_code == 200, north
+
+
 def test_rally_reaches_the_vehicle_exactly(client, connect):
     v = connect()
     assert post(client, RALLY, {"items": [item(5100, 40.001, 30.002, 45), item(5100, -40.001, 30.002, 1)], "confirm": True}).json()["verified"] is True

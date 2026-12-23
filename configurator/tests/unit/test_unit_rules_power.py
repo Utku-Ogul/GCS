@@ -245,3 +245,38 @@ def test_c_rating_against_the_motor_current(c, level):
     r = gen(battery=[dict(BAT, c_rating=c)], motor=dict(BASE["motor"], max_current_a=25))
     for lv in ("critical", "warnings"):
         assert has(r[lv], "Battery:", "100 A") is (lv == level), lv
+
+
+# ---------------------------------------------------------------- can the power module carry the current
+@pytest.mark.parametrize("rated,level", [(59, "critical"), (60, "warnings"), (99, "warnings"), (100, None), (200, None), (None, None)])
+def test_power_module_against_the_motor_current(rated, level):
+    """4 motors x 25 A = 100 A."""
+    r = gen(power_module=[dict(pm()[0], max_current_a=rated)], motor=dict(BASE["motor"], max_current_a=25))
+    for lv in ("critical", "warnings"):
+        assert has(r[lv], "Power module: it carries", "100 A") is (lv == level), lv
+    assert [a["step"] for a in r["alerts"] if "it carries" in a["msg"]] == (["power_module"] if level else [])
+
+
+def test_two_batteries_share_the_current():
+    motor = dict(BASE["motor"], max_current_a=25)
+    two = [{"monitor": 21, "max_current_a": 60}, {"monitor": 7, "max_current_a": 60}]
+    assert not has(gen(battery=[BAT, BAT], power_module=two, motor=motor)["warnings"], "it carries")
+    assert has(gen(battery=[BAT], power_module=two, motor=motor)["warnings"], "it carries")          # the second one measures something else
+
+
+# ---------------------------------------------------------------- failsafe of every monitored battery
+@pytest.mark.parametrize("frame,low,crt", [({}, 2, 1), ({"frame": None, "vtol_frame": {"lift_layout": "quad_x"}}, 1, 4)])
+def test_second_battery_has_the_same_failsafe(frame, low, crt):
+    """ArduPilot does nothing by default (BATT2_FS_LOW_ACT = 0)."""
+    p = ok({"failsafes": True}, battery=[BAT, BAT], power_module=[{"monitor": 21}, {"monitor": 7}], **frame)
+    assert [p[f"BATT{n}_FS_{k}_ACT"] for n in ("", 2) for k in ("LOW", "CRT")] == [low, crt] * 2
+
+
+@pytest.mark.parametrize("opts,bats,pms", [({"failsafes": False}, 2, [21, 7]), ({"failsafes": True}, 1, [21, 7]), ({"failsafes": True}, 2, [21, 0])])
+def test_second_battery_without_failsafe(opts, bats, pms):
+    p = ok(opts, battery=[BAT] * bats, power_module=[{"monitor": m} for m in pms])
+    assert "BATT2_FS_LOW_ACT" not in p and ("BATT_FS_LOW_ACT" in p) is opts["failsafes"]
+
+
+def test_action_chosen_for_the_second_battery_wins():
+    assert ok({"failsafes": True}, battery=[BAT, dict(BAT, fs_low_act=1)], power_module=[{"monitor": 21}, {"monitor": 7}])["BATT2_FS_LOW_ACT"] == 1

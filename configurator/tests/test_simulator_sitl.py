@@ -22,6 +22,8 @@ AIRFRAMES = {
     "octa_x": ({"frame": [{"frame_class": 3, "frame_type": 1, "auw_g": 6000, "wheelbase_mm": 1000}]}, 15, 6),
     "custom": ({"frame": [{"frame_class": 15, "auw_g": 1800, "wheelbase_mm": 450, "motors": MOTORS}]}, 10, 4),
     "h_frame": ({"frame": [{"frame_class": 1, "frame_type": 3, "auw_g": 1800, "wheelbase_mm": 450}]}, 10, 4),
+    "y6b": ({"frame": [{"frame_class": 5, "frame_type": 10, "auw_g": 2500, "wheelbase_mm": 600}]}, 11, 4),
+    "x8_clockwise": ({"frame": [{"frame_class": 4, "frame_type": 14, "auw_g": 3500, "wheelbase_mm": 600}]}, 12, 6),
     "quadplane": ({"vtol_frame": [{"auw_g": 4500}]}, 15, 6),
     "tilt_tricopter": ({"vtol_frame": [{"lift_layout": "tri", "transition": "tilt_front_vectored", "auw_g": 1500, "lift_outputs": "8,7,9",
                                         "out_tilt_1": 5, "out_tilt_2": 6}]}, 7, 4),
@@ -154,3 +156,7 @@ def test_upload_reboot_and_hover(name, station):
     time.sleep(4)
     t = ok(c.get("/api/flight"))["telemetry"]
     assert 8 < t["alt"] < 12 and abs(t["roll"]) < 10 and abs(t["pitch"]) < 12, t
+    if vehicle_kind == "copter":               # a motor that turns the wrong way round shows only here
+        ok(press(c, "/api/flight/goto", {"lat": t["lat"], "lon": t["lon"] + 0.0006, "alt": 10, "confirm": True}))          # 50 m to the east, it started facing north
+        heading = lambda: ok(c.get("/api/flight"))["telemetry"]["heading"]       # noqa: E731
+        assert wait(lambda: 70 < heading() < 110, 12), heading()

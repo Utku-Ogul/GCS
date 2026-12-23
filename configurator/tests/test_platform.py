@@ -309,7 +309,7 @@ def test_outgoing_udp_does_not_occupy_the_other_port(monkeypatch):
 
 def test_windows_serial_port_is_not_a_network_address(monkeypatch):
     seen = []
-    monkeypatch.setattr(link.mavutil, "mavlink_connection", lambda url, **kw: seen.append((url, kw["baud"])))
+    monkeypatch.setattr(link, "SteadySerial", lambda name, baud, **kw: seen.append((name, baud)))
     for name in ("COM3", "COM12", "/dev/ttyACM0"):
         link.open_link(name, 57600)
     assert seen == [("COM3", 57600), ("COM12", 57600), ("/dev/ttyACM0", 57600)]

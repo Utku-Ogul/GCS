@@ -1,10 +1,12 @@
 // GCS flight screen: window system + HUD + map + gauges + actions
+import "./maplib.js";          // first: the others use L
 import { initSimulator } from "./simulator.js";
 import { langSwitch, translateDom, tt } from "./i18n.js";
 import { showVersion } from "./version.js";
-import { $, esc, api, ask, askText, patch, setQuestionHook, setViewState, loadJSON, saveJSON, OBSERVER } from "./util.js";
+import { $, esc, api, ask, askText, patch, setQuestionHook, setViewState, loadJSON, saveJSON, every, oldValues, OBSERVER } from "./util.js";
 import { initOperator, operator } from "./operator.js";
 import { initSecurity } from "./security.js";
+import { initAlarms } from "./alarms.js";
 import { initReplay } from "./replay.js";
 import { initTraffic } from "./adsb.js";
 import { Workspace, PRESETS } from "./widgets.js";
@@ -16,7 +18,7 @@ import { initSettings } from "./settings.js";
 import { initParams } from "./params.js";
 import { initRc } from "./rc.js";
 import { initLogs } from "./logs.js";
-import { U, label as uLabel, fmtU, fmtDist, readSI, toDisp, initUnits, setUnits } from "./units.js";
+import { KIND, U, label as uLabel, fmtU, fmtDist, readSI, toDisp, initUnits, setUnits } from "./units.js";
 translateDom();          // before the panels and units read the page texts
 langSwitch($("#lang"));
 initUnits();
@@ -56,8 +58,8 @@ async function act(fn, okText) {
     return r;
   } catch (e) { toast(e.message, "err"); }
 }
-const command = (cmd, params = [], okText) =>
-  act(() => api("/api/flight/command", { method: "POST", body: { command: cmd, params } }), okText);
+const command = (cmd, params = [], okText, timeout) =>
+  act(() => api("/api/flight/command", { method: "POST", body: { command: cmd, params }, timeout }), okText);
 
 // ======================================================================= windows
 const defs = {};
@@ -169,17 +171,19 @@ function drawHUD(t = {}, st = {}) {
     if (t.ekf_ok === false) warns.push(tt("EKF ERROR"));
     if ((t.fix ?? 0) < 3 && t.fix != null) warns.push(tt("NO GPS"));
     if (t.battery != null && t.battery < 20) warns.push(tt("LOW BATTERY"));
-    if (st.link_age_s > 2) warns.push(tt("TELEMETRY DELAYED"));
+    if (oldValues(st)) warns.push(tt("OLD DATA"));
+    else if (st.link_age_s > 2) warns.push(tt("TELEMETRY DELAYED"));
   }
+  const slim = W < 300, foot = slim ? 72 : 40;          // a narrow HUD: battery and GPS get their own rows above the mode
   if (warns.length) {
+    const top = cy + 72 > H - foot ? 46 : cy + 48;      // a low HUD: below the compass, not over the battery and GPS
     g.font = "bold 15px system-ui"; g.textAlign = "center";
     const txt = warns.join(" · "), tw = g.measureText(txt).width + 16;
     if (Math.floor(performance.now() / 600) % 2 === 0) {          // blinks like MP
-      g.fillStyle = "rgba(198,40,40,.85)"; g.fillRect(cx - tw / 2, cy + 48, tw, 22);
-      g.fillStyle = "#fff"; g.fillText(txt, cx, cy + 64);
+      g.fillStyle = "rgba(198,40,40,.85)"; g.fillRect(cx - tw / 2, top, tw, 22);
+      g.fillStyle = "#fff"; g.fillText(txt, cx, top + 16);
     }
   }
-  const slim = W < 300, foot = slim ? 72 : 40;          // a narrow HUD: battery and GPS get their own rows above the mode
   if (!clear) { g.fillStyle = "rgba(0,0,0,.55)"; g.fillRect(0, H - foot, W, foot); }
   g.textAlign = "left"; g.font = "bold 16px system-ui";
   g.fillStyle = st.armed || !st.connected ? "#ff6b6b" : "#3ecf8e";
@@ -190,7 +194,7 @@ function drawHUD(t = {}, st = {}) {
   let bat = t.voltage != null ? `${fmtN(t.voltage, 2)} V  ${fmtN(t.current, 1)} A  ${t.battery ?? "—"}%` : tt("Battery —");
   if (old) bat = tt("{value} · {age} s old", { value: bat, age: old.toFixed(0) });
   g.fillStyle = t.battery != null && t.battery < 25 ? "#ff6b6b" : old ? "#f2b84b" : "#fff"; g.fillText(bat, W - 8, slim ? H - 58 : H - 26);
-  const fixName = [tt("None"), tt("None"), "2D", "3D", "DGPS", "RTK Float", "RTK Fixed"][t.fix ?? 0] || "?";
+  const fixName = [tt("None"), tt("None"), "2D", "3D", "DGPS", "RTK Float", "RTK Fixed", "Static", "PPP"][t.fix ?? 0] || "?";
   g.fillStyle = (t.fix ?? 0) >= 3 ? "#fff" : "#f2b84b";
   g.fillText(tt("GPS {fixName}  {sats} sats  HDOP {hdop}", { fixName, sats: t.sats ?? "—", hdop: fmtN(t.hdop, 1) }), W - 8, slim ? H - 43 : H - 9);
   g.shadowBlur = 0;
@@ -205,7 +209,8 @@ L.control.layers({ [tt("Satellite")]: sat, [tt("Map")]: osm }, {}, { position: "
 L.control.scale({ imperial: false }).addTo(map);
 hooks.resize.map = () => map.invalidateSize();
 new ResizeObserver(() => map.invalidateSize()).observe($("#map"));
-const settings = initSettings({ ws, defs, PRESETS, map, toast, view: () => S.view, security: initSecurity({ S, toast, act }) });
+const alarms = initAlarms({ S });
+const settings = initSettings({ ws, defs, PRESETS, map, toast, view: () => S.view, pages: { security: initSecurity({ S, toast, act }), alarms: alarms.settings } });
 
 const vehIcon = (yaw) => L.divIcon({
   className: "veh-icon", iconSize: [40, 40], iconAnchor: [20, 20],
@@ -251,17 +256,17 @@ function showTarget(points = []) { S.target = points.length ? performance.now() 
 
 // right-click menu
 const ctx = $("#ctx");
+document.body.append(ctx);      // inside the map window it would lie below the other windows
 function placeCtx(p) {          // keep the menu inside the map area (table below, box on the right)
-  const mc = map.getContainer(), W = mc.clientWidth, H = mc.clientHeight;
+  const mc = map.getContainer(), W = mc.clientWidth, H = mc.clientHeight, at = mc.getBoundingClientRect();
   const w = ctx.offsetWidth, h = ctx.offsetHeight;
-  ctx.style.left = `${Math.max(4, Math.min(p.x, W - w - 4))}px`;
-  ctx.style.top = `${Math.max(4, p.y + h > H - 4 ? p.y - h : p.y)}px`;
+  ctx.style.left = `${at.left + Math.max(4, Math.min(p.x, W - w - 4))}px`;
+  ctx.style.top = `${at.top + Math.max(4, p.y + h > H - 4 ? p.y - h : p.y)}px`;
   ctx.style.maxHeight = `${H - 8}px`; ctx.style.overflowY = "auto";
 }
 map.on("contextmenu", (e) => {
   if (OBSERVER) return;
   const p = e.containerPoint;
-  ctx.style.left = `${p.x}px`; ctx.style.top = `${p.y}px`;
   if (S.view === "plan") {
     const m = plan.ctxMenu(e.latlng);
     ctx.innerHTML = `<div class="h">${e.latlng.lat.toFixed(7)}, ${e.latlng.lng.toFixed(7)}</div>${m.html}`;
@@ -284,7 +289,7 @@ map.on("contextmenu", (e) => {
     const { lat, lng } = e.latlng;
     if (a === "goto" || a === "gotoalt") {
       const cur = Number(S.st?.telemetry?.alt);
-      let alt = cur > 2 ? cur : readSI($("#to-alt"));
+      let alt = S.st?.aim_alt ?? (cur > 2 ? cur : readSI($("#to-alt")));       // while it climbs: to the altitude it was sent to, not the one it has just now
       if (a === "gotoalt") {
         const v = await askText(tt("Target altitude ({unit}, relative to home):", { unit: uLabel("alt") }), toDisp("alt", alt).toFixed(0));
         if (v === null) return;
@@ -297,13 +302,18 @@ map.on("contextmenu", (e) => {
       if (r) showTarget([[tl.lat, tl.lon], [lat, lng]]);
     }
     if (a === "wp") plan.addAt(e.latlng);
-    if (a === "roi") command(195, [0, 0, 0, 0, lat, lng, 0], tt("ROI set"));      // DO_SET_ROI_LOCATION
+    if (a === "roi") command(195, [0, 0, 0, 0, lat, lng, 0], S.st?.autopilot === "ArduPlane" || ["GUIDED", "AUTO"].includes(S.st?.mode) ? tt("ROI set")      // DO_SET_ROI_LOCATION
+      : tt("ROI set. In this mode the nose does not turn to it, only in Guided and Auto"));
     if (a === "home" && S.st?.home?.alt == null) return toast(tt("The home altitude is not known yet — wait for a GPS position and try again"), "err");   // 0 would be sea level
     if (a === "home") {
       const { alt } = S.st.home;
       if (await ask(tt("Set the home (RTL) position here?"))) command(179, [0, 0, 0, 0, lat, lng, alt], tt("Home position set"));
     }
-    if (a === "copy") navigator.clipboard?.writeText(`${lat.toFixed(7)}, ${lng.toFixed(7)}`);
+    if (a === "copy") {
+      const text = `${lat.toFixed(7)}, ${lng.toFixed(7)}`;
+      try { await navigator.clipboard.writeText(text); toast(tt("Copied: {text}", { text }), "ok"); }
+      catch { toast(tt("The browser does not allow copying: {text}", { text }), "err"); }
+    }
     if (a === "measure") measureFrom(e.latlng);
     if (a === "cleartrail") clearTrail();
   };
@@ -353,7 +363,7 @@ const QUICK_DEFAULT = ["alt", "groundspeed", "climb", "yaw", "home_dist", "wp_di
 const QUICK_META = {
   alt: [tt("Altitude"), "m", 1], groundspeed: [tt("Ground speed"), "m/s", 1], airspeed: [tt("Airspeed"), "m/s", 1], climb: [tt("Climb rate"), "m/s", 1],
   yaw: [tt("Heading"), "°", 0], home_dist: [tt("Dist. to home"), "m", 0], wp_dist: [tt("WP distance"), "m", 0], wp_current: [tt("Target WP"), "", 0],
-  voltage: [tt("Voltage"), "V", 2], current: [tt("Current"), "A", 1], battery: [tt("Battery"), "%", 0], sats: [tt("Satellites"), "", 0],
+  voltage: [tt("Voltage"), "V", 2], current: [tt("Current"), "A", 1], battery: [tt("Battery"), "%", 0], sats: [tt("Satellites"), "", 0], sats2: [tt("Satellites GPS 2"), "", 0],
   hdop: [tt("HDOP"), "", 2], throttle: [tt("Throttle"), "%", 0], roll: [tt("Roll"), "°", 1], pitch: [tt("Pitch"), "°", 1], alt_amsl: [tt("Altitude (MSL)"), "m", 1],
   rssi: [tt("RSSI"), "", 0],
 };
@@ -364,7 +374,7 @@ function quickValue(key) {
   if (key.includes(".")) return { label: key, unit: "", val: fmtN(S.status[key], 2) };
   const [label, unit, d] = QUICK_META[key] || [key, "", 2];
   const t = S.st?.telemetry || {};
-  const kind = { alt: "alt", alt_amsl: "alt", groundspeed: "speed", airspeed: "speed", climb: "vs", home_dist: "dist", wp_dist: "dist" }[key];
+  const kind = KIND[key];
   if (kind) return { label, unit: uLabel(kind), val: fmtU(kind, t[key], kind === "dist" || U[kind] === "fpm" ? 0 : d) };
   return { label, unit, val: t[key] === undefined || t[key] === null ? "—" : typeof t[key] === "number" ? fmtN(t[key], d) : t[key] };
 }
@@ -378,6 +388,7 @@ function renderQuick() {
       q.label = tt("{value} · {age} s old", { value: q.label, age: old.toFixed(0) });
       if (cls !== "err") cls = "warn";
     }
+    if (k === "sats2") cls = (t.fix2 ?? 0) >= 3 ? "ok" : "warn";
     if (k === "sats") cls = (t.fix ?? 0) >= 3 ? "ok" : "warn";
     if (k === "hdop" && t.hdop > 2) cls = "warn";
     return `<div class="q ${cls}" data-i="${i}" title="${tt("Double-click: change")}"><div class="l">${esc(q.label)}</div><div class="v">${q.val}<span class="u">${q.unit}</span></div></div>`;
@@ -412,6 +423,7 @@ let lastModes = "", lastMode;
 function renderStatus() {
   const st = S.st || {};
   const pill = $("#veh-pill");
+  pill.title = st.connected && st.system_id ? tt("Vehicle ID {n}", { n: st.system_id }) : "";
   if (st.replay) { st.modes = []; }
   if (st.connected) { pill.className = `pill ${st.armed ? "armed" : "on"}`; pill.textContent = `${st.armed ? "ARM" : tt("Connected")} · ${st.mode || "?"} · ${st.autopilot || ""} ${st.firmware || ""}`; }
   else { pill.className = "pill off"; pill.textContent = tt("Not connected"); }
@@ -453,22 +465,22 @@ $("#btn-estop").onclick = async () => {
 $("#btn-takeoff").onclick = () => act(() => api("/api/flight/takeoff", { method: "POST", body: { alt: readSI($("#to-alt")) } }),
   tt("Takeoff: {alt} {unit}", { alt: $("#to-alt").value, unit: uLabel("alt") }));
 $("#btn-mission-start").onclick = () => act(() => api("/api/flight/mission/start", { method: "POST" }), tt("Mission started (AUTO)"));
-$("#btn-mission-restart").onclick = () => act(() => api("/api/flight/mission/current", { method: "POST", body: { seq: 1 } }), tt("Mission restarted from point 1"));
+const inAuto = () => (S.st?.mode === "AUTO" ? "" : ` ${tt("— the vehicle flies there when you switch to AUTO")}`);
+$("#btn-mission-restart").onclick = () => act(() => api("/api/flight/mission/current", { method: "POST", body: { seq: 1 } }), tt("Mission restarted from point 1") + inAuto());
 $("#btn-set-wp").onclick = () => act(() => {
   const seq = Number($("#act-wp").value);
   if (!(seq >= 1)) throw new Error(tt("Read the mission from the vehicle / select a point first"));   // (#12)
   return api("/api/flight/mission/current", { method: "POST", body: { seq } });
 },
-  tt("Target WP {wp}", { wp: $("#act-wp").value }));
+  tt("Target WP {wp}", { wp: $("#act-wp").value }) + inAuto());
 $("#btn-chg-alt").onclick = () => {
-  const t = S.st?.telemetry || {};
   if (S.st?.mode !== "GUIDED") return toast(tt("Altitude can only be changed in Guided mode"), "err");
-  act(() => api("/api/flight/goto", { method: "POST", body: { lat: t.lat, lon: t.lon, alt: readSI($("#chg-alt")) } }), tt("Changing altitude"));
+  act(() => api("/api/flight/altitude", { method: "POST", body: { alt: readSI($("#chg-alt")) } }), tt("Changing altitude"));          // on the way to "Fly here" it goes on to that point
 };
 $("#btn-chg-spd").onclick = () => {
   const v = readSI($("#chg-spd"));
   if (!(v > 0)) return toast(tt("Enter a positive value"), "err");      // an empty box is not 0 m/s
-  command(178, [1, v, -1, 0], tt("Speed {spd} {unit}", { spd: $("#chg-spd").value, unit: uLabel("speed") }));
+  act(() => api("/api/flight/speed", { method: "POST", body: { speed: v } }), tt("Speed {spd} {unit}", { spd: $("#chg-spd").value, unit: uLabel("speed") }));
 };
 $("#btn-clear-trail").onclick = () => clearTrail();
 $("#btn-home-here").onclick = async () => { if (await ask(tt("Set the home position to the vehicle's current position?"))) command(179, [1], tt("Home position updated")); };
@@ -623,6 +635,7 @@ $("#conn-port").onchange = () => {    // like MP: suggest the typical baud rate
 $("#btn-connect").onclick = async () => {
   const btn = $("#btn-connect");
   if (S.st?.connected && !S.st.replay) {
+    if (S.st.armed && !S.st.simulated && !await ask(tt("The vehicle is ARMED. Without this ground station there are no commands and no warnings, and its GCS failsafe may act (RTL or landing). Disconnect?"))) return;
     try { await api("/api/vehicle/disconnect", { method: "POST" }); } catch (e) { toast(e.message, "err"); }
     return;
   }
@@ -671,6 +684,8 @@ async function watchMission() {
 // ======================================================================= loop
 let tick = 0;
 let polling = false;
+/** One part of the screen that fails must not stop the others: the map, the warnings and the horizon go on. */
+function safely(part) { try { part(); } catch (e) { console.error(e); } }
 async function poll() {
   if (polling) return;            // requests must not overlap (slow server / suspended PC)
   polling = true;
@@ -681,16 +696,9 @@ async function poll() {
     if (S.refused) { S.st = null; S.lastOk = performance.now(); }
    /* show the last data as stale, do not allow commands */ }
   finally { polling = false; }
-  renderLink();
-  renderStatus();
-  renderSigning();
-  replay.onTelemetry();
-  traffic.onTelemetry();
-  updateMap();
-  if (ws.isVisible("quick")) renderQuick();
-  if (ws.isVisible("msgs")) renderMsgs();
-  plan.onTelemetry();
-  if (!OBSERVER) { params.onTelemetry(); rc.watch(); }      // on every view: pending changes must not go to another vehicle
+  for (const part of [renderLink, alarms.update, renderStatus, renderSigning, replay.onTelemetry, traffic.onTelemetry, updateMap,
+    () => ws.isVisible("quick") && renderQuick(), () => ws.isVisible("msgs") && renderMsgs(), plan.onTelemetry,
+    ...(OBSERVER ? [] : [params.onTelemetry, rc.watch])]) safely(part);      // params, rc on every view: pending changes must not go to another vehicle
   if (S.refused) return;
   if (OBSERVER && tick % 30 === 0) watchMission();
   if (++tick % (S.view === "rc" ? 1 : 3) === 0 && !S.statusBusy) {      // on the radio screen, channels every round
@@ -702,35 +710,54 @@ async function poll() {
   }
 }
 
+/** Packets with a bad signature within the last 30 s. The counter alone kept the warning on the screen until the next connection. */
+const bad = { n: 0, at: -Infinity };
+function forged(st) {
+  const n = (st.connected && st.signing?.bad_signatures) || 0;
+  if (n > bad.n) bad.at = performance.now();
+  bad.n = n;
+  return n > 0 && performance.now() - bad.at < 30000;
+}
+
 // Connection/staleness banner: server unreachable, vehicle link lost or stale view
 function renderLink() {
   const age = S.lastOk ? (performance.now() - S.lastOk) / 1000 : Infinity;
-  const st = S.st || {};
+  const st = S.st || {}, old = oldValues(st), never = oldValues(st, true);
   let msg = "", cls = "warn";
   if (age > 1.5) { msg = `${tt("GCS SERVER UNREACHABLE — the data is")} ${isFinite(age) ? age.toFixed(0) + " " + tt("s") : ""} ${tt("old. Commands are disabled.")}`; cls = "crit"; }
   else if (S.refused) msg = "";
   else if (!mainAlive()) { msg = tt("The main flight screen is closed: this window alone does not count as an operator"); cls = "crit"; }
-  else if (st.connected === false && st.link_age_s != null) { msg = tt("VEHICLE LINK LOST — last data {link_age_s} s ago", { link_age_s: st.link_age_s.toFixed(0) }); cls = "crit"; }
+  else if (st.connected === false && st.link_age_s != null) { msg = tt("VEHICLE LINK LOST — last data {link_age_s} s ago", { link_age_s: st.link_age_s.toFixed(0) }); cls = "crit";
+    if (st.signing?.mismatch) msg += ` · ${tt("Packets arrive, but they are not signed with the key stored here: another vehicle with this ID, or signing was changed on it. See Settings > Security")}`; }
   else if (st.replay) msg = "";
+  else if (old) { msg = tt("OLD DATA: {what} — the vehicle has sent nothing new for {age} s", { what: old.what, age: old.age.toFixed(0) }); cls = "crit"; }
   else if (st.connected && st.signing?.vehicle_signed && !st.signing?.key_stored) {
     msg = tt("The vehicle uses MAVLink signing but this computer has no key for it: your commands (except over USB) are rejected"); cls = "crit"; }
   else if (st.connected && st.signing?.active && !st.signing?.vehicle_signed)
     msg = tt("A signing key exists but the vehicle sends unsigned packets — signing may have been turned off on the vehicle");
-  else if (st.connected && st.signing?.bad_signatures > 0)
-    msg = tt("{bad_signatures} packets with a bad signature rejected — a sender on the link is fake or uses the wrong key", { bad_signatures: st.signing.bad_signatures });
   else if (st.connected && st.link?.flooding) msg = tt("Packet flood on the vehicle link: frequent telemetry is being dropped");
   else if (st.connected && st.recording?.error) msg = tt("Telemetry recording stopped: {error}", { error: st.recording.error });
-  else if (st.other_gcs?.length) msg = `${tt("Another GCS is on the link (sysid")} ${st.other_gcs.join(", ")}${tt(") — commands may conflict")}`;
-  else if (st.connected && st.params_complete === false) msg = tt("Loading parameters — ARM/takeoff/writing are on hold");
-  else if (st.connected && st.gcs_failsafe && !st.gcs_failsafe.enabled)
-    msg = tt("GCS failsafe is OFF on the vehicle (FS_GCS_ENABLE=0): the vehicle does not react if this screen/link is lost");
-  else if (st.connected && st.gcs_failsafe && !st.gcs_failsafe.watches_us)
-    msg = tt("GCS failsafe watches the station with ID {watched_sysid}, this GCS is {our_sysid}: the vehicle will not notice if this screen closes", { watched_sysid: st.gcs_failsafe.watched_sysid, our_sysid: st.gcs_failsafe.our_sysid });
+  else {                                 // the first one must not hide the second
+    const notes = [];
+    if (forged(st)) notes.push(tt("{bad_signatures} packets with a bad signature rejected — a sender on the link is fake or uses the wrong key", { bad_signatures: st.signing.bad_signatures }));
+    if (st.other_vehicles?.length) notes.push(tt("More than one vehicle on this link: this screen controls the vehicle with ID {n}, not {others}", { n: st.system_id, others: st.other_vehicles.join(", ") }));
+    if (st.other_gcs?.length) notes.push(`${tt("Another GCS is on the link (sysid")} ${st.other_gcs.join(", ")}${tt(") — commands may conflict")}`);
+    if (st.other_gcs?.includes(254)) notes.push(tt("A second copy of this program is connected: the vehicle does not notice when only one of the two closes"));
+    if (never) notes.push(tt("Not received from the vehicle so far: {what}. It is asked for again; until then there is no alarm for it", { what: never.what }));
+    if (st.connected && st.params_loading) notes.push(tt("Loading parameters — ARM/takeoff/writing are on hold"));
+    else if (st.connected && st.params_complete === false) notes.push(tt("The parameter list is incomplete: limits of the vehicle cannot be checked. Load it again under PARAMETERS"));
+    else if (st.connected && st.gcs_failsafe && !st.gcs_failsafe.enabled)
+      notes.push(tt("GCS failsafe is OFF on the vehicle (FS_GCS_ENABLE=0): the vehicle does not react if this screen/link is lost"));
+    else if (st.connected && st.gcs_failsafe && !st.gcs_failsafe.watches_us)
+      notes.push(tt("GCS failsafe watches the station with ID {watched_sysid}, this GCS is {our_sysid}: the vehicle will not notice if this screen closes", { watched_sysid: st.gcs_failsafe.watched_last > st.gcs_failsafe.watched_sysid ? `${st.gcs_failsafe.watched_sysid}–${st.gcs_failsafe.watched_last}` : st.gcs_failsafe.watched_sysid ?? "?", our_sysid: st.gcs_failsafe.our_sysid }));
+    msg = notes.join(" · ");
+  }
   simulator.show(st.simulated);
   const el = $("#link-banner");
   el.textContent = msg; el.className = `link-banner ${cls}`; el.hidden = !msg;
   document.body.classList.toggle("stale", age > 1.5);
-  document.body.classList.toggle("lost", st.connected === false && st.link_age_s != null);
+  // also after Disconnect: the values of the last vehicle stay on the screen, but they are not the present
+  document.body.classList.toggle("lost", (st.connected === false && (st.link_age_s != null || Object.keys(st.telemetry || {}).length > 0)) || !!old?.picture);
 }
 
 // MAVLink2 signing state: badge + click to turn on/off
@@ -756,9 +783,9 @@ window.addEventListener("beforeunload", (e) => {
 document.addEventListener("visibilitychange", () => { if (!document.hidden) poll(); });
 
 function frame() {
-  if (ws.isVisible("hud")) drawHUD(S.st?.telemetry, S.st || {});
-  panels.onFrame?.();
-  requestAnimationFrame(frame);
+  requestAnimationFrame(frame);          // first: an error while drawing must not freeze the horizon for good
+  safely(() => ws.isVisible("hud") && drawHUD(S.st?.telemetry, S.st || {}));
+  safely(() => panels.onFrame?.());
 }
 
 (async function main() {
@@ -767,7 +794,7 @@ function frame() {
   const fromAddress = () => { const v = location.hash.slice(1) || "data"; if (!POPUP && v !== S.view && ["data", "plan", "params", "rc", "logs"].includes(v)) setView(v); };
   fromAddress(); addEventListener("hashchange", fromAddress);       // an edited address or a bookmark, without a new page load
   await poll();
-  setInterval(poll, 150);
+  every(150, poll);
   requestAnimationFrame(frame);
 })();
 

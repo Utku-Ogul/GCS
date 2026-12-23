@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 import re
+import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Literal
@@ -14,7 +15,6 @@ from urllib.parse import quote
 import math
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
@@ -28,14 +28,15 @@ from .simulator import SIM, SimError, adapt, find_program, make_plan
 from .settings import PROTECTIONS, SETTINGS, valid as settings_valid
 from .signing import make_key
 from .telemetry import REPLAY, TlogError
-from .safety import PRESENCE, SafetyError
+from .safety import PRESENCE, SafeJSON, SafetyError
 from .vehicle import SOURCE_SYSTEM
-from .flight import FLIGHT, MISSION_COMMANDS, MISSION_FRAMES, NAV_WITHOUT_POS
+from .flight import COPTER_ONLY, FLIGHT, MISSION_COMMANDS, MISSION_FRAMES, NAV_WITHOUT_POS, NoAnswer, PLANE_FIELDS, PLANE_ONLY
 from .logs import LOGS, summarize as summarize_log
 from .version import VERSION, version_info
-from .i18n import LANG, _, lang_from_header
-from .vehicle import BACKUP_DIR, VEHICLE, VehicleError, load_signing_keys, set_label
+from .i18n import LANG, _, lang_from_header, start_thread
+from .vehicle import BACKUP_DIR, LINK_LOST_S, VEHICLE, VehicleError, load_signing_keys, mavutil, same_value, set_label
 
+M = mavutil.mavlink
 ROOT = Path(__file__).resolve().parent.parent
 BUILDS_DIR = platform_files.DATA_DIR / "builds"
 WEB_DIR = ROOT / "web"
@@ -58,7 +59,7 @@ async def lifespan(_app):
     SIM.stop()
 
 
-app = FastAPI(title="GCS Parts Configurator", version=VERSION, lifespan=lifespan)
+app = FastAPI(title="GCS Parts Configurator", version=VERSION, lifespan=lifespan, default_response_class=SafeJSON)
 
 # Endpoints that count as a status query: while the browser polls them "an operator is present"
 PRESENCE_PATHS = ("/api/flight", "/api/vehicle")
@@ -72,6 +73,13 @@ REPLAY_OK = ("/api/replay/", "/api/operator", "/api/settings", "/api/observers",
 REPLAY_NO_GET = ("/api/flight/mission", "/api/flight/fence", "/api/flight/rally", "/api/vehicle/logs")      # downloads transmit too
 
 
+@app.exception_handler(OSError)
+async def disk_error(request: Request, e: OSError):
+    """Disk full, read-only, no permission: say so instead of "Internal Server Error"."""
+    LANG.set(lang_from_header(request.headers.get("x-gcs-lang")))
+    return JSONResponse({"detail": _("The file could not be written or read: {e}", e=e.strerror or type(e).__name__)}, status_code=500)
+
+
 @app.middleware("http")
 async def guard(request: Request, call_next):
     """DNS rebinding / CSRF / network access protection + security headers + operator presence."""
@@ -79,7 +87,8 @@ async def guard(request: Request, call_next):
     client = request.client.host if request.client else None
     deny = safety.check_request(request.method, request.url.path, {k.lower(): v for k, v in request.headers.items()}, client)
     if deny:
-        return JSONResponse({"detail": deny[1]}, status_code=deny[0])
+        # a browser asks for the token itself: any user name, the token as password
+        return JSONResponse({"detail": deny[1]}, status_code=deny[0], headers={"WWW-Authenticate": 'Basic realm="GCS", charset="UTF-8"'} if deny[0] == 401 else None)
     # Request body size limit (DoS): the largest legitimate request is a 700-item mission / part list, far below 2 MB
     if request.method in ("POST", "PUT", "PATCH"):
         try:
@@ -103,7 +112,7 @@ async def guard(request: Request, call_next):
     # Only the application's own requests (X-GCS-Request) count as the operator: an <img>/no-cors GET on another site
     # cannot keep the heartbeat alive (RT-03).
     if looking:
-        PRESENCE.seen()
+        PRESENCE.seen(flight=path == "/api/flight", armed=_armed())
     resp = await call_next(request)
     resp.headers["Content-Security-Policy"] = safety.CSP
     resp.headers["X-Content-Type-Options"] = "nosniff"
@@ -115,19 +124,10 @@ async def guard(request: Request, call_next):
     return resp
 
 
-def _finite(x):
-    """NaN and infinity cannot be written as JSON: they become null."""
-    if isinstance(x, dict):
-        return {k: _finite(v) for k, v in x.items()}
-    if isinstance(x, (list, tuple)):
-        return [_finite(v) for v in x]
-    return None if isinstance(x, float) and not math.isfinite(x) else x
-
-
 @app.exception_handler(RequestValidationError)
 async def _invalid_request(_request: Request, e: RequestValidationError):
-    """The standard answer, which repeats the refused value: that may be the NaN itself."""
-    return JSONResponse({"detail": _finite(jsonable_encoder(e.errors()))}, status_code=422)
+    """What is wrong and where, without the refused value: that may be NaN, nested absurdly deep, or megabytes."""
+    return SafeJSON({"detail": [{k: x[k] for k in ("type", "loc", "msg")} for x in e.errors()]}, status_code=422)
 
 
 def _safe(e: SafetyError):
@@ -159,14 +159,60 @@ def _ask_once(*checks) -> None:
         raise SafetyError("; ".join(questions), need_confirm=True)
 
 
-def _param(name: str) -> float | None:
-    return VEHICLE.params.get(name)
+def _param(*names: str) -> float | None:
+    """The first of these parameters the vehicle has. NaN/Inf count as unknown: every comparison with NaN is false, so as an altitude
+    limit it would let any altitude through."""
+    value = next((VEHICLE.params[n] for n in names if n in VEHICLE.params), None)
+    return value if value is not None and math.isfinite(value) else None
+
+
+def _fence_on() -> bool:
+    """In flight: FENCE_AUTOENABLE switches it on when the vehicle arms or takes off."""
+    return (_param("FENCE_ENABLE") or 0) >= 1 or (_param("FENCE_AUTOENABLE") or 0) >= 1
 
 
 def _alt_limit() -> float | None:
-    if (_param("FENCE_ENABLE") or 0) >= 1 and int(_param("FENCE_TYPE") or 0) & 1:
-        return _param("FENCE_ALT_MAX")
+    if _fence_on() and int(_param("FENCE_TYPE") or 0) & 1:
+        limit = _param("FENCE_ALT_MAX")
+        if limit is None or not 0 < limit <= MAX_FENCE_ALT_M:          # no limit that somebody chose
+            return None
+        if _param("FENCE_ALT_MAX_TP") == 0:                            # counted from sea level
+            return max(1.0, limit - FLIGHT.home["alt"]) if FLIGHT.home else None
+        return limit
     return None
+
+
+def _fence_radius() -> float | None:
+    """Of the circle around home, if the vehicle watches it."""
+    if _fence_on() and int(_param("FENCE_TYPE") or 0) & 2:
+        radius = _param("FENCE_RADIUS")
+        return radius if radius is not None and radius > 0 else None
+    return None
+
+
+FENCE_POLYGONS, FENCE_FLYING = 4, 7          # bits of FENCE_TYPE; 8, the lowest altitude, the vehicle switches on itself after the takeoff
+
+
+def _watch_fence() -> str | None:
+    """New types of a fence that is already on: ArduPilot takes them over only when FENCE_ENABLE changes, and flew through a circle that
+    was added later. This command makes it watch them without switching the fence off in between. -> what the operator has to know"""
+    types = int(_param("FENCE_TYPE") or 0) & FENCE_FLYING
+    if (_param("FENCE_ENABLE") or 0) < 1 or not types:
+        return None
+    for _i in range(4):
+        try:
+            FLIGHT.command(M.MAV_CMD_DO_FENCE_ENABLE, 1, types)
+            return None
+        except VehicleError:                   # e.g. shapes that were just written and are not loaded yet
+            time.sleep(0.5)
+    return _("the vehicle does NOT watch the new fence type yet: write the fence shapes to the vehicle, or switch the fence off and on again")
+
+
+def _home() -> dict | None:
+    """Home, or where the vehicle is now while it has none: distances are checked in both cases."""
+    t = FLIGHT.t
+    here = {"lat": t["lat"], "lon": t["lon"], "alt": None} if t.get("lat") and t.get("lon") else None
+    return FLIGHT.home or here
 
 
 def _armed() -> bool:
@@ -178,12 +224,36 @@ def _params_complete() -> bool:
     return VEHICLE.param_count > 0 and not VEHICLE.params_loading and len(VEHICLE.params) >= VEHICLE.param_count
 
 
-
 class StrictModel(BaseModel):
     """Request bodies are validated strictly: true/false does not pass as a number, nor "1" as a bool (safety flags)."""
     model_config = ConfigDict(strict=True)
 
-class Build(StrictModel):
+
+def _plain(value, depth: int = 20):
+    """Free-form part data that can be calculated with, stored and read again: no absurd nesting, numbers or half characters."""
+    if isinstance(value, str):
+        value.encode()                      # UnicodeEncodeError is a ValueError
+    elif isinstance(value, (int, float)):
+        if abs(value) > 1e300:
+            raise ValueError("number too large")
+    elif isinstance(value, (dict, list)):
+        if not depth:
+            raise ValueError("nested too deeply")
+        for x in (*value, *value.values()) if isinstance(value, dict) else value:
+            _plain(x, depth - 1)
+    return value
+
+
+class Parts(StrictModel):
+    """A request with a part list."""
+
+    @field_validator("name", "components", "options", check_fields=False)
+    @classmethod
+    def _check_plain(cls, v):
+        return _plain(v)
+
+
+class Build(Parts):
     """The part list of a drone + its properties."""
     firmware: str | None = Field(None, pattern=r"^\d{1,2}\.\d{1,2}(\.\d{1,3})?$")   # None -> from the connected vehicle / default
     name: str = Field("", max_length=80)
@@ -243,16 +313,22 @@ def param_names(version: str):
 # ----------------------------------------------------------------- generation
 @app.post("/api/generate")
 def generate(build: Build):
-    fw = build.firmware or (VEHICLE.fw_version if VEHICLE.connected else None)
+    return _generated(build)
+
+
+def _generated(build: Build, for_file: bool = False) -> dict:
+    """for_file: the parameters go to the real aircraft, so nothing of a running simulation may be in them."""
+    simulated = SIM.linked(VEHICLE.url)
+    linked = VEHICLE.connected and not (simulated and for_file)
+    fw = build.firmware or (VEHICLE.fw_version if linked else None)
     result = rules.generate(build.components, build.options, fw)
 
-    have_vehicle = VEHICLE.connected and bool(VEHICLE.params)
+    have_vehicle = linked and bool(VEHICLE.params)
     if have_vehicle and VEHICLE.kind != result["vehicle"]:
         have_vehicle = False              # nothing of this build may be written to the other firmware
         result["alerts"].insert(0, {"level": "critical", "blocking": False, "step": "frame",
                                     "msg": _("The connected vehicle runs {a}, this build is for {b}: it cannot be written to this vehicle",
                                              a=versions.FIRMWARE[VEHICLE.kind], b=result["firmware"])})
-    simulated = SIM.linked(VEHICLE.url)
     for p in result["params"]:
         cur = VEHICLE.params.get(p["name"]) if have_vehicle else None
         if simulated and have_vehicle:
@@ -263,7 +339,7 @@ def generate(build: Build):
                     p.update(current=cur, status="kept")
                     continue
                 p["value"], p["bits"] = value, None
-        if p["bits"] is not None and cur is not None:
+        if p["bits"] is not None and cur is not None and math.isfinite(cur):
             p["value"] = float(int(cur) | p["bits"])
         p["current"] = cur
         if not have_vehicle:
@@ -271,7 +347,6 @@ def generate(build: Build):
         elif cur is None:
             p["status"] = "missing"
         else:
-            from .vehicle import same_value
             p["status"] = "same" if same_value(cur, p["value"]) else "changed"
     if simulated and SIM.busy is False and _other_airframe(build):
         result["alerts"].append({"level": "caution", "blocking": False, "step": "frame",
@@ -290,7 +365,7 @@ def _other_airframe(build: Build) -> bool:
 
 @app.post("/api/export", response_class=PlainTextResponse)
 def export(build: Build):
-    result = generate(build)
+    result = _generated(build, for_file=True)
     if result["errors"]:
         _err(ValueError("; ".join(result["errors"])))
     header = (f"GCS Parts Configurator — {build.name or 'unnamed build'}\n"
@@ -332,7 +407,7 @@ def list_builds():
     return sorted(_stored_name(p) or p.stem for p in BUILDS_DIR.glob("*.json"))
 
 
-@app.get("/api/builds/{name}")
+@app.get("/api/builds/{name:path}")
 def get_build(name: str):
     path = _build_path(name)
     if not path.exists() or (_stored_name(path) or name) != name:
@@ -343,7 +418,7 @@ def get_build(name: str):
     return build
 
 
-@app.put("/api/builds/{name}")
+@app.put("/api/builds/{name:path}")
 def save_build(name: str, build: Build):
     build.name = name
     p = _build_path(name)
@@ -354,7 +429,7 @@ def save_build(name: str, build: Build):
     return {"ok": True}
 
 
-@app.delete("/api/builds/{name}")
+@app.delete("/api/builds/{name:path}")
 def delete_build(name: str):
     p = _build_path(name)
     if (_stored_name(p) or name) == name:
@@ -378,7 +453,12 @@ def vehicle_connect(req: ConnectReq):
     return _vehicle_status()
 
 
+MAX_FENCE_ALT_M = 10_000.0
+PARAMS_WAIT_S = 15.0          # the page waits 30 s for the whole answer
+
+
 def _forget_vehicle() -> None:
+    PRESENCE.new_vehicle()
     FLIGHT.reset()
     TRAFFIC.clear()
 
@@ -387,7 +467,16 @@ def _open_link(url: str, baud: int = 115200, wanted=None) -> None:
     REPLAY.stop()          # before the link opens: recorded and live data never mix
     conn = VEHICLE.connect(url, baud, wanted=wanted, forget=_forget_vehicle)
     FLIGHT.ensure_streams()
-    VEHICLE.fetch_params()
+    failed = []
+
+    def load():
+        try:
+            VEHICLE.fetch_params()
+        except VehicleError as e:
+            failed.append(e)
+    start_thread(load).join(PARAMS_WAIT_S)       # a slow radio link: it goes on in the background, the screen says so
+    if failed:
+        raise failed[0]
     if VEHICLE.conn is not conn:
         raise VehicleError(_("The connection was closed or changed meanwhile, stopped"))
 
@@ -402,7 +491,7 @@ def _vehicle_status() -> dict:
 
 
 # ----------------------------------------------------------------- simulator
-class SimReq(StrictModel):
+class SimReq(Parts):
     components: dict = Field(default_factory=dict)
     options: dict = Field(default_factory=dict)
     lat: float | None = Field(None, ge=-90, le=90)
@@ -490,6 +579,8 @@ def vehicle_write(req: WriteReq):
             raise VehicleError(_("Loading parameters — no bulk write before the full list has arrived"))
         if not all(math.isfinite(p.value) for p in req.params):
             raise VehicleError(_("One of the values is not a number (NaN/Inf)"))
+        for p in req.params:
+            safety.check_never_written(p.name)
         wanted, kept = [p.model_dump() for p in req.params], []
         if SIM.linked(VEHICLE.url):
             todo = []
@@ -501,6 +592,8 @@ def vehicle_write(req: WriteReq):
                     todo.append({**p, "value": value, "bits": None if why else p.get("bits")})
             wanted = todo
         job = VEHICLE.start_write(wanted, kept)
+    except SafetyError as e:
+        _safe(e)
     except VehicleError as e:
         _err(e, 409)
     return job.as_dict()
@@ -516,8 +609,13 @@ def vehicle_job(job_id: str):
 
 @app.post("/api/vehicle/reboot")
 def vehicle_reboot():
+    def send():
+        try:
+            FLIGHT.command(mavutil.mavlink.MAV_CMD_PREFLIGHT_REBOOT_SHUTDOWN, 1)
+        except NoAnswer:
+            raise VehicleError(_("{name} was sent, but nothing arrives from the vehicle: it may have received it or not", name=_("Reboot"))) from None
     try:
-        VEHICLE.reboot()
+        VEHICLE.reboot(send)
     except VehicleError as e:
         _err(e)
     return {"ok": True}
@@ -526,7 +624,7 @@ def vehicle_reboot():
 @app.get("/api/vehicle/backups/{name}")
 def vehicle_backup(name: str):
     path = BACKUP_DIR / Path(name).name
-    if platform_files.reserved_name(path.name) or not path.is_file():
+    if len(name) > 100 or platform_files.reserved_name(path.name) or not path.is_file():
         _err(FileNotFoundError(name), 404)
     return FileResponse(path, filename=path.name)
 
@@ -539,6 +637,11 @@ class ModeReq(StrictModel):
 
 class ArmReq(StrictModel):
     arm: StrictBool
+    confirm: StrictBool = False
+
+
+class ConfirmReq(StrictModel):
+    confirm: StrictBool = False
 
 
 class AltReq(StrictModel):
@@ -571,13 +674,24 @@ def _fly(fn, *a):
         _err(e, 409)
 
 
+def _check_limits_known(confirm: bool) -> None:
+    if not confirm and VEHICLE.connected and not _params_complete():
+        raise SafetyError(_("The parameter list is incomplete: the limits and failsafes of the vehicle are not known here. ARM it anyway?"), need_confirm=True)
+
+
+def _recorded_link() -> dict:
+    """As it was in the flight: also when the link was lost."""
+    age = REPLAY.silence()
+    return {"connected": age < LINK_LOST_S, "link_age_s": round(age, 1)}
+
+
 def _observer_view() -> dict:
     """The flight screen of an observer: the same picture, without anything about keys, settings or the operator."""
     st = FLIGHT.state(request_streams=False)
     st.update(link_age_s=VEHICLE.link_age(), operator_present=PRESENCE.active(), traffic=TRAFFIC.state(FLIGHT.t), replay=REPLAY.status(),
-              params_complete=True, other_gcs=[], signing=None, gcs_failsafe=None, link=None, recording=None)
+              params_complete=True, params_loading=False, other_gcs=[], other_vehicles=[], signing=None, gcs_failsafe=None, link=None, recording=None)
     if REPLAY.active:
-        st.update(connected=True, link_age_s=0.0)
+        st.update(_recorded_link())
     return st
 
 
@@ -601,17 +715,19 @@ def flight_state():
     st["operator_present"] = PRESENCE.active()
     st["heartbeat_suspended"] = VEHICLE.conn is not None and not PRESENCE.active()
     st["other_gcs"] = VEHICLE.other_gcs_ids()
-    st["params_complete"] = _params_complete()
+    st["system_id"], st["other_vehicles"] = VEHICLE.target_system or None, VEHICLE.other_vehicle_ids()
+    st["params_complete"], st["params_loading"] = _params_complete(), VEHICLE.params_loading
     st["autopilot"] = versions.FIRMWARE[VEHICLE.kind]
     st["simulated"] = SIM.linked(VEHICLE.url)
     st["signing"] = VEHICLE.signing_status() if VEHICLE.conn else None
-    fs = VEHICLE.params.get("FS_GCS_ENABLE", VEHICLE.params.get("FS_GCS_ENABL"))      # copter, plane
-    sid = VEHICLE.params.get("MAV_GCS_SYSID", VEHICLE.params.get("SYSID_MYGCS"))
+    fs = _param("FS_GCS_ENABLE", "FS_GCS_ENABL")      # copter, plane
+    sid = _param("MAV_GCS_SYSID", "SYSID_MYGCS")
+    last = max(int(sid or 0), int(_param("MAV_GCS_SYSID_HI") or 0))              # a range; below the first ID it means nothing
     st["gcs_failsafe"] = None if fs is None else {
-        "enabled": int(fs) != 0, "watched_sysid": None if sid is None else int(sid), "our_sysid": SOURCE_SYSTEM,
-        "watches_us": sid is not None and int(sid) == SOURCE_SYSTEM}
+        "enabled": int(fs) != 0, "watched_sysid": None if sid is None else int(sid), "watched_last": last, "our_sysid": SOURCE_SYSTEM,
+        "watches_us": sid is not None and int(sid) <= SOURCE_SYSTEM <= last}
     if REPLAY.active:          # show the recorded state as if it were live; "replay" marks it
-        st.update(connected=True, link_age_s=0.0, heartbeat_suspended=False)
+        st.update(_recorded_link(), heartbeat_suspended=False)
     return st
 
 
@@ -636,7 +752,7 @@ def flight_status():
 def flight_command(r: CommandReq, request: Request):
     """General MAVLink COMMAND_LONG (servo, relay, calibration, gimbal, speed, home position...)."""
     try:
-        fn = (VEHICLE.params.get(f"SERVO{int(r.params[0])}_FUNCTION")
+        fn = (_param(f"SERVO{int(r.params[0])}_FUNCTION")
               if r.command == 183 and r.params and math.isfinite(r.params[0]) else None)
         safety.check_command(r.command, r.params[:7], VEHICLE.armed, fn)
         if r.command not in (246, 241, 42424, 42425, 42426, 42429):   # maintenance commands are forbidden while ARMED anyway
@@ -652,14 +768,40 @@ def flight_command(r: CommandReq, request: Request):
             safety.check_set_home(r.params, (t["lat"], t["lon"]) if t.get("lat") is not None else None, r.confirm)
     except SafetyError as e:
         _safe(e)
+    if r.command == safety.CMD_SET_HOME:
+        if r.params[0] == 1:
+            return _fly(FLIGHT.set_home_here)
+        return _fly(lambda: FLIGHT.command_at(r.command, *r.params[4:7], *r.params[:4], frame=M.MAV_FRAME_GLOBAL))
+    if r.command in safety.CALIBRATION_CMDS:
+        return _fly(FLIGHT.calibrate, r.command, *r.params[:7])
     return _fly(FLIGHT.command, r.command, *r.params[:7])
+
+
+class SpeedReq(StrictModel):
+    speed: float
+
+
+@app.post("/api/flight/speed")
+def flight_speed(r: SpeedReq, request: Request):
+    try:
+        _view(request)
+        if VEHICLE.params_loading:
+            raise SafetyError(_("Loading parameters — commands are enabled once the full list has arrived"))
+        if not (math.isfinite(r.speed) and 0 < r.speed <= 200):
+            raise SafetyError(_("Enter a positive value"), 422)
+        lo, hi = _param("AIRSPEED_MIN", "ARSPD_FBW_MIN"), _param("AIRSPEED_MAX", "ARSPD_FBW_MAX")
+        if VEHICLE.kind == "plane" and lo is not None and hi is not None and not lo <= r.speed <= hi:
+            raise SafetyError(_("This plane flies between {lo:g} and {hi:g} m/s (AIRSPEED_MIN, AIRSPEED_MAX)", lo=lo, hi=hi), 422)
+    except SafetyError as e:
+        _safe(e)
+    return _fly(FLIGHT.change_speed, r.speed)
 
 
 @app.get("/api/vehicle/params")
 def vehicle_params():
     v = versions.closest_version(VEHICLE.fw_version) if VEHICLE.fw_version else versions.DEFAULT_VERSION
     meta = versions.metadata(v, VEHICLE.kind)
-    return [{"name": k, "value": _finite(val), **{x: meta.get(k, {}).get(x) for x in ("h", "u", "r", "v")}}
+    return [{"name": k, "value": val, **{x: meta.get(k, {}).get(x) for x in ("h", "u", "r", "v", "b", "rb", "d")}}
             for k, val in sorted(VEHICLE.params.items())]
 
 
@@ -673,8 +815,12 @@ def vehicle_param(r: ParamReq):
         if name not in VEHICLE.params:
             raise SafetyError(_("{name}: the vehicle has no such parameter", name=name), 404)
         v = versions.closest_version(VEHICLE.fw_version) if VEHICLE.fw_version else versions.DEFAULT_VERSION
-        safety.check_param_write(name, r.value, VEHICLE.armed, versions.metadata(v, VEHICLE.kind).get(name), r.confirm, _params_complete())
-        return {"name": name, "value": VEHICLE.set_param(name, r.value)}
+        safety.check_param_write(name, r.value, VEHICLE.armed, versions.metadata(v, VEHICLE.kind).get(name), r.confirm,
+                                 _params_complete() or VEHICLE.params_known)
+        out = {"name": name, "value": VEHICLE.set_param(name, r.value)}
+        if name == "FENCE_TYPE" and (warning := _watch_fence()):
+            out["warning"] = f"{name}: {warning}"
+        return out
     except SafetyError as e:
         _safe(e)
     except VehicleError as e:
@@ -683,7 +829,11 @@ def vehicle_param(r: ParamReq):
 
 @app.get("/api/flight/commands")
 def flight_commands():
-    return {str(k): {"name": n, "params": {k2: _(x) for k2, x in p.items()}, "pos": pos} for k, (n, p, pos) in MISSION_COMMANDS.items()}
+    words = lambda fields: {k: _(x) for k, x in fields.items()}                      # noqa: E731
+    return {str(k): {"name": n, "params": words(p), "pos": pos, "here": k in safety.HERE,
+                     **({"plane": words(PLANE_FIELDS[k])} if k in PLANE_FIELDS else {}),
+                     **({"only": "copter"} if k in COPTER_ONLY else {"only": "plane"} if k in PLANE_ONLY else {})}
+            for k, (n, p, pos) in MISSION_COMMANDS.items()}
 
 
 class SeqReq(StrictModel):
@@ -694,8 +844,8 @@ class SeqReq(StrictModel):
 def mission_current(r: SeqReq, request: Request):
     try:
         _view(request)
-        total = (FLIGHT.raw.get("MISSION_CURRENT") or {}).get("total")
-        last = 65535 if total is None or total == 65535 else int(total)      # ArduPilot does not count home (send_mission_current)
+        last = FLIGHT.mission_total()
+        last = 65535 if last is None else last
         if not 1 <= r.seq <= last:
             raise SafetyError(_("WP {seq} is not in the mission (1..{last})", seq=r.seq, last=last), 422)
     except SafetyError as e:
@@ -707,8 +857,12 @@ def mission_current(r: SeqReq, request: Request):
 def flight_mode(r: ModeReq, request: Request):
     try:
         _view(request, r.mode)
+        if r.mode == "AUTO":
+            FLIGHT.whole_mission()
     except SafetyError as e:
         _safe(e)
+    except VehicleError as e:
+        _err(e, 409)
     return _fly(FLIGHT.set_mode, r.mode)
 
 
@@ -719,6 +873,7 @@ def flight_arm(r: ArmReq, request: Request):
             _view(request)
             if VEHICLE.params_loading:
                 raise SafetyError(_("Loading parameters — cannot ARM until this is complete"))
+            _check_limits_known(r.confirm)
     except SafetyError as e:
         _safe(e)
     # DISARM is sent plainly: if the vehicle is flying ArduPilot refuses; it is never escalated to a forced one
@@ -733,7 +888,7 @@ def flight_emergency_stop(r: EmergencyReq):
     """Forced disarm (21196): the motors stop in the air and the vehicle falls. Only if the phrase is typed exactly."""
     if r.confirm != EMERGENCY_PHRASE:
         _safe(SafetyError(_("The emergency stop needs the confirmation phrase: '{EMERGENCY_PHRASE}'", EMERGENCY_PHRASE=EMERGENCY_PHRASE), 422))
-    return _fly(FLIGHT.command, safety.CMD_ARM, 0, safety.FORCE_DISARM_MAGIC)
+    return _fly(FLIGHT.arm, False, True)
 
 
 @app.post("/api/flight/takeoff")
@@ -741,12 +896,24 @@ def flight_takeoff(r: AltReq, request: Request):
     try:
         _view(request)
         _check_float32(r.alt)
-        safety.check_takeoff_alt(r.alt, _alt_limit(), r.confirm)
         if VEHICLE.params_loading:
             raise SafetyError(_("Loading parameters — takeoff on hold"))
+        _ask_once(lambda: safety.check_takeoff_alt(r.alt, _alt_limit(), r.confirm), lambda: _check_limits_known(r.confirm or VEHICLE.armed))
     except SafetyError as e:
         _safe(e)
     return _fly(FLIGHT.takeoff, r.alt)
+
+
+LOW_TRANSITION_M = 15.0          # a QuadPlane sank from 5 m to 2.7 m while it gathered speed, and once hit the ground
+
+
+def _check_transition(alt: float, confirm: bool) -> None:
+    """To a target a QuadPlane does not go hovering: it changes to forward flight at once, also in the middle of a takeoff."""
+    now = FLIGHT.t.get("alt")
+    low = min(alt, now if now is not None else alt)
+    if VEHICLE.vtol and low < LOW_TRANSITION_M and not confirm:
+        raise SafetyError(_("This aircraft flies to the target like an aeroplane, and it can sink by several metres when it changes from hovering. "
+                            "{low:.0f} m is too low for that: climb to at least {limit:g} m first. Send it anyway?", low=low, limit=LOW_TRANSITION_M), need_confirm=True)
 
 
 def _check_goto_alt(alt: float, confirm: bool) -> None:
@@ -764,18 +931,34 @@ def flight_goto(r: GotoReq, request: Request):
             raise SafetyError(_("The target altitude must be at least 1 m"), 422)
         t = FLIGHT.t
         _ask_once(lambda: safety.check_far("goto", (t["lat"], t["lon"]) if t.get("lat") is not None else None, (r.lat, r.lon), r.confirm),
-                  lambda: _check_goto_alt(r.alt, r.confirm))
+                  lambda: safety.check_circle_fence(FLIGHT.home, (r.lat, r.lon), _fence_radius(), r.confirm), lambda: _check_goto_alt(r.alt, r.confirm),
+                  lambda: _check_transition(r.alt, r.confirm))
     except SafetyError as e:
         _safe(e)
     return _fly(FLIGHT.goto, r.lat, r.lon, r.alt)
 
 
+@app.post("/api/flight/altitude")
+def flight_altitude(r: AltReq, request: Request):
+    """Another altitude in GUIDED, without a new target."""
+    try:
+        _view(request)
+        _check_float32(r.alt)
+        if not math.isfinite(r.alt) or r.alt < 1:
+            raise SafetyError(_("The target altitude must be at least 1 m"), 422)
+        _check_goto_alt(r.alt, r.confirm)
+    except SafetyError as e:
+        _safe(e)
+    return _fly(FLIGHT.change_altitude, r.alt)
+
+
 @app.post("/api/flight/mission/start")
-def flight_mission_start(request: Request):
+def flight_mission_start(request: Request, r: ConfirmReq | None = None):
     try:
         _view(request)
         if VEHICLE.params_loading and not VEHICLE.armed:          # it arms the vehicle; in flight it only changes the mode
             raise SafetyError(_("Loading parameters — cannot ARM until this is complete"))
+        _check_limits_known(VEHICLE.armed or bool(r and r.confirm))
     except SafetyError as e:
         _safe(e)
     return _fly(FLIGHT.start_mission)
@@ -784,8 +967,16 @@ def flight_mission_start(request: Request):
 @app.get("/api/flight/mission")
 def mission_download():
     r = _fly(FLIGHT.download_mission)
-    FLIGHT.last_mission = r["result"]
+    FLIGHT.remember(r["result"])
     return r
+
+
+@app.get("/api/flight/mission/known")
+def mission_known():
+    """What is on the vehicle as far as it was read or written here, without asking the vehicle: for the list "Go to this WP"."""
+    m, total = FLIGHT.last_mission, FLIGHT.mission_total()
+    commands = [i["command"] for i in m["items"]] if m else None
+    return {"total": total, "commands": commands if commands is not None and total in (None, len(commands)) else None}
 
 
 # Which parameters of a mission item ArduPilot stores and gives back (AP_Mission.cpp: mavlink_int_to_mission_cmd, mission_cmd_to_mavlink_int);
@@ -793,16 +984,18 @@ def mission_download():
 KEPT_PARAMS = {16: ("p1",), 17: ("p3",), 18: ("p1", "p3"), 19: ("p1",), 21: ("p1",), 22: ("p1",), 31: ("p2",), 82: ("p1",), 92: ("p1",),
                93: ("p1", "p2", "p3", "p4"), 94: ("p1",), 112: ("p1",), 114: ("p1",), 115: ("p1", "p2", "p3", "p4"), 177: ("p1", "p2"),
                178: ("p1", "p2"), 181: ("p1", "p2"), 182: ("p1", "p2", "p3"), 183: ("p1", "p2"), 184: ("p1", "p2", "p3", "p4"),
-               205: ("p1", "p2", "p3"), 206: ("p1",), 207: ("p1",), 208: ("p1",), 211: ("p1", "p2"), 215: ("p1",)}
-DECIMAL_PARAMS = {(93, "p1"), (94, "p1"), (112, "p1"), (114, "p1"), (115, "p1"), (115, "p2"), (178, "p2"), (182, "p3"), (184, "p4"),
+               205: ("p1", "p2", "p3"), 206: ("p1",), 207: ("p1",), 208: ("p1",), 211: ("p1", "p2"), 215: ("p1",),
+               85: ("p1",), 203: ("p1", "p2", "p3", "p4"), 212: ("p1",), 218: ("p1", "p2"), 223: ("p1", "p2", "p3"), 3000: ("p1",)}
+DECIMAL_PARAMS = {(93, "p1"), (94, "p1"), (112, "p1"), (114, "p1"), (115, "p1"), (115, "p2"), (178, "p2"), (182, "p3"), (184, "p4"), (223, "p3"),
                   (205, "p1"), (205, "p2"), (205, "p3"), (206, "p1")}
 
 
 def _params_equal(cmd: int, x: dict, y: dict) -> bool:
-    for k in KEPT_PARAMS.get(cmd, ()):
+    # ArduPlane keeps no waiting time at a waypoint, but the two distances (up to 255 m)
+    for k in ("p2", "p3") if cmd == 16 and VEHICLE.kind == "plane" else KEPT_PARAMS.get(cmd, ()):
         a, b = float(x.get(k) or 0), float(y.get(k) or 0)
-        if cmd == 16 and VEHICLE.kind == "plane":            # ArduPlane has no waiting time at a waypoint
-            continue
+        if cmd == 16 and VEHICLE.kind == "plane":
+            a = min(a, 255)
         if (cmd, k) in DECIMAL_PARAMS:
             same = abs(a - b) <= 0.02 + 1e-6 * abs(a)
         elif cmd == 18 and k == "p3" and abs(a) > 255:       # a large radius is stored in steps of 10 m
@@ -821,7 +1014,9 @@ def _items_equal(a: list[dict], b: list[dict]) -> bool:
         cmd = int(x.get("command", 16))
         if cmd != int(y.get("command", 16)) or not _params_equal(cmd, x, y):
             return False
-        if cmd in NAV_WITHOUT_POS:         # the vehicle does not store a position for it and gives back 0
+        if cmd in safety.NUMBERS_XY and any(abs(float(x.get(k) or 0) - float(y.get(k) or 0)) >= 1 for k in ("lat", "lon")):
+            return False
+        if cmd not in safety.KEEPS_POSITION:         # the vehicle gives back 0
             continue
         for k, tol in (("lat", 1e-6), ("lon", 1e-6), ("alt", 0.05)):
             if abs(float(x.get(k, 0) or 0) - float(y.get(k, 0) or 0)) > tol:
@@ -839,19 +1034,29 @@ def mission_upload(r: MissionReq):
         if VEHICLE.params_loading:         # the altitude limit of the fence may not be known yet
             raise SafetyError(_("Loading parameters — the mission can be written once the full list has arrived"))
         nopos = {k for k, (_, _, pos) in MISSION_COMMANDS.items() if not pos}
-        terrain_ok = (_param("TERRAIN_ENABLE") or 0) >= 1 or (_param("RNGFND1_TYPE") or 0) >= 1 \
-            or "TERRAIN_ENABLE" not in VEHICLE.params
-        warnings = safety.check_mission(r.items, FLIGHT.home, r.confirm, _alt_limit(), nopos or None, terrain_ok)
-        if VEHICLE.armed and FLIGHT.mode == "AUTO" and not r.confirm:
-            raise SafetyError(_("The vehicle is flying an AUTO mission: confirm to change the mission in flight"), need_confirm=True)
+        sensor = (_param("RNGFND1_TYPE") or 0) >= 1
+        terrain_ok = sensor or (_param("TERRAIN_ENABLE") or 0) >= 1 or "TERRAIN_ENABLE" not in VEHICLE.params
+        warnings: list[str] = []
+
+        flown = VEHICLE.armed and FLIGHT.mode == "AUTO"
+        # it goes on to the end of its leg and then hovers there
+        gone = (_("the vehicle is flying item {k}, which the new mission does not have: it will wait in AUTO until you choose \"Go to this WP\" or \"Restart mission\"",
+                  k=FLIGHT.t["wp_current"]) if flown and (FLIGHT.t.get("wp_current") or 0) > len(r.items) else None)
+
+        def being_flown():
+            if flown and not r.confirm:
+                raise SafetyError("; ".join([_("The vehicle is flying an AUTO mission: confirm to change the mission in flight"), *([gone] if gone else [])]), need_confirm=True)
+        _ask_once(lambda: warnings.extend(safety.check_mission(r.items, _home(), r.confirm, _alt_limit(), nopos or None, terrain_ok, sensor,
+                                                               _fence_radius() if FLIGHT.home else None)), being_flown)
+        warnings.extend([gone] if gone else [])
         n = FLIGHT.upload_mission(r.items)
         try:   # after the upload read the mission back from the vehicle and compare
             back = FLIGHT.download_mission()["items"]
             verified = _items_equal(r.items, back)
-            FLIGHT.last_mission = {"items": back, "home": FLIGHT.home}
+            FLIGHT.remember({"items": back, "home": FLIGHT.home})
         except VehicleError:
             verified = False
-            FLIGHT.last_mission = None         # observers must not see the replaced one
+            FLIGHT.remember(None)              # observers must not see the replaced one
         return {"ok": True, "result": n, "verified": verified, "warnings": warnings}
     except SafetyError as e:
         _safe(e)
@@ -864,7 +1069,7 @@ def mission_clear(confirm: bool = False):
     if VEHICLE.armed and FLIGHT.mode == "AUTO" and not confirm:
         _safe(SafetyError(_("The vehicle is flying an AUTO mission: confirm to delete the mission"), need_confirm=True))
     r = _fly(FLIGHT.clear_mission)
-    FLIGHT.last_mission = None
+    FLIGHT.remember(None)
     return r
 
 
@@ -875,6 +1080,7 @@ class GeoItem(StrictModel):
     lon: float
     p1: float = 0
     alt: float = 0
+    frame: StrictInt = 3          # of a rally point: 3 above home, 0 above sea level, 10 above the ground
 
 
 class GeoReq(StrictModel):
@@ -887,7 +1093,8 @@ def _geo_equal(a: list[dict], b: list[dict]) -> bool:
         int(x["command"]) == int(y["command"]) and abs(x["lat"] - y["lat"]) < 1e-6 and abs(x["lon"] - y["lon"]) < 1e-6
         and abs(float(x.get("p1", 0)) - float(y.get("p1", 0))) < 0.05
         and (int(x["command"]) != safety.RALLY_POINT          # rally altitudes are stored in whole metres; a fence has none
-             or (abs(float(x.get("alt", 0)) - float(y.get("alt", 0))) < 1 and MISSION_FRAMES.get(y.get("frame", 3)) == 3))
+             or (abs(float(x.get("alt", 0)) - float(y.get("alt", 0))) < 1
+                 and MISSION_FRAMES.get(y.get("frame", 3)) == MISSION_FRAMES.get(x.get("frame", 3))))
         for x, y in zip(a, b))
 
 
@@ -896,7 +1103,7 @@ def _geo_upload(r: GeoReq, mt: int, check):
         if not VEHICLE.connected:
             raise VehicleError(_("Vehicle not connected"))
         items = [i.model_dump() for i in r.items]
-        warnings = check(items, FLIGHT.home)
+        warnings = check(items, _home())
         if VEHICLE.armed and not r.confirm:
             changed = (_("Geofence") if mt == 1 else _("Rally points")) + _(" are being changed in flight — please confirm")
             raise SafetyError("; ".join([changed, *warnings]), need_confirm=True)
@@ -907,11 +1114,18 @@ def _geo_upload(r: GeoReq, mt: int, check):
             n = 0
         else:
             n = FLIGHT.upload_mission(items, mt)
+        if mt == 1:
+            FLIGHT.fence = items
         try:
             back = FLIGHT.download_mission(mt)["items"] if items else []
             verified = _geo_equal(items, back)
         except VehicleError:
             verified = False
+        if mt == 1 and items and (_param("FENCE_ENABLE") or 0) >= 1:
+            if not int(_param("FENCE_TYPE") or 0) & FENCE_POLYGONS:
+                warnings.append(_("the vehicle does NOT watch these shapes: \"Polygons/circles\" is not switched on in the fence settings (FENCE_TYPE)"))
+            elif warning := _watch_fence():
+                warnings.append(warning)
         return {"ok": True, "result": n, "verified": verified, "warnings": warnings}
     except SafetyError as e:
         _safe(e)
@@ -921,7 +1135,9 @@ def _geo_upload(r: GeoReq, mt: int, check):
 
 @app.get("/api/flight/fence")
 def fence_download():
-    return _fly(FLIGHT.download_mission, 1)
+    r = _fly(FLIGHT.download_mission, 1)
+    FLIGHT.fence = r["result"]["items"]
+    return r
 
 
 @app.post("/api/flight/fence")
@@ -937,7 +1153,11 @@ def rally_download():
 
 @app.post("/api/flight/rally")
 def rally_upload(r: GeoReq):
-    return _geo_upload(r, 2, safety.check_rally)
+    watched = None
+    if VEHICLE.kind == "copter" and _fence_on():                 # ArduPlane uses them all
+        shapes = FLIGHT.fence if int(_param("FENCE_TYPE") or 0) & FENCE_POLYGONS else []
+        watched = (_alt_limit(), _fence_radius(), shapes)
+    return _geo_upload(r, 2, lambda items, home: safety.check_rally(items, home, watched))
 
 
 # ---------------------------------------------------------------- DataFlash logs
@@ -960,6 +1180,12 @@ def logs_download(r: LogDownloadReq):
         return LOGS.start_download(r.id).as_dict()
     except VehicleError as e:
         _err(e, 409)
+
+
+@app.get("/api/vehicle/logs/jobs")
+def logs_jobs():
+    """The running download: a page that was reloaded shows its progress again and can stop it."""
+    return [j.as_dict() for j in LOGS.jobs.values() if j.state == "running"]
 
 
 @app.get("/api/vehicle/logs/jobs/{job_id}")
@@ -1017,10 +1243,6 @@ class SigningReq(StrictModel):
     label: str | None = Field(None, max_length=40)
 
 
-class ConfirmReq(StrictModel):
-    confirm: StrictBool = False
-
-
 @app.get("/api/vehicle/signing")
 def signing_status():
     return VEHICLE.signing_status()
@@ -1050,6 +1272,30 @@ def signing_set(r: SigningReq):
     except VehicleError as e:
         _err(e, 409)
     return VEHICLE.signing_status()
+
+
+class ForgetReq(StrictModel):
+    system: int = Field(ge=1, le=255)
+    confirm: StrictBool = False
+
+
+@app.get("/api/vehicle/signing/keys")
+def signing_keys():
+    """For which vehicles a key is stored on this computer (never the keys themselves)."""
+    return VEHICLE.stored_keys()
+
+
+@app.post("/api/vehicle/signing/forget")
+def signing_forget(r: ForgetReq):
+    """Deletes a stored key that does not fit the vehicle (any more). Nothing is sent."""
+    if not r.confirm:
+        _safe(SafetyError(_("The signing key stored for the vehicle ID {n} will be deleted from this computer. If the vehicle still uses it, "
+                            "you can command it only over USB or after entering the key again", n=r.system), need_confirm=True))
+    try:
+        VEHICLE.forget_key(r.system)
+    except VehicleError as e:
+        _err(e, 409)
+    return VEHICLE.stored_keys()
 
 
 @app.post("/api/vehicle/signing/export")
@@ -1106,6 +1352,8 @@ def settings_set(r: SettingsReq):
         _err(OSError(_("The settings could not be saved: {e}", e=e.strerror or e)), 500)
     if ch.get("observers") is False:
         DOOR.close()
+    if "record_telemetry" in ch and VEHICLE.conn is not None and VEHICLE.recorder.status()["on"] != ch["record_telemetry"]:
+        VEHICLE.recorder.start()                # also the connection that is already open; switched off, this closes the file
     if "adsb" in ch:
         TRAFFIC.clear()
         FLIGHT._streams_for = None          # ask the vehicle for traffic reports
@@ -1144,9 +1392,9 @@ def operator_take(r: ConfirmReq, request: Request):
 
 
 @app.post("/api/operator/release")
-def operator_release(request: Request):
+def operator_release(r: ConfirmReq, request: Request):
     try:
-        OPERATORS.release(_who(request))
+        OPERATORS.release(_who(request), _armed(), r.confirm)
     except SafetyError as e:
         _safe(e)
     return _operator(request)

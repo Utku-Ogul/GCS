@@ -175,6 +175,7 @@ export class PartsForm {
     try { localStorage.setItem(MINE, JSON.stringify(mine)); } catch { return; }
     cat.presets.unshift({ ...part, mine: true });
     this.components[catId][i]._preset = part.id;
+    return true;
   }
 
   forgetMine(catId, i) {
@@ -373,8 +374,8 @@ export class PartsForm {
       return;
     }
     if (d.choose !== undefined) { e.preventDefault(); return this.choose(d.choose); }
-    if (d.save) this.saveMine(d.save, +d.i);
-    else if (d.forget) this.forgetMine(d.forget, +d.i);
+    if (d.save) { e.preventDefault(); return this.saveMine(d.save, +d.i).then((saved) => { if (saved) { this.render(); this.onChange(); } }); }
+    if (d.forget) this.forgetMine(d.forget, +d.i);
     else if (d.add) {
       const cat = this.cat(d.add);
       (this.components[cat.id] ||= []).push(presetValues(cat, null));

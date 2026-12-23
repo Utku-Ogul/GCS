@@ -27,6 +27,12 @@ beforeEach(async () => {
 const choose = async (cat, id) => { await F.click(`[data-pick="${cat}"]`); await F.click(`[data-choose="${id}"]`); };
 const gps = (i = 0) => form.components.gps[i], fld = (id) => F.$(`#f-${id}`);
 
+test("a part saved as my part is selected in its card at once", async () => {
+  F.dialogs.prompt = ["Mine"]; const n = changes;
+  await F.click('[data-save="frame"]'); await new Promise((r) => setImmediate(r));
+  assert.match(F.text("#parts"), /Mine/); assert.ok(F.$('[data-forget="frame"]')); assert.equal(changes, n + 1);
+});
+
 describe("values", () => {
   for (const [show_if, values, want] of [[undefined, {}, true], [{ a: 1 }, { a: 1 }, true], [{ a: 1 }, { a: "1" }, true], [{ a: 1 }, { a: 2 }, false], [{ a: [1, 2] }, { a: 2 }, true], [{ a: [1, 2] }, { a: 3 }, false], [{ a: 1, b: 2 }, { a: 1, b: 3 }, false], [{ a: true }, { a: true }, true], [{ a: true }, { a: false }, false], [{ a: true }, {}, false], [{ a: 0 }, { a: null }, false]]) {
     test(`visible ${JSON.stringify([show_if, values])}`, () => assert.equal(m.visible({ show_if }, values), want));

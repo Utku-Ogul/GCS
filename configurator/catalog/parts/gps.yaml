@@ -33,6 +33,15 @@ fields:
   - {id: pos_x, label: "Antenna position X (forward +)", type: number, default: null, min: -5, max: 5, step: 0.01, unit: m, param: "GPS{n}_POS_X"}
   - {id: pos_y, label: "Antenna position Y (right +)", type: number, default: null, min: -5, max: 5, step: 0.01, unit: m, param: "GPS{n}_POS_Y"}
   - {id: pos_z, label: "Antenna position Z (down +)", type: number, default: null, min: -5, max: 5, step: 0.01, unit: m, param: "GPS{n}_POS_Z"}
+  - {id: mb_type, label: "Moving baseline reference", type: select, default: null, param: "GPS{n}_MB_TYPE",
+     show_if: {gps_type: [18, 23, 25, 26]}, options: [
+      {value: 0, label: "Relative to the other GPS (two receivers)"}, {value: 1, label: "Relative to a custom base position (OFS)"}]}
+  - {id: mb_ofs_x, label: "Main antenna relative to the second one: X (forward +)", type: number, default: null, min: -5, max: 5, step: 0.01, unit: m,
+     param: "GPS{n}_MB_OFS_X", show_if: {gps_type: [18, 23, 25, 26]}, help: "For a receiver with two antennas (UM982, mosaic-H). Measure to a few centimetres: with more than 20 % difference ArduPilot refuses the heading."}
+  - {id: mb_ofs_y, label: "Main antenna relative to the second one: Y (right +)", type: number, default: null, min: -5, max: 5, step: 0.01, unit: m,
+     param: "GPS{n}_MB_OFS_Y", show_if: {gps_type: [18, 23, 25, 26]}}
+  - {id: mb_ofs_z, label: "Main antenna relative to the second one: Z (down +)", type: number, default: null, min: -5, max: 5, step: 0.01, unit: m,
+     param: "GPS{n}_MB_OFS_Z", show_if: {gps_type: [18, 23, 25, 26]}}
   # --- from the label: helper fields, turned into the fields above by app/partspec.py
   - {id: chip, label: "Receiver chip", type: select, default: null, helper: true, show_if: {interface: uart}, help: "Printed on the module or in the listing. Gives the receiver type.", options: [
       {value: ublox, label: "u-blox (M6, M8, M9, M10, F9P, F10, X20)"}, {value: nmea, label: "NMEA only (Quectel, MediaTek, CASIC AT6558, ...)"},
@@ -53,14 +62,5 @@ fields:
       {bit: 3, label: "Separate CAN between GPS units (MB)"}, {bit: 4, label: "Ellipsoid height"}]}
   - {id: primary, label: "Primary GPS (with 2 GPS units)", type: select, default: null, advanced: true, param: GPS_PRIMARY, options: [
       {value: 0, label: "GPS 1"}, {value: 1, label: "GPS 2"}]}
-  - {id: mb_type, label: "Moving baseline reference", type: select, default: null, advanced: true, param: "GPS{n}_MB_TYPE",
-     show_if: {gps_type: [18, 23, 25, 26]}, options: [
-      {value: 0, label: "Relative to the other GPS (two receivers)"}, {value: 1, label: "Relative to a custom base position (OFS)"}]}
-  - {id: mb_ofs_x, label: "Base antenna offset X", type: number, default: null, advanced: true, min: -5, max: 5, step: 0.01, unit: m,
-     param: "GPS{n}_MB_OFS_X", show_if: {gps_type: [18, 23, 25, 26]}, help: "Set on the receiver that computes the heading (ROVER / single-box dual antenna)."}
-  - {id: mb_ofs_y, label: "Base antenna offset Y", type: number, default: null, advanced: true, min: -5, max: 5, step: 0.01, unit: m,
-     param: "GPS{n}_MB_OFS_Y", show_if: {gps_type: [18, 23, 25, 26]}}
-  - {id: mb_ofs_z, label: "Base antenna offset Z", type: number, default: null, advanced: true, min: -5, max: 5, step: 0.01, unit: m,
-     param: "GPS{n}_MB_OFS_Z", show_if: {gps_type: [18, 23, 25, 26]}}
 presets:
   - {id: sitl_gps, name: SITL GPS, values: {interface: builtin, gps_type: 1}, sources: []}

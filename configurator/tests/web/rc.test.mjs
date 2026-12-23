@@ -115,7 +115,7 @@ describe("calibration", () => {
   for (const [range, used] of [[199, false], [200, true]]) {
     test(`a channel moved by ${range} µs is ${used ? "used" : "left alone"}`, async () => {
       await start();
-      sticks({ 1: 1500 }); sticks({ 1: 1500 + range });
+      sticks({ 1: 1500 }); sticks({ 1: 1500 + range }); sticks({ 1: 1600 });
       await F.click("#rc-cal");
       assert.equal(/CH1/.test(F.text("#rc-cal-result")), used);
       if (!used) assert.equal(toasts.at(-1)[1], "err");
@@ -152,15 +152,25 @@ describe("calibration", () => {
     sticks({ 1: 1510 }); await F.click("#rc-cal"); await F.click('[data-w="cal"]');          // radio on again: nothing has to be repeated
     assert.deepEqual([written().RC1_MIN, written().RC1_TRIM, written().RC1_MAX], [1000, 1510, 2000]);
   });
+  test("a stick at its end is no centre: after a loss of the signal ArduPilot repeats the last pulses", async () => {
+    await start(); for (const v of [1100, 1500, 1900]) sticks({ 1: v, 2: v, 3: v }); await F.click("#rc-cal");
+    assert.equal(F.$('[data-w="cal"]'), null); assert.match(toasts.at(-1)[0], /Not centred: CH1, CH2\./);          // not the throttle
+    sticks({ 1: 1500, 2: 1490, 3: 1100 }); await F.click("#rc-cal"); assert.ok(F.$('[data-w="cal"]'));
+  });
+  for (const [present, health, ok] of [[65536, 65536, true], [65536, 0, false], [0, 0, true]]) test(`receiver present ${present}, healthy ${health}: ${ok ? "used" : "no signal"}`, async () => {
+    await start(); for (const v of [1000, 2000, 1500]) sticks({ 1: v });
+    S.status["SYS_STATUS.onboard_control_sensors_present"] = present; S.status["SYS_STATUS.onboard_control_sensors_health"] = health;
+    await F.click("#rc-cal"); assert.equal(!!F.$('[data-w="cal"]'), ok); if (!ok) assert.match(toasts.at(-1)[0], /receives no radio signal/);
+  });
   test("discard writes nothing, and a new run starts from zero", async () => {
-    await start(); sticks({ 1: 1000 }); sticks({ 1: 2000 }); await F.click("#rc-cal");
+    await start(); for (const v of [1000, 2000, 1500]) sticks({ 1: v }); await F.click("#rc-cal");
     await F.click('[data-w="cal-cancel"]');
     assert.deepEqual([F.$("#rc-cal-result").innerHTML, F.server.log], ["", []]);
-    await start(); sticks({ 1: 1200 }); sticks({ 1: 1800 }); await F.click("#rc-cal");
+    await start(); for (const v of [1200, 1800, 1500]) sticks({ 1: v }); await F.click("#rc-cal");
     assert.match(F.text("#rc-cal-result"), /→ 1200.*→ 1800/);
   });
   test("armed after calibrating: nothing is written", async () => {
-    await start(); sticks({ 1: 1000 }); sticks({ 1: 2000 }); await F.click("#rc-cal");
+    await start(); for (const v of [1000, 2000, 1500]) sticks({ 1: v }); await F.click("#rc-cal");
     S.st.armed = true;
     await F.click('[data-w="cal"]');
     assert.deepEqual(F.server.log, []);
@@ -266,9 +276,23 @@ describe("throttle failsafe", () => {
     sticks({ 3: 1105 }); assert.match(F.text("#rc-fs-hint"), /1105 · RC3_MIN: 1100/);
     sticks({ 3: 0 }); assert.match(F.text("#rc-fs-hint"), /PWM: —/);
   });
-  test("vehicles without FS_THR_ENABLE (plane) have no such section", async () => {
+  test("no failsafe parameter at all: no such section", async () => {
     await open({ params: { FS_THR_ENABLE: undefined } });
     assert.equal(F.$("#rc-fs").innerHTML, "");
+  });
+  describe("plane", () => {
+    const PLANE = { FS_THR_ENABLE: undefined, FS_THR_VALUE: undefined, THR_FAILSAFE: 1, THR_FS_VALUE: 950, FS_SHORT_ACTN: 0, FS_LONG_ACTN: 0, FS_LONG_TIMEOUT: 5 };
+    test("switch, threshold and both actions are shown and written", async () => {
+      await open({ params: PLANE });
+      assert.deepEqual(F.$$("#rc-fs [data-k]").map((e) => [e.dataset.k, e.value]), [["THR_FAILSAFE", "1"], ["THR_FS_VALUE", "950"], ["FS_SHORT_ACTN", "0"], ["FS_LONG_ACTN", "0"], ["FS_LONG_TIMEOUT", "5"]]);
+      await F.set('[data-k="FS_LONG_ACTN"]', "1"); await F.set('[data-k="THR_FS_VALUE"]', "960"); await F.click('[data-w="fs"]');
+      assert.deepEqual(written(), { THR_FS_VALUE: 960, FS_LONG_ACTN: 1 });
+    });
+    for (const [reversed, v, asks] of [[0, 1089, false], [0, 1090, true], [1, 1950, false], [1, 1910, true]]) test(`reversed ${reversed}, threshold ${v}: extra question ${asks}`, async () => {
+      await open({ params: { ...PLANE, RC3_REVERSED: reversed } });
+      await F.set('[data-k="THR_FS_VALUE"]', String(v)); await F.click('[data-w="fs"]');
+      assert.equal(F.dialogs.asked.some((t) => /very close to the throttle MIN/.test(t)), asks);
+    });
   });
 });
 

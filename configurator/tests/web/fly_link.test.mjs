@@ -17,6 +17,26 @@ test("the last values of a lost link are marked", async () => {
   F = await openFly({ st: { connected: false, link_age_s: 5 } }); assert.equal(lost(), true);
   F = await openFly({ st: { connected: false, link_age_s: null } }); assert.equal(lost(), false, "nothing was ever shown");
   F = await openFly(); assert.equal(lost(), false);
+  await F.show(state({ connected: false, link_age_s: null })); assert.equal(lost(), true, "after Disconnect they are not the present either");
+  await F.show(state()); assert.equal(lost(), false);
+});
+
+test("packets with a bad signature are reported while they come, not until the next connection", async () => {
+  const sg = (n) => state({ signing: { active: true, vehicle_signed: true, key_stored: true, bad_signatures: n, rejected: 0 } });
+  F = await openFly({ st: sg(0) });
+  await F.show(sg(3)); assert.match(banner().text, /^3 packets with a bad signature/);
+  await advance(25000); assert.match(banner().text, /^3 packets/); await advance(8000); assert.equal(banner().text, "");
+  await F.show(sg(4)); assert.match(banner().text, /^4 packets/);
+  await F.show({ ...sg(5), other_gcs: [250] }); assert.match(banner().text, /Another GCS/); assert.match(banner().text, /5 packets/);
+});
+
+test("a picture that stands still is grey and says so, although the vehicle is connected", async () => {
+  const lost = () => F.document.body.classList.contains("lost");
+  F = await openFly({ st: { armed: true, silent: {} } }); assert.equal(lost(), false);
+  await F.show(state({ armed: true, silent: { attitude: 6 } })); assert.equal(lost(), true);
+  assert.deepEqual(pill(), ["pill armed", "ARM · LOITER · ArduCopter 4.6.3"], "commands still go through");
+  await F.show(state({ armed: true, silent: { gps: 6 } })); assert.equal(lost(), false, "the picture itself is live");
+  await F.show(state({ armed: true, silent: {} })); assert.equal(lost(), false);
 });
 
 describe("banner", () => {
@@ -30,16 +50,29 @@ describe("banner", () => {
     ["vehicle link lost", { connected: false, link_age_s: 7.4 }, /^VEHICLE LINK LOST — last data 7 s ago$/, "crit"],
     ["vehicle link lost just now", { connected: false, link_age_s: 0 }, /^VEHICLE LINK LOST — last data 0 s ago$/, "crit"],
     ["lost link before all other warnings", { connected: false, link_age_s: 9, other_gcs: [250], params_complete: false }, /^VEHICLE LINK LOST/, "crit"],
+    ["the horizon stands still while heartbeats go on", { link_age_s: 0.3, silent: { attitude: 12.4, position: 11 } }, /^OLD DATA: attitude, position and altitude — .* 12 s$/, "crit"],
+    ["lost because the key does not fit", { connected: false, link_age_s: 9, signing: { ...sg, mismatch: "unsigned" } }, /^VEHICLE LINK LOST.*not signed with the key stored here.*Settings > Security/, "crit"],
+    ["old data before the warnings that can wait", { silent: { gps: 6 }, other_gcs: [250], params_complete: false }, /^OLD DATA: GPS —/, "crit"],
+    ["GPS and EKF never came", { silent: { gps: null, ekf: null } }, /^Not received from the vehicle so far: GPS, EKF\./],
+    ["something that never came does not hide the next warning", { silent: { gps: null }, params_complete: false, params_loading: false }, /so far: GPS\..*list is incomplete/],
+    ["what is old counts before what never came", { silent: { gps: null, speed: 7 } }, /^OLD DATA: speed —/, "crit"],
+    ["lost link before old data", { connected: false, link_age_s: 9, silent: { attitude: 9 } }, /^VEHICLE LINK LOST/, "crit"],
+    ["a name this page does not know", { silent: { weather: 9 } }, ""],
     ["vehicle signs, no key here", { signing: { ...sg, active: false, key_stored: false } }, /no key.*rejected/, "crit"],
     ["key here, vehicle does not sign", { signing: { ...sg, vehicle_signed: false } }, /unsigned packets/],
     ["bad signatures", { signing: { ...sg, bad_signatures: 3 } }, /^3 packets with a bad signature/],
     ["flood", { link: { flooding: true } }, /Packet flood/],
     ["recording failed", { recording: { error: "<i>disk full</i>" } }, /recording stopped: <i>disk full<\/i>/],
     ["another ground station", { other_gcs: [250, 252] }, /Another GCS.*250, 252/],
-    ["parameters loading", { params_complete: false }, /Loading parameters/],
+    ["a second copy of this program", { other_gcs: [254] }, /Another GCS.*254.*second copy of this program/],
+    ["two vehicles on one link", { system_id: 1, other_vehicles: [2, 5] }, /controls the vehicle with ID 1, not 2, 5/],
+    ["parameters loading", { params_complete: false, params_loading: true }, /Loading parameters/],
+    ["parameters incomplete for good", { params_complete: false, params_loading: false }, /list is incomplete/],
+    ["another ground station does not hide a failsafe that is off", { other_gcs: [250], gcs_failsafe: { ...fs, enabled: false } }, /Another GCS.*failsafe is OFF/],
     ["parameter state unknown", { params_complete: null }, ""],
     ["GCS failsafe off", { gcs_failsafe: { ...fs, enabled: false } }, /failsafe is OFF/],
     ["GCS failsafe watches somebody else", { gcs_failsafe: { ...fs, watches_us: false, watched_sysid: 200 } }, /ID 200, this GCS is 255/],
+    ["GCS failsafe watches a range without us", { gcs_failsafe: { ...fs, watches_us: false, watched_sysid: 200, watched_last: 210 } }, /ID 200–210, this GCS is 255/],
   ]) {
     test(name, async () => {
       await F.show(state(st));
@@ -114,9 +147,9 @@ describe("stylesheet of the stale state", () => {
   const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].flatMap(([, s, body]) => s.split(",").map((x) => [x.trim(), body])).filter(([s]) => s.startsWith("body.stale"));
   before(async () => { F = await openFly(); F.document.body.classList.add("stale"); });
   const hit = (sel, prop) => { for (let el = F.$(sel); el; el = el.parentElement) if (rules.some(([s, b]) => b.includes(prop) && el.matches(s))) return true; return false; };
-  test("buttons are blocked, except connecting and the emergency stop", () => {
+  test("buttons are blocked, except connecting, the emergency stop and the alarm sound", () => {
     const blocked = (b) => rules.some(([s, body]) => /pointer-events:\s*none/.test(body) && b.matches(s));
-    for (const b of F.$$("button")) assert.equal(blocked(b), !["btn-connect", "btn-estop"].includes(b.id) && !b.closest("dialog, .wtools"), b.outerHTML.slice(0, 80));
+    for (const b of F.$$("button")) assert.equal(blocked(b), !["btn-connect", "btn-estop", "btn-sound"].includes(b.id) && !b.closest("dialog, .wtools"), b.outerHTML.slice(0, 80));
   });
   test("the map is greyed", () => assert.ok(hit("#map", "grayscale")));
   test("HUD and gauges are greyed too", () => {

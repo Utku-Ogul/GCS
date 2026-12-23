@@ -28,7 +28,7 @@ function cleanPlanCfg(c, ids) {
   };
 }
 
-export function initSettings({ ws, defs, PRESETS, map, toast, view, security }) {
+export function initSettings({ ws, defs, PRESETS, map, toast, view, pages }) {          // pages: tabs drawn by other modules, tab name -> function(element)
   const ids = Object.keys(defs).filter((id) => id !== "map");
   let st = loadJSON(KEY, {});
   if (!st || typeof st !== "object" || Array.isArray(st)) st = {};                       // corrupt saved value (#8)
@@ -103,13 +103,13 @@ export function initSettings({ ws, defs, PRESETS, map, toast, view, security }) 
       Object.keys(st.plan.custom).map((n) => opt(n, st.plan.active, true)).join("");
     const dataList = Object.keys(PRESETS).map((n) => opt(n, st.data.active, false)).join("") +
       Object.keys(st.data.custom).map((n) => opt(n, st.data.active, true)).join("");
-    if (tab === "security") {
-      security($("#set-body"));
+    $("#set-body").onclick = $("#set-body").onchange = $("#set-body").onsubmit = null;
+    if (Object.hasOwn(pages, tab)) {
+      pages[tab]($("#set-body"));
       $("#set-actions").innerHTML = `<span class="spacer"></span><button class="primary" data-a="close">${tt("Close")}</button>`;
       for (const b of dlg.querySelectorAll(".set-tabs button")) b.classList.toggle("on", b.dataset.tab === tab);
       return;
     }
-    $("#set-body").onclick = $("#set-body").onchange = $("#set-body").onsubmit = null;
     if (tab === "units") {
       const PRE = { [N_("Metric (m, m/s)")]: { alt: "m", dist: "m", speed: "ms", vs: "ms" }, [N_("Metric (m, km/h)")]: { alt: "m", dist: "m", speed: "kmh", vs: "ms" },
         [N_("Aviation (ft, knot)")]: { alt: "ft", dist: "m", speed: "kn", vs: "fpm" }, [N_("Imperial (ft, mph)")]: { alt: "ft", dist: "ft", speed: "mph", vs: "fpm" } };

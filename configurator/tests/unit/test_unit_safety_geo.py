@@ -160,7 +160,7 @@ def test_valid_extreme_coordinates(lat, lon):
     assert mission(wp(lat=lat, lon=lon), home=None) == []
 
 
-@pytest.mark.parametrize("cmd", [c for c in WITH_POS if c != 22])
+@pytest.mark.parametrize("cmd", [16, 82, 179, 201, 195, 36])
 @pytest.mark.parametrize("lat,lon", [(0, 0), (-0.0, 0.0), (9e-8, -9e-8)])
 def test_position_not_entered(cmd, lat, lon):
     e = refused(mission, wp(command=cmd, lat=lat, lon=lon), home=None, confirm=True)
@@ -235,7 +235,21 @@ def test_negative_relative_altitude_cannot_be_confirmed(frame, alt):
 
 
 def test_altitude_above_sea_level_may_be_negative():
-    assert mission(wp(frame=0, alt=-20)) == []               # Dead Sea, Netherlands
+    assert mission(wp(frame=0, alt=-20), home={**HOME, "alt": -430.0}) == []               # Dead Sea
+    assert mission(wp(frame=0, alt=-20), home={**HOME, "alt": None}) == []
+
+
+@pytest.mark.parametrize("alt,command,ask", [(99.9, 16, True), (100, 16, False), (50, 16, True), (0, 21, True), (50, 85, True), (100, 21, False)])
+def test_altitude_above_sea_level_that_is_below_home(alt, command, ask):
+    if ask:
+        e = refused(mission, wp(frame=0, alt=alt, command=command))
+        assert e.need_confirm and "BELOW home" in str(e)
+    assert len(mission(wp(frame=0, alt=alt, command=command), confirm=True)) == ask          # 21: a plane lands at this height, even inside the ground
+
+
+def test_long_list_of_questions_is_cut():
+    text = str(refused(mission, *[wp(alt=600)] * 20))
+    assert text.count("above the limit") == safety.MAX_QUESTIONS and "and 15 more" in text
 
 
 @pytest.mark.parametrize("alt", [9000, -5])
@@ -268,7 +282,7 @@ def test_terrain_altitude_without_terrain_data(confirm):
     e = refused(mission, wp(), wp(frame=10), terrain_ok=False, confirm=confirm)
     assert e.code == 422 and "Item 2" in str(e) and not e.need_confirm
     assert mission(wp(frame=10), terrain_ok=True) == []
-    assert mission(wp(frame=3), wp(frame=0), {"command": 20, "frame": 10}, terrain_ok=False) == []
+    assert mission(wp(frame=3), wp(frame=0, alt=120), {"command": 20, "frame": 10}, terrain_ok=False) == []
 
 
 # ------------------------------------------------------------------ mission: distance from home
@@ -335,7 +349,7 @@ def test_empty_fence_is_valid():
 
 def test_fence_item_limit():
     out = {**CIRCLE, "command": 5004}
-    assert safety.check_fence([out] * 200, HOME) == []
+    assert safety.check_fence([out] * 200, None) == []
     assert refused(safety.check_fence, [out] * 201, HOME).code == 422
 
 
@@ -347,7 +361,9 @@ def test_polygon_needs_three_corners(cmd, n):
 
 @pytest.mark.parametrize("cmd", [5001, 5002])
 def test_triangle_is_the_smallest_polygon(cmd):
-    assert safety.check_fence(poly(cmd, [(39, 29), (39, 32), (42, 30)]), HOME) == []
+    warn = safety.check_fence(poly(cmd, [(39, 29), (39, 32), (42, 30)]), HOME)
+    assert warn == [] if cmd == 5001 else len(warn) == 1 and "INSIDE the forbidden zone" in warn[0]
+    assert safety.check_fence(poly(5002, [(50, 29), (50, 32), (52, 30)]), HOME) == []
 
 
 @pytest.mark.parametrize("change", [
@@ -387,7 +403,8 @@ def test_items_after_a_polygon_are_still_checked():
 def test_circle_radius(cmd, r, ok):
     items = [{**CIRCLE, "command": cmd, "p1": r}]
     if ok:
-        assert safety.check_fence(items, HOME) == []
+        warn = safety.check_fence(items, HOME)
+        assert warn == [] if cmd == 5003 else len(warn) == 1 and "INSIDE the forbidden zone" in warn[0]
     else:
         assert refused(safety.check_fence, items, HOME).code == 422
 

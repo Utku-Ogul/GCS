@@ -12,7 +12,8 @@ from hypothesis import given, settings, strategies as st
 from pymavlink.dialects.v20 import ardupilotmega as m
 
 from app import adsb
-from app.adsb import Traffic, distance
+from app.adsb import Traffic
+from app.safety import distance_m as distance
 from app.settings import SETTINGS
 
 ALL = 1 | 2 | 4 | 8 | 16 | 32 | 128

@@ -13,6 +13,7 @@ os.environ.setdefault("MAVLINK20", "1")          # before the first import of py
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
+from app.link import SOURCE_COMPONENT
 from app import flight, logs, main, vehicle  # noqa: E402
 from app.flight import FLIGHT  # noqa: E402
 from app.logs import LOGS  # noqa: E402
@@ -72,7 +73,7 @@ class WireVehicle:
         self.on_message = None
         self._up = None
         self._rx = M.MAVLink(None)
-        self._tx = M.MAVLink(self, srcSystem=254, srcComponent=190)       # our side: the real encoder
+        self._tx = M.MAVLink(self, srcSystem=254, srcComponent=SOURCE_COMPONENT)       # our side: the real encoder
         self._own = M.MAVLink(None, srcSystem=1, srcComponent=1)
         self.signing = self._tx.signing
 
@@ -117,6 +118,11 @@ class WireVehicle:
             self.beat()
         self.reply("command_ack", m.command, result)
 
+    def _command_int(self, m):
+        result = self.results.get(m.command, M.MAV_RESULT_ACCEPTED)
+        if result is not None:
+            self.reply("command_ack", m.command, result)
+
     def _param(self, name):
         self.reply("param_value", name.encode(), self.params[name], M.MAV_PARAM_TYPE_REAL32, len(self.params), list(self.params).index(name))
 
@@ -132,29 +138,29 @@ class WireVehicle:
     def _mission_count(self, m):
         self._up = (m.mission_type, m.count, [])
         if m.count:
-            self.reply("mission_request_int", 254, 190, 0, m.mission_type)
+            self.reply("mission_request_int", 254, SOURCE_COMPONENT, 0, m.mission_type)
 
     def _mission_item_int(self, m):
         mt, count, items = self._up
         assert m.seq == len(items) and m.mission_type == mt
         items.append(m)
         if len(items) < count:
-            self.reply("mission_request_int", 254, 190, len(items), mt)
+            self.reply("mission_request_int", 254, SOURCE_COMPONENT, len(items), mt)
             return
         if self.mission_result == M.MAV_MISSION_ACCEPTED:
             self.missions[mt] = self.store(mt, items)
-        self.reply("mission_ack", 254, 190, self.mission_result, mt)
+        self.reply("mission_ack", 254, SOURCE_COMPONENT, self.mission_result, mt)
 
     def _mission_request_list(self, m):
-        self.reply("mission_count", 254, 190, len(self.missions[m.mission_type]), m.mission_type)
+        self.reply("mission_count", 254, SOURCE_COMPONENT, len(self.missions[m.mission_type]), m.mission_type)
 
     def _mission_request_int(self, m):
         i = self.missions[m.mission_type][m.seq]
-        self.reply("mission_item_int", 254, 190, m.seq, i.frame, i.command, 0, 1, i.param1, i.param2, i.param3, i.param4, i.x, i.y, i.z, m.mission_type)
+        self.reply("mission_item_int", 254, SOURCE_COMPONENT, m.seq, i.frame, i.command, 0, 1, i.param1, i.param2, i.param3, i.param4, i.x, i.y, i.z, m.mission_type)
 
     def _mission_clear_all(self, m):
         self.missions[m.mission_type] = []
-        self.reply("mission_ack", 254, 190, 0, m.mission_type)
+        self.reply("mission_ack", 254, SOURCE_COMPONENT, 0, m.mission_type)
 
     def _mission_set_current(self, m):
         self.reply("mission_current", m.seq)
@@ -228,7 +234,7 @@ def client():
 @pytest.fixture
 def clock(monkeypatch):
     c = FakeTime()
-    for mod in (flight, vehicle, logs):
+    for mod in (flight, vehicle, logs, main):
         monkeypatch.setattr(mod, "time", c)
 
     def wait(predicate, timeout):

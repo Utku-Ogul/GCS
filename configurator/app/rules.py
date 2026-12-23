@@ -28,6 +28,7 @@ CHEMISTRY = {"lipo": (4.2, 3.3), "lipohv": (4.35, 3.3), "liion": (4.1, 2.8), "li
 SERIAL_RANGEFINDERS = {20, 19, 27, 8, 11, 37, 35, 42, 45, 47, 41, 43, 26, 12, 29, 13, 17, 31, 18}
 CAN_RANGEFINDERS = {24: 1, 33: 7, 34: 11, 38: 13, 39: 14, 44: 14}     # type -> CAN protocol
 RADAR_CAN_BITRATE = 500000       # NanoRadar and Hexsoon radars (ArduPilot wiki)
+I2C_RANGEFINDERS = {25, 7, 16, 15, 21, 14, 46, 48, 40, 28, 3, 2}
 RC_OPTIONS_DEFAULT = 32          # ArduPilot default: bit5
 YAW_GPS_TYPES = {17, 18, 22, 23, 25, 26}   # GPS roles that provide a heading
 
@@ -255,8 +256,17 @@ def custom_frame_lua(frame: Part) -> str:
     return "\n".join(lines)
 
 
+# Layouts (FRAME_TYPE) that AP_MotorsMatrix.cpp has for a FRAME_CLASS. With another one the vehicle does not arm: "Check frame class and type".
+# Y6 (5) and tri (7) take every one.
+LAYOUTS = {1: {0, 1, 2, 3, 4, 5, 6, 12, 13, 14, 16, 17, 18, 19}, 2: {0, 1, 3, 13, 14}, 3: {0, 1, 2, 3, 13, 14, 15},
+           4: {0, 1, 2, 3, 12, 14, 18, 20, 21}, 12: {0, 1}, 14: {0, 1, 14}}
+
+
 def rule_frame(b: Builder, frame: Part, esc: Part) -> None:
     cls = int(frame["frame_class"])
+    layout = frame.get("frame_type")
+    if cls in LAYOUTS and layout is not None and int(layout) not in LAYOUTS[cls]:
+        b.errors.append(_("Frame: ArduPilot does not have this motor layout for this frame class, the vehicle would not arm"))
     if cls == 15:
         motors = frame.get("motors", [])
         if len(motors) < 3:
@@ -283,6 +293,9 @@ def rule_frame(b: Builder, frame: Part, esc: Part) -> None:
 
 
 def rule_esc_motor(b: Builder, frame: Part, esc: Part, motor: Part, fc: Part) -> None:
+    arm, low = motor.get("spin_arm"), motor.get("spin_min")
+    if (0.1 if arm is None else arm) > (0.15 if low is None else low):          # defaults of AP_MotorsMulticopter
+        b.errors.append(_("Motor: MOT_SPIN_ARM must not be above MOT_SPIN_MIN, the vehicle would not arm"))
     proto = esc["protocol"]
     outs = motor_outputs(frame)
     mask = sum(1 << (o - 1) for o in outs)
@@ -301,6 +314,8 @@ def rule_esc_motor(b: Builder, frame: Part, esc: Part, motor: Part, fc: Part) ->
             b.set("MOT_PWM_MIN", esc["pwm_min"], "ESC", _("ESC lower limit"))
         if esc.get("pwm_max"):
             b.set("MOT_PWM_MAX", esc["pwm_max"], "ESC", _("ESC upper limit"))
+        if (esc.get("pwm_min") or 1000) >= (esc.get("pwm_max") or 2000):
+            b.errors.append(_("ESC: the lower PWM limit must be below the upper one, the vehicle would not arm"))
         if proto == "brushed":
             b.notes.append(_("Brushed motors: the outputs switch the motor directly, no ESC calibration is needed."))
         else:
@@ -308,6 +323,8 @@ def rule_esc_motor(b: Builder, frame: Part, esc: Part, motor: Part, fc: Part) ->
         return
 
     edt = bool(esc.get("edt"))
+    if edt and not esc.get("bidir"):
+        b.warnings.append(_("ESC: EDT is sent over bidirectional DShot, without it nothing arrives"))
     b.set("SERVO_DSHOT_ESC", {"blheli32": 3 if edt else 1, "blheli_s": 4 if edt else 2, "unknown": 0}[esc["firmware"]],
           "ESC", _("ESC firmware {v}{edt}", v=esc['firmware'], edt=' + EDT' if edt else ''))
     if fc.get("iomcu"):
@@ -452,10 +469,6 @@ def rule_power(b: Builder, bats: list[Part], pms: list[Part], fc: Part, esc: Par
 # Initial tune
 # =============================================================================
 
-def _round_to_100(v: float) -> float:
-    return math.floor((v + 50) / 100) * 100
-
-
 def _interp(x: float, pts: list[tuple[float, float]]) -> float:
     pts = sorted(pts)
     if x <= pts[0][0]:
@@ -491,7 +504,7 @@ def hover_share(frame: Part, motor: Part) -> float | None:
     return auw / (thrust * motor_count(frame)) if auw and thrust else None
 
 
-def rule_initial_tune(b: Builder, prop: Part, motor: Part, esc: Part, opts: dict, hover: float | None = None) -> None:
+def rule_initial_tune(b: Builder, prop: Part, motor: Part, esc: Part, opts: dict, hover: float | None = None, vectored: bool = False) -> None:
     if not opts.get("initial_tune"):
         return
     d = float(prop["diameter_in"])
@@ -514,19 +527,20 @@ def rule_initial_tune(b: Builder, prop: Part, motor: Part, esc: Part, opts: dict
         b.set(f"ATC_RAT_{axis}_FLTE", 0, src, _("Error filter off"))
     b.set("ATC_RAT_YAW_FLTD", 0, src, _("Yaw D filter off"))
     b.set("ATC_RAT_YAW_FLTT", flt, src, _("Yaw target filter"))
-    b.set("ATC_RAT_YAW_FLTE", 2, src, _("Yaw error filter"))
+    b.set("ATC_RAT_YAW_FLTE", 2 if b.vehicle != "plane" else 0 if vectored else 2.5, src, _("Yaw error filter"))
     b.set("ATC_THR_MIX_MAN", 0.1, src, _("For the first flight; 0.5 afterwards"))
     if hover:
         # On the low side on purpose: a start value above the real one makes the vehicle jump at takeoff.
-        b.set("MOT_THST_HOVER", round(min(0.5, max(0.125, hover * 0.8)), 2), "Motor",
+        b.set("MOT_THST_HOVER", round(min(0.5, max(0.125, hover * 0.8)), 3), "Motor",
               _("80 % of weight / max thrust ({share:.0f} %); learned in flight", share=hover * 100))
     else:
         b.set("MOT_THST_HOVER", 0.2, src, _("Initial value; learned in flight"))
-    if motor.get("tmotor_curve"):
-        b.set("MOT_THST_EXPO", 0.2, "Motor", _("T-Motor thrust curve"))
-        if esc["protocol"] in ("pwm", "oneshot125"):
-            b.set("MOT_PWM_MIN", 1100, "Motor", _("T-Motor recommendation"))
-            b.set("MOT_PWM_MAX", 1940, "Motor", _("T-Motor recommendation"))
+    if esc.get("tmotor_curve"):          # these ESCs make the thrust nearly linear themselves; it does not depend on the motor
+        b.set("MOT_THST_EXPO", 0.2, "ESC", _("Thrust curve of T-Motor Flame/Alpha ESCs"))
+        if not esc.get("pwm_min"):
+            b.set("MOT_PWM_MIN", 1100, "ESC", _("T-Motor recommendation"))
+        if not esc.get("pwm_max"):
+            b.set("MOT_PWM_MAX", 1940, "ESC", _("T-Motor recommendation"))
     else:
         b.set("MOT_THST_EXPO", expo, src, _("Thrust curve (wiki: 5\"=0.55, 10\"=0.65, 20\"+=0.75)"))
     if b.vehicle == "plane":
@@ -539,10 +553,25 @@ def rule_initial_tune(b: Builder, prop: Part, motor: Part, esc: Part, opts: dict
 # Sensors and links
 # =============================================================================
 
+MIN_BASELINE_M = 0.05           # AP_GPS_Backend::calculate_moving_base_yaw
+
+
+def number_gps(b: Builder, gpss: list[Part]) -> None:
+    """ArduPilot calls the receiver on the lowest SERIAL port with the GPS protocol GPS1, whatever the order of the cards is. With the type and
+    antenna position under the wrong number the heading of a moving baseline is wrong by 180°."""
+    uart = [g for g in gpss if g["interface"] == "uart" and b.ports.get(str(g["port"]).upper()) is not None]
+    by_port = sorted(uart, key=lambda g: b.ports[str(g["port"]).upper()])
+    for g, n in zip(by_port, [g.n for g in uart]):
+        if g.n != n:
+            b.notes.append(_("{label}: for ArduPilot this is GPS{n}, it numbers the receivers by their SERIAL port ({port})", label=g.label, n=n, port=g["port"]))
+        g.n = n
+
+
 def rule_gps(b: Builder, gpss: list[Part], fc: Part, opts: dict) -> None:
     if not gpss:
         b.warnings.append(_("No GPS: the Loiter/RTL/Auto modes cannot be used."))
         return
+    number_gps(b, gpss)
     yaw_gps = []
     for g in gpss:
         iface, t = g["interface"], int(g["gps_type"])
@@ -558,6 +587,12 @@ def rule_gps(b: Builder, gpss: list[Part], fc: Part, opts: dict) -> None:
             yaw_gps.append(g)
             if t in (17, 18, 22, 23) and (g.get("pos_x") is None or g.get("pos_y") is None):
                 b.errors.append(_("{label}: antenna position X/Y is needed for GPS heading (moving baseline)", label=g.label))
+            if t in (25, 26) and g.get("mb_type") != 0:        # one receiver with two antennas: there is no other GPS to measure from
+                if g.get("mb_type") is None:
+                    b.set(f"GPS{g.n}_MB_TYPE", 1, g.label, _("Both antennas belong to this receiver"))
+                if math.hypot(*(g.get(f"mb_ofs_{a}") or 0 for a in "xyz")) < MIN_BASELINE_M:
+                    b.errors.append(_("{label}: the position of the main antenna relative to the second one (offset X/Y/Z) is needed for the "
+                                      "heading, at least 5 cm; ArduPilot refuses the heading without it", label=g.label))
     # ArduPilot takes the first port with the GPS protocol as receiver 1, and SERIAL3/SERIAL4 have it by default:
     # an empty one in front of the real port would hide the receiver.
     b.gps_ports = sorted(n for g in gpss if g["interface"] == "uart" and (n := b.ports.get(str(g["port"]).upper())))
@@ -566,6 +601,13 @@ def rule_gps(b: Builder, gpss: list[Part], fc: Part, opts: dict) -> None:
         b.errors.append(_("u-blox moving baseline: one GPS must be BASE (17), the other ROVER (18)"))
     if any(t in (22, 23) for t in roles) and roles != [22, 23]:
         b.errors.append(_("DroneCAN moving baseline: one GPS must be BASE (22), the other ROVER (23)"))
+    elif roles == [22, 23]:
+        nodes = [g.get("can_node") for g in gpss]
+        if None in nodes:
+            b.critical.append(_("DroneCAN moving baseline: enter the node ID of both receivers. Without them ArduPilot numbers the receivers "
+                                "itself, base and rover can be swapped and the heading is then wrong by up to 180°"))
+        elif nodes[0] == nodes[1]:
+            b.errors.append(_("DroneCAN moving baseline: both receivers have the same node ID"))
     auto = [g for g in gpss if g.get("auto_config") is None]
     if auto:
         dc = [g for g in auto if g["interface"] == "dronecan"]       # one parameter for all receivers; 2 includes the serial ones
@@ -580,6 +622,8 @@ def rule_gps(b: Builder, gpss: list[Part], fc: Part, opts: dict) -> None:
         b.set("EK3_SRC1_YAW", 3 if has_compass else 2, "GPS",
               _("Heading source GPS") + (_(" (compass as fallback)") if has_compass else ""))
     if len(gpss) == 2:
+        if opts.get("gps_auto_switch", 1) == 2 and roles in ([17, 18], [22, 23]):
+            b.critical.append(_("GPS: two units as moving baseline must not be blended (GPS_AUTO_SWITCH 2), the heading becomes unreliable. Choose the better one (1)"))
         b.set("GPS_AUTO_SWITCH", opts.get("gps_auto_switch", 1), _("Options"), _("Switching between two GPS units"))
     if not any(g.get("compass") for g in gpss) and not yaw_gps:
         b.warnings.append(_("No external compass: the built-in compass may suffer from motor/current interference."))
@@ -591,6 +635,16 @@ def free_default_gps_ports(b: Builder) -> None:
         if b.gps_ports and n < b.gps_ports[-1] and n not in b.used_ports:
             b.set(f"SERIAL{n}_PROTOCOL", -1, "GPS", _("Nothing is connected here; the GPS default of this port would hide the receiver on SERIAL{n}",
                                                       n=b.gps_ports[-1]))
+
+
+def rule_outputs(b: Builder, fc: Part, esc: Part) -> None:
+    """After the custom parameters: an output the board does not have does nothing, so its motor or servo stands still."""
+    have = fc.get("motor_outputs")
+    can_motors = MOTOR_FUNC if esc["protocol"] == "dronecan" else ()          # these get their command over the CAN bus
+    used = [int(m[1]) for n, p in b.params.items() if (m := re.fullmatch(r"SERVO(\d+)_FUNCTION", n)) and p.value > 0 and p.value not in can_motors]
+    if have and used and max(used) > have:
+        b.critical.append(_("Flight controller: it has {have:g} outputs, this build uses output {used} — what is connected there does not move",
+                            have=have, used=", ".join(str(n) for n in sorted(used) if n > have)))
 
 
 RC_SERIAL = {"crsf", "elrs", "ghst", "fport", "srxl2"}
@@ -641,6 +695,9 @@ def rule_links(b: Builder, tels: list[Part], comp: Part | None) -> None:
 
 
 def rule_rangefinders(b: Builder, rfs: list[Part], fc: Part) -> None:
+    wired = [(int(r["rng_type"]), r.get("addr")) for r in rfs if int(r["rng_type"]) in I2C_RANGEFINDERS]
+    if len(set(wired)) < len(wired):
+        b.warnings.append(_("Distance sensors: two equal ones on I2C have the same address: give one of them another address, or use another bus"))
     for rf in rfs:
         t = int(rf["rng_type"])
         if rf["min_m"] >= rf["max_m"]:
@@ -655,7 +712,7 @@ def rule_rangefinders(b: Builder, rfs: list[Part], fc: Part) -> None:
                 b.set(f"CAN_P{int(rf.get('can_port', 1) or 1)}_BITRATE", RADAR_CAN_BITRATE, rf.label, _("Bit rate of the CAN radar"))
 
 
-def rule_flow(b: Builder, flow: Part | None, fc: Part, gpss: list[Part] | None = None, nav_flow: bool = False) -> None:
+def rule_flow(b: Builder, flow: Part | None, fc: Part, gpss: list[Part] | None = None, nav_flow: bool = False, height: bool = True) -> None:
     if not flow:
         return
     if not gpss or nav_flow:
@@ -674,17 +731,26 @@ def rule_flow(b: Builder, flow: Part | None, fc: Part, gpss: list[Part] | None =
         b.serial(flow["port"], 32, flow.get("baud"), flow.label, _("Optical flow (MSP)"))
     elif t == 6:
         _require_can(b, fc, flow.get("can_port", 1), flow.label)
-    b.notes.append(_("Optical flow: for calibration FLOW_FXSCALER/FYSCALER are set from the flight log; for "
-                     "flight without GPS also set the EK3_SRC parameters."))
+    b.notes.append(_("Optical flow: for calibration FLOW_FXSCALER/FYSCALER are set from the flight log."))
+    if gpss and not nav_flow:
+        b.notes.append(_("Optical flow: for flight without GPS also set the EK3_SRC parameters."))
+    if not height:
+        b.warnings.append(_("Optical flow needs the distance to the ground: add a distance sensor that points down. Many flow sensors have one "
+                            "built in; it is added as a sensor of its own on the same port"))
 
 
 GCS_SYSID = 254          # must match SOURCE_SYSTEM in app/vehicle.py
 
 
+def watched_batteries(comps: dict[str, list[Part]]) -> list[str]:
+    """Parameter prefixes of the batteries whose voltage is measured."""
+    return ["BATT" if pm.n == 1 else f"BATT{pm.n}" for pm in comps["power_module"] if int(pm["monitor"]) != 0 and pm.n <= max(1, len(comps["battery"]))]
+
+
 def rule_safety(b: Builder, comps: dict[str, list[Part]], opts: dict) -> None:
-    if opts.get("failsafes") and comps["power_module"] and int(comps["power_module"][0]["monitor"]) != 0:
-        b.set("BATT_FS_LOW_ACT", 2, _("Options"), _("Low battery -> RTL"))
-        b.set("BATT_FS_CRT_ACT", 1, _("Options"), _("Critical battery -> Land"))
+    for batt in watched_batteries(comps) if opts.get("failsafes") else ():
+        b.set(f"{batt}_FS_LOW_ACT", 2, _("Options"), _("Low battery -> RTL"))
+        b.set(f"{batt}_FS_CRT_ACT", 1, _("Options"), _("Critical battery -> Land"))
     if opts.get("failsafes") and any(int(t["protocol"]) in (1, 2) for t in comps["telemetry"]):
         # In the GCS failsafe the vehicle only watches the heartbeat of the station with ID MAV_GCS_SYSID (formerly SYSID_MYGCS).
         # This GCS talks as 254; if the default 255 is kept the vehicle does not notice when this GCS closes.
@@ -787,15 +853,16 @@ def generate(components: dict, options: dict | None = None, version: str | None 
             return _result(b, version)
     rule_esc_motor(b, frame, esc, motor, fc)
     rule_power(b, comps["battery"], comps["power_module"], fc, esc, motor)
-    rule_initial_tune(b, prop, motor, esc, opts, None if plane else hover_share(frame, motor))
+    rule_initial_tune(b, prop, motor, esc, opts, None if plane else hover_share(frame, motor),
+                      plane and one("vtol_frame").get("transition") == "tilt_front_vectored")
     rule_gps(b, comps["gps"], fc, opts)
     rule_rc(b, one("rc_receiver"))
     rule_links(b, comps["telemetry"], one("companion"))
     rule_rangefinders(b, comps["rangefinder"], fc)
-    rule_flow(b, one("optical_flow"), fc, comps["gps"], opts.get("nav_source") == "flow")
+    rule_flow(b, one("optical_flow"), fc, comps["gps"], opts.get("nav_source") == "flow", any(int(r.get("orient", 25)) == 25 for r in comps["rangefinder"]))
     free_default_gps_ports(b)
     (quadplane.rule_safety if plane else rule_safety)(b, comps, opts)
-    rule_consistency(b, frame, esc, motor, prop, comps["battery"], None if plane else dtype)
+    rule_consistency(b, frame, esc, motor, prop, comps["battery"], None if plane else dtype, comps["power_module"])
     for part, raw in raws:
         pr = catalog.preset(part.cat, raw.get("_preset")) if raw.get("_preset") else None
         if pr and pr.get("verify"):
@@ -806,6 +873,7 @@ def generate(components: dict, options: dict | None = None, version: str | None 
         apply_overrides(b, part, raw)
     if plane:
         quadplane.rule_defaults(b)
+    rule_outputs(b, fc, esc)
     return _result(b, version)
 
 
@@ -880,7 +948,7 @@ def _prop_spacing_mm(frame: Part) -> float | None:
 
 
 def rule_consistency(b: Builder, frame: Part | None, esc: Part | None, motor: Part | None,
-                     prop: Part | None, bats: list[Part], dtype: dict | None) -> None:
+                     prop: Part | None, bats: list[Part], dtype: dict | None, pms: list[Part] | None = None) -> None:
     if frame and prop and prop.get("diameter_in"):
         dia = prop["diameter_in"] * 25.4
         sp = _prop_spacing_mm(frame)
@@ -893,7 +961,7 @@ def rule_consistency(b: Builder, frame: Part | None, esc: Part | None, motor: Pa
                                     "vibration may get worse", dia=sp - dia))
         if frame.get("prop_max_in") and prop["diameter_in"] > frame["prop_max_in"] * 1.005:
             b.warnings.append(_("Propeller: {prop:g}\" is larger than the {mx:g}\" the frame is made for", prop=prop["diameter_in"], mx=frame["prop_max_in"]))
-    if frame and motor and frame.cat == "frame" and (share := hover_share(frame, motor)):
+    if frame and motor and (share := hover_share(frame, motor)):
         if share > 0.77:
             b.critical.append(_("Motor: thrust is only {x:.1f} times the takeoff weight — the vehicle cannot be controlled safely", x=1 / share))
         elif share > 0.56:
@@ -908,15 +976,25 @@ def rule_consistency(b: Builder, frame: Part | None, esc: Part | None, motor: Pa
         bat = bats[0]
         n = len(frame.get("motors") or []) if int(frame["frame_class"]) == 15 else \
             FRAME_MOTORS.get(int(frame["frame_class"]), 0)
+        need = n * motor["max_current_a"]
+        rated = [pm.get("max_current_a") for pm in (pms or [])[:len(bats)] if int(pm["monitor"]) != 0]      # one per battery: they share the current
+        if n and rated and all(rated) and sum(rated) < need:
+            (b.critical if sum(rated) < need * 0.6 else b.warnings).append(
+                _("Power module: it carries {have:.0f} A, the motors draw ~{need:.0f} A at full throttle — it can overheat and cut the power",
+                  have=sum(rated), need=need))
         if bat.get("c_rating") and bat.get("capacity_mah") and n:
             cmax = bat["c_rating"] * bat["capacity_mah"] / 1000
-            need = n * motor["max_current_a"]
             if cmax < need * 0.6:
                 b.critical.append(_("Battery: can supply at most ~{cmax:.0f} A, the motors draw ~{need:.0f} A at full throttle "
                                     "— the voltage collapses", cmax=cmax, need=need))
             elif cmax < need:
                 b.warnings.append(_("Battery: {cmax:.0f} A continuous, total motor peak {need:.0f} A — do not hold full "
                                     "throttle for long", cmax=cmax, need=need))
+    if motor and motor.get("kv") and bats and bats[0].get("cells") and prop and prop.get("diameter_in"):
+        tip = math.pi * prop["diameter_in"] * 0.0254 * motor["kv"] * bats[0]["cells"] * 4.2 / 60          # without load; about 3/4 of it in flight
+        if tip > 450:
+            b.warnings.append(_("Motor: {kv:g} KV with {cells:g} cells is too fast for a {d:g} inch propeller: its tips would come close to the speed of "
+                                "sound. Check the KV, the cell count and the propeller", kv=motor["kv"], cells=bats[0]["cells"], d=prop["diameter_in"]))
     if dtype:
         typ = dtype.get("typical") or {}
         name = catalog_text(dtype.get("name", dtype["id"]))

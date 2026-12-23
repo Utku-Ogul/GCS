@@ -55,6 +55,19 @@ describe("HUD", () => {
   for (const [age, warn] of [[2, false], [2.1, true]]) {
     test(`last packet ${age} s ago: delayed ${warn}`, async () => assert.equal(!!has(await hud({ link_age_s: age }), /TELEMETRY DELAYED/), warn));
   }
+  for (const [silent, warn] of [[{}, false], [{ gps: null }, false], [{ attitude: 6 }, true], [{ battery: 7 }, true]]) {
+    test(`silent ${JSON.stringify(silent)}: old data ${warn}`, async () => assert.equal(!!has(await hud({ silent }), /OLD DATA/), warn));
+  }
+  test("a narrow, low HUD: the warning is not over the battery and the GPS", async () => {
+    const c = F.$("#hud"), size = (w, h) => { for (const [k, v] of [["clientWidth", w], ["clientHeight", h]]) Object.defineProperty(c, k, { configurable: true, value: v }); };
+    try {
+      for (const [w, h] of [[260, 200], [260, 270], [280, 400], [600, 170]]) {
+        size(w, h); const d = await hud({}, { battery: 10 }), y = (re) => has(d, re).y;
+        const rows = [y(/15\.80 V/), y(/^GPS /)];
+        for (const row of rows) assert.ok(Math.abs(y(/LOW BATTERY/) - row) > 18, `${w}x${h}: ${y(/LOW BATTERY/)} ${rows}`);
+      }
+    } finally { delete c.clientWidth; delete c.clientHeight; }
+  });
   test("all warnings together, blinking, and none of them without a vehicle", async () => {
     const bad = { ekf_ok: false, fix: 0, battery: 3 };
     const c = await hud({ link_age_s: 3 }, bad);
@@ -151,9 +164,9 @@ describe("quick gauges", () => {
 describe("vehicle texts and status", () => {
   before(async () => { F = await openFly({ storage: { "gcs-fly-layout-v1": { msgs: { x: 0, y: 0, w: 0.5, h: 0.5 } } } }); });
   test("messages: newest first, severity as class, never HTML", async () => {
-    await F.show(state({ messages: [{ t: 1e9, sev: "info", text: "first" }, { t: 1e9 + 1, sev: "critical", text: '<img src=x onerror="alert(1)">' }] }));
+    await F.show(state({ messages: [{ t: 1e9, sev: "INFO", text: "first" }, { t: 1e9 + 1, sev: "CRIT", text: '<img src=x onerror="alert(1)">' }] }));
     const rows = F.$$("#msgs > div");
-    assert.deepEqual(rows.map((r) => r.className), ["critical", "info"]);
+    assert.deepEqual(rows.map((r) => r.className), ["CRIT", "INFO"]);
     assert.ok(rows[0].textContent.endsWith('<img src=x onerror="alert(1)">'));
     assert.equal(F.$("#msgs img"), null);
   });

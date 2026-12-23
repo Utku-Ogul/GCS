@@ -11,7 +11,7 @@ async function open({ saved, ...o } = {}) {
   const win = () => F.document.createElement("div");
   ws = { undoable(_text, change) { change(); }, wins: { hud: win(), msgs: win() }, layout: { hud: { x: 0.5 } }, calls: [], preset(n) { this.calls.push(["preset", n]); }, save() { this.calls.push(["save"]); }, apply() { this.calls.push(["apply"]); } };
   s = (await F.mod("settings.js")).initSettings({ ws, defs: { map: { title: "Map" }, hud: { title: "HUD<b>" }, msgs: { title: "Messages" } }, PRESETS, map: { invalidateSize() {} },
-    toast: (t, c) => toasts.push([t, c]), view: () => view, security: (el) => securityCalls.push(el) });
+    toast: (t, c) => toasts.push([t, c]), view: () => view, pages: { security: (el) => securityCalls.push(el) } });
 }
 const saved = () => JSON.parse(F.window.localStorage.getItem("gcs-profiles-v1"));
 const cssVar = (n) => F.$("#ws").style.getPropertyValue(n);

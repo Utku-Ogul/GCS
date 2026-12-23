@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 from pymavlink import mavutil
 from pymavlink.dialects.v20 import ardupilotmega as mavlink2
 
+from app.link import SOURCE_COMPONENT
 from app import platform_files, vehicle as vmod
 from app.main import app
 from app.vehicle import VEHICLE, packet_signed, signing_timestamp
@@ -45,7 +46,7 @@ def encoder(key=None, sysid=1, ts_offset=0):
 class SigConn:
     """Fake link with the real MAVLink parser (uses mavfile.setup_signing)."""
     def __init__(self):
-        self.mav = mavlink2.MAVLink(_Out(), srcSystem=vmod.SOURCE_SYSTEM, srcComponent=190)
+        self.mav = mavlink2.MAVLink(_Out(), srcSystem=vmod.SOURCE_SYSTEM, srcComponent=SOURCE_COMPONENT)
         self.mav.robust_parsing = True
         self.sent = []
 

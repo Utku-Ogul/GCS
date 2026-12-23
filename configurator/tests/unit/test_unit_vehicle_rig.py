@@ -85,6 +85,10 @@ class Autopilot:
 
     def param_request_read_send(self, *a):
         self.sent.append(("param_request_read_send", a))
+        if a[3] < 0:                                           # asked for by name; ArduPilot does not answer for an unknown one
+            if a[2].decode() in self.table:
+                self.queue(self.pv(a[2].decode()))
+            return
         (self.on_read or (lambda i: self.queue(self.pv(list(self.table)[i]))))(a[3])
 
     def param_set_send(self, *a):

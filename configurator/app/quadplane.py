@@ -14,6 +14,7 @@ TRI_FUNC = [33, 34, 36]                        # AP_MotorsTri uses motors 1, 2 a
 FN_AILERON, FN_ELEVATOR, FN_RUDDER, FN_THROTTLE, FN_TAIL = 4, 19, 21, 70, 39
 FN_TILT_FRONT, FN_TILT_REAR, FN_TILT_LEFT, FN_TILT_RIGHT = 41, 45, 75, 76
 FN_ELEVON_L, FN_ELEVON_R, FN_VTAIL_L, FN_VTAIL_R = 77, 78, 79, 80
+ONLY_ARM_IN_QMODE_OR_AUTO = 1 << 18            # Q_OPTIONS
 DEFAULT_OUTPUTS = (1, 2, 3, 4)                 # ArduPlane assigns aileron, elevator, throttle, rudder here by default
 
 RENAMED = {"FRAME_CLASS": "Q_FRAME_CLASS", "FRAME_TYPE": "Q_FRAME_TYPE", "RC_SPEED": "Q_RC_SPEED", "FS_GCS_ENABLE": "FS_GCS_ENABL",
@@ -140,7 +141,10 @@ def rule_airframe(b, air, esc) -> dict:
     elif how == "tailsitter":
         if tri:
             b.errors.append(_("QuadPlane: a tricopter layout cannot be a tailsitter here"))
-        b.set("Q_TAILSIT_ENABLE", 2, src, _("Tailsitter: the lift motors also fly forward"))
+        # 2 keeps the lift motors stabilising in forward flight and forbids arming there: only for aircraft without control surfaces.
+        b.set("Q_TAILSIT_ENABLE", 2 if surf == "none" else 1, src, _("Tailsitter: the lift motors also fly forward"))
+        if surf == "none":                 # ArduPlane sets this bit itself at every start; without it the comparison never agrees
+            air.values["q_options"] = int(air.get("q_options") or 0) | ONLY_ARM_IN_QMODE_OR_AUTO
     if surf == "none" and how != "tailsitter":
         b.critical.append(_("QuadPlane: no control surfaces — forward flight cannot be controlled"))
 
@@ -162,7 +166,7 @@ def rule_airframe(b, air, esc) -> dict:
     b.notes.append(_("QuadPlane: check the direction of every control surface, tilt servo and motor on the ground, without propellers, in "
                      "FBWA and QSTABILIZE."))
     b.notes.append(_("QuadPlane: enter the stall and cruise speeds (AIRSPEED_MIN, AIRSPEED_CRUISE) of your aircraft."))
-    return {"frame_class": cls, "frame_type": 1 if typ is None else typ, "outputs": outs}
+    return {"frame_class": cls, "frame_type": 1 if typ is None else typ, "outputs": outs, "auw_g": air.get("auw_g")}
 
 
 def rule_defaults(b) -> None:
@@ -173,12 +177,12 @@ def rule_defaults(b) -> None:
 
 
 def rule_safety(b, comps: dict, opts: dict) -> None:
-    from .rules import GCS_SYSID
+    from .rules import GCS_SYSID, watched_batteries
     src = _("Options")
-    if opts.get("failsafes") and comps["power_module"] and int(comps["power_module"][0]["monitor"]) != 0:
-        b.set("BATT_FS_LOW_ACT", 1, src, _("Low battery -> RTL"))            # the numbers differ from ArduCopter
-        b.set("BATT_FS_CRT_ACT", 4, src, _("Critical battery -> QLAND (vertical landing on the spot)"))
-    if opts.get("failsafes") and comps["telemetry"]:
+    for batt in watched_batteries(comps) if opts.get("failsafes") else ():
+        b.set(f"{batt}_FS_LOW_ACT", 1, src, _("Low battery -> RTL"))            # the numbers differ from ArduCopter
+        b.set(f"{batt}_FS_CRT_ACT", 4, src, _("Critical battery -> QLAND (vertical landing on the spot)"))
+    if opts.get("failsafes") and any(int(t["protocol"]) in (1, 2) for t in comps["telemetry"]):          # MAVLink
         b.set("FS_GCS_ENABL", 1, src, _("Failsafe when the telemetry/GCS link is lost"))
         b.set("FS_LONG_ACTN", 1, src, _("RC or GCS lost for a long time -> RTL (in a VTOL mode: QLAND)"))
         b.set("MAV_GCS_SYSID", GCS_SYSID, src, _("The GCS failsafe should watch this station ({GCS_SYSID})", GCS_SYSID=GCS_SYSID))

@@ -146,6 +146,51 @@ test("Enter leaves the field", async () => {
   t.key("Enter", b); assert.notEqual(t.document.activeElement, b);
 });
 
+// ------------------------------------------------------------------ bit masks, description, reboot
+const GNSS = { name: "GPS1_GNSS_MODE", value: 65, h: "GNSS system configuration", d: "Bitmask for what <GNSS> system to use", b: { 0: "GPS", 1: "SBAS", 6: "GLONASS", 31: "Last" }, rb: true };
+test("a bit mask names what is set, and can be changed bit by bit", async () => {
+  const t = await page({ list: [...LIST, GNSS] }), row = () => t.box("GPS1_GNSS_MODE").closest("tr");
+  assert.match(row().querySelector(".pv-bits").textContent, /^GPS \+ GLONASS$/);
+  assert.equal(row().querySelector(".ds").title, "Bitmask for what <GNSS> system to use");
+  assert.match(row().querySelector(".ds").textContent, /after a reboot/);
+  row().querySelector("[data-bits]").click();
+  const bit = (k) => row().querySelector(`[data-bit="${k}"]`), flip = (k, on) => { bit(k).checked = on; bit(k).dispatchEvent(new t.window.Event("change", { bubbles: true })); };
+  assert.deepEqual([...row().querySelectorAll("[data-bit]")].map((b) => b.checked), [true, false, true, false]);
+  flip(1, true); assert.equal(t.box("GPS1_GNSS_MODE").value, "67");
+  flip(0, false); assert.equal(t.box("GPS1_GNSS_MODE").value, "66");
+  flip(31, true); assert.equal(t.box("GPS1_GNSS_MODE").value, String(66 - 2 ** 31));        // ArduPilot keeps signed numbers
+  flip(31, false); flip(1, false); flip(0, true); assert.equal(t.p.pendingCount(), 0);
+  t.box("GPS1_GNSS_MODE").closest("tr").querySelector("[data-bits]").click();
+  assert.equal(row().querySelector("[data-bit]"), null);
+});
+for (const [v, text] of [[0, "nothing set"], [-1, "GPS + SBAS + GLONASS + Last"], [4, "nothing set"]]) test(`bit mask ${v}`, async () => {
+  const t = await page({ list: [{ ...GNSS, value: v }] });
+  assert.equal(t.$("#pv-body .pv-bits").textContent.trim(), text);
+});
+for (const [name, hint] of [["GPS1_GNSS_MODE", true], ["ACRO_YAW_P", false]]) test(`hint about a reboot after writing ${name}: ${hint}`, async () => {
+  const t = await page({ list: [...LIST, GNSS] });
+  t.set(name, "3"); await t.press("#pv-write");
+  assert.equal(/after the autopilot is rebooted/.test(t.toasts.at(-1).text), hint);
+});
+test("a file never brings FORMAT_VERSION, which would erase all parameters", async () => {
+  const t = await page({ list: [...LIST, { name: "FORMAT_VERSION", value: 120, h: null }] });
+  await t.$("#pv-file").onchange({ target: { files: [new File(["FORMAT_VERSION,119\nACRO_YAW_P,6\n"], "a.param")] } });
+  assert.equal(t.p.pendingCount(), 1);
+  assert.match(t.toasts.at(-1).text, /FORMAT_VERSION is left out/);
+});
+test("changes that are not written yet survive a list that is only half there", async () => {
+  const t = await page();
+  t.set("ACRO_YAW_P", "6"); t.set("SERIAL2_BAUD", "57");
+  t.serve([]); t.S.st.params_complete = false; t.S.st.params_loading = true; t.p.onTelemetry(); await t.settle();
+  assert.equal(t.p.pendingCount(), 2);
+  t.serve(LIST); t.S.st.params_complete = true; t.S.st.params_loading = false; t.p.onTelemetry(); await t.settle();
+  assert.deepEqual([t.p.pendingCount(), t.box("ACRO_YAW_P").value], [2, "6"]);
+});
+test("an incomplete list that is not being read says so", async () => {
+  const t = await page({ st: { ...ST, params_complete: false, params_loading: false } });
+  assert.match(t.$("#pv-info").textContent, /not complete.*Re-read from vehicle/);
+});
+
 // ------------------------------------------------------------------ writing
 test("write: exact values, one after the other, the list takes what the vehicle answers", async () => {
   const t = await page();
@@ -194,7 +239,7 @@ test("the question lists 25 changes and counts the rest", async () => {
   assert.equal(t.written().length, 30);
 });
 for (const [n, note] of [["SERIAL1_BAUD", true], ["ACRO_YAW_P", false]]) test(`reboot note after ${n}: ${note}`, async () => {
-  const t = await page();
+  const t = await page({ list: LIST.map((p) => ({ ...p, rb: p.name === "SERIAL1_BAUD" })) });
   t.set(n, n === "SERIAL1_BAUD" ? "115" : "5");
   await t.press("#pv-write");
   assert.equal(t.toasts.some((x) => /rebooted/.test(x.text)), note);
@@ -232,6 +277,7 @@ test("changes of parameters that no longer exist are dropped when the list is re
   const t = await page();
   t.set("ACRO_YAW_P", "6"); t.set("FS_THR_ENABLE", "2");
   t.serve(LIST.slice(1)); t.S.st.params_complete = false; t.p.onTelemetry(); await t.settle();
+  t.S.st.params_complete = true; t.p.onTelemetry(); await t.settle();
   assert.equal(t.p.pendingCount(), 1);
 });
 test("a failed read is shown", async () => {

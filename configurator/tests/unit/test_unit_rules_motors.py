@@ -6,7 +6,7 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from app import rules, versions
+from app import catalog, rules, versions
 from test_unit_rules_builder import BASE, FC, VERSIONS, gen, has, ok, values
 
 BIDIR = {"protocol": "dshot600", "firmware": "blheli32", "bidir": True}
@@ -235,11 +235,48 @@ def test_initial_tune_can_be_switched_off():
     assert p["MOT_BAT_VOLT_MAX"] == pytest.approx(16.8)
 
 
-@pytest.mark.parametrize("proto,pwm", [("pwm", True), ("oneshot125", True), ("dshot600", False)])
-def test_tmotor_curve(proto, pwm):
-    p = ok(motor={"kv": 100, "tmotor_curve": True}, esc={"protocol": proto}, propeller={"diameter_in": 28})
-    assert p["MOT_THST_EXPO"] == .2
-    assert (p.get("MOT_PWM_MIN"), p.get("MOT_PWM_MAX")) == ((1100, 1940) if pwm else (None, None))
+@pytest.mark.parametrize("proto", ["pwm", "oneshot125"])
+def test_tmotor_curve_belongs_to_the_esc(proto):
+    """Mission Planner asks for it as "Using T-Motor Flame ESC?"."""
+    p = ok(esc={"protocol": proto, "tmotor_curve": True}, propeller={"diameter_in": 28})
+    assert (p["MOT_THST_EXPO"], p["MOT_PWM_MIN"], p["MOT_PWM_MAX"]) == (.2, 1100, 1940)
+    p = ok(esc={"protocol": proto, "tmotor_curve": True, "pwm_min": 1050, "pwm_max": 1950})
+    assert (p["MOT_THST_EXPO"], p["MOT_PWM_MIN"], p["MOT_PWM_MAX"]) == (.2, 1050, 1950)
+
+
+@pytest.mark.parametrize("esc", [{"protocol": "pwm"}, {"protocol": "dshot600", "tmotor_curve": True}])
+def test_a_tmotor_motor_alone_changes_nothing(esc):
+    p = ok(motor={"kv": 100, "tmotor_curve": True}, esc=esc, propeller={"diameter_in": 28})        # as in builds saved by older versions
+    assert p["MOT_THST_EXPO"] == .75 and "MOT_PWM_MIN" not in p
+
+
+def test_tmotor_presets():
+    esc = {p["id"]: p["values"] for p in catalog.category("esc")["presets"]}
+    assert {i for i, v in esc.items() if v.get("tmotor_curve")} == {"tmotor_alpha_60a_12s", "tmotor_flame_60a_12s", "tmotor_flame_80a_12s_v2"}
+    assert not any("tmotor_curve" in p["values"] for p in catalog.category("motor")["presets"])
+
+
+# ---------------------------------------------------------------- outputs of the flight controller
+def board(n, **kw):
+    return {**FC, "motor_outputs": n, **kw}
+
+
+@pytest.mark.parametrize("frame,n,missing", [({"frame_class": 3}, 4, "5, 6, 7, 8"), ({"frame_class": 1, "motor_output_start": 14}, 16, "17"), ({"frame_class": 7}, 6, "7")])
+def test_more_outputs_than_the_board_has(frame, n, missing):
+    r = gen(frame=frame, flight_controller=board(n))
+    assert has(r["critical"], f"uses output {missing} ") and [a["step"] for a in r["alerts"] if "uses output" in a["msg"]] == ["flight_controller"]
+
+
+@pytest.mark.parametrize("frame,n,esc", [({"frame_class": 3}, 8, {}), ({"frame_class": 3}, None, {}), ({"frame_class": 3}, 4, {"protocol": "dronecan"})])
+def test_enough_outputs_unknown_board_or_can_escs(frame, n, esc):
+    r = gen(frame=frame, flight_controller=board(n), **({"esc": esc} if esc else {}))
+    assert r["errors"] == [] and not has(r["critical"], "uses output")
+
+
+def test_custom_parameters_count_for_the_outputs():
+    r = gen(frame={"frame_class": 7, "_overrides": "SERVO4_FUNCTION=39\nSERVO7_FUNCTION=0"}, flight_controller=board(4))
+    assert not has(r["critical"], "uses output")
+    assert has(gen(frame={"frame_class": 1, "_overrides": "SERVO9_FUNCTION=70"}, flight_controller=board(8))["critical"], "uses output 9 ")
 
 
 def test_measured_thrust_curve_beats_the_formula():
@@ -260,11 +297,6 @@ def test_diameter_outside_the_schema_is_refused(d):
 @pytest.mark.parametrize("x,y", [(0, 0), (5, 50), (10, 100), (15, 75), (20, 50), (99, 50)])
 def test_interpolation_and_upper_clamp(x, y):
     assert rules._interp(x, [(20, 50), (0, 0), (10, 100)]) == pytest.approx(y)
-
-
-@pytest.mark.parametrize("v,expected", [(0, 0), (49, 0), (50, 100), (149, 100), (150, 200), (1234, 1200)])
-def test_round_to_100(v, expected):
-    assert rules._round_to_100(v) == expected
 
 
 # ---------------------------------------------------------------- custom frame

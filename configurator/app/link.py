@@ -2,15 +2,22 @@
 
 pymavlink's UDP server accepts every sender and sends all our packets (commands too) to every address it has ever seen.
 GuardedUdp instead locks onto the first address that sends a valid ArduPilot heartbeat, ignores everybody else and limits
-the message rate. An address can be forged on a local network: only MAVLink2 signing proves who the sender is.
+the message rate. After a silence the same vehicle (system ID) may go on from another address, another vehicle may not. An
+address can be forged on a local network: only MAVLink2 signing proves who the sender is.
 """
 from __future__ import annotations
 
 import ipaddress
 import os
+import platform
 import re
 import socket
 import time
+import uuid
+import zlib
+from pathlib import Path
+
+import serial
 
 os.environ.setdefault("MAVLINK20", "1")
 from pymavlink import mavutil  # noqa: E402
@@ -21,10 +28,27 @@ from .settings import SETTINGS  # noqa: E402
 
 M = mavutil.mavlink
 SOURCE_SYSTEM = 254          # QGC uses 255; avoid a clash
-SOURCE_COMPONENT = 190       # MAV_COMP_ID_MISSIONPLANNER
+
+
+def _computer(machine_id: Path = Path("/etc/machine-id")) -> str:
+    """The same at every start: ArduPilot keeps every ID it has heard, and its table is small. The network address is random (bit 40 set)
+    when Python cannot read it, with some builds up to 3.12 always."""
+    address: int | str = uuid.getnode()
+    if int(address) >> 40 & 1:
+        try:
+            address = machine_id.read_text(encoding="ascii").strip()
+        except (OSError, ValueError):
+            address = ""
+    return f"{address} {platform.node()}"
+
+
+# Differs from computer to computer, so that two copies of this program on one link notice each other: ArduPilot does not pass on
+# the heartbeat of a station whose IDs it knows from the other link as well. Taken from the range for private use (MAV_COMP_ID_USER)
+SOURCE_COMPONENT = [*range(25, 68), *range(69, 100)][zlib.crc32(_computer().encode()) % 74]
 LOCK_TIMEOUT_S = 5.0         # a silent sender loses the lock after this time (vehicle rebooted, new port)
 BUDGET_PER_S = 2000          # far above a normal link (a few hundred messages per second)
 TCP_TIMEOUT_S = 5.0          # an address that does not answer; the system itself would wait for minutes
+WRITE_TIMEOUT_S = 1.0        # a serial device that takes no more bytes must not hold up the next command
 MAX_DATAGRAMS = 500          # handled per read, so a flood cannot keep the reader in one call
 
 # Never dropped by the flood guard: state, warnings, answers and transfers
@@ -88,6 +112,8 @@ class GuardedUdp(mavutil.mavudp):
         self.clock = clock
         self.flood = FloodGuard()
         self.locked: tuple | None = None
+        self._peer: tuple | None = None        # where we send: the vehicle, also while nothing arrives from it
+        self._system: int | None = None        # its system ID: the lock never goes to another vehicle on the same port
         self._last_rx = 0.0
         self.foreign_dropped = 0
         # Same fields as mavutil.mavudp.__init__, but with our own socket options: on Windows pymavlink would let other programs
@@ -120,11 +146,12 @@ class GuardedUdp(mavutil.mavudp):
             self.locked = None
 
     def release_lock(self) -> None:
-        self.locked = None
+        self.locked = self._peer = None
 
-    def _has_autopilot_heartbeat(self, data: bytes) -> bool:
-        """Checked with a separate parser, so refused bytes never reach the real one. With a signing key active the
-        heartbeat must be signed: otherwise anybody could hold the lock without being the vehicle."""
+    def _autopilots(self, data: bytes) -> list[int]:
+        """System IDs of the autopilots whose heartbeat is in the packet. Checked with a separate parser, so refused bytes never reach
+        the real one. With a signing key active the heartbeat must be signed: otherwise anybody could hold the lock without being the
+        vehicle."""
         p = M.MAVLink(None)
         p.robust_parsing = True
         p.signing.secret_key = self.mav.signing.secret_key
@@ -132,8 +159,8 @@ class GuardedUdp(mavutil.mavudp):
         try:
             msgs = p.parse_buffer(data) or []
         except Exception:      # noqa: BLE001 — anything unparsable is simply not a heartbeat
-            return False
-        return any(m.get_type() == "HEARTBEAT" and from_autopilot(m) for m in msgs)
+            return []
+        return [m.get_srcSystem() for m in msgs if m.get_type() == "HEARTBEAT" and from_autopilot(m)]
 
     def _accept(self, data: bytes, addr: tuple, now: float) -> bool:
         if not SETTINGS.get("source_lock"):
@@ -149,9 +176,11 @@ class GuardedUdp(mavutil.mavudp):
             return False
         self._expire(now)
         if self.locked is None:
-            if not self._has_autopilot_heartbeat(data):
+            found = self._autopilots(data)
+            if not found or (self._system is not None and self._system not in found):
                 return False
-            self.locked = addr
+            self.locked = self._peer = addr
+            self._system = self._system or found[0]
         elif addr != self.locked:
             self.foreign_dropped += 1
             return False
@@ -179,16 +208,16 @@ class GuardedUdp(mavutil.mavudp):
     def write(self, buf) -> None:
         if not self.udp_server or not SETTINGS.get("source_lock"):
             super().write(buf)
-        elif self.locked:
+        elif self._peer:
             try:
-                self.port.sendto(buf, self.locked)
+                self.port.sendto(buf, self._peer)
             except OSError:
                 pass
 
     def stats(self) -> dict:
         now = self.clock()
         self._expire(now)
-        return {"locked": f"{self.locked[0]}:{self.locked[1]}" if self.locked else None, "foreign_dropped": self.foreign_dropped,
+        return {"locked": f"{self.locked[0]}:{self.locked[1]}" if self.locked else None, "listening": bool(self.udp_server), "foreign_dropped": self.foreign_dropped,
                 "flood_dropped": self.flood.dropped, "flooding": self.flood.active(now)}
 
 
@@ -245,6 +274,55 @@ class TimedTcp(mavutil.mavtcp):
                 pass
 
 
+BY_ID = Path("/dev/serial/by-id")          # Linux: names that stay the same when a USB device is plugged in again
+
+
+def lasting_name(device: str) -> str:
+    try:
+        return next((str(p) for p in sorted(BY_ID.iterdir()) if p.resolve() == Path(device).resolve()), device)
+    except OSError:
+        return device
+
+
+class SteadySerial(mavutil.mavserial):
+    """A cable that is pulled out and plugged in again in flight. pymavlink keeps the dead port open, so Linux gives the device the next
+    number (ttyUSB0 -> ttyUSB1), and tries the old name for ever. Here the dead port is closed at once and opened again by a lasting name."""
+
+    def __init__(self, device: str, baud: int, **kw) -> None:
+        self._closed = self._dead = False
+        self._name = lasting_name(device)
+        super().__init__(device, baud=baud, **kw)
+        self.port.write_timeout = WRITE_TIMEOUT_S
+
+    def _drop(self) -> None:
+        self._dead, self.fd = True, None
+        self.port.close()
+
+    def close(self) -> None:
+        self._closed = True
+        self._drop()
+
+    def recv(self, n=None):
+        if self._closed:
+            raise OSError("closed")
+        if self._dead:
+            port = serial.Serial(self._name, self.baud, timeout=0, write_timeout=WRITE_TIMEOUT_S)       # fails: the reader waits a little and tries again
+            self.port, self.fd, self._dead = port, None if platform_files.WINDOWS else port.fileno(), False
+            if self._closed:                   # closed while it was opening
+                self._drop()
+        try:
+            return super().recv(n)
+        except (OSError, TypeError):           # SerialException is an OSError; TypeError: closed by another thread while reading
+            self._drop()
+            raise OSError("unplugged") from None
+
+    def write(self, buf) -> None:
+        try:
+            self.port.write(bytes(buf))
+        except (OSError, TypeError):           # the reader notices it as well
+            pass
+
+
 # ----------------------------------------------------------------- address
 _NET = re.compile(r"(?:(udpin|udp|udpout|udpbcast|tcpin|tcp|mcast):)?([\w.\-]*):(\d{1,5})", re.ASCII)
 WILDCARDS = ("", "0.0.0.0")      # nosec B104 — compared with, not bound
@@ -279,5 +357,6 @@ def open_link(url: str, baud: int):
         return GuardedUdp(host, int(port), server=kind == "udpin")
     if kind == "tcp":
         return TimedTcp(f"{host}:{port}", autoreconnect=True, source_system=SOURCE_SYSTEM, source_component=SOURCE_COMPONENT)
-    return mavutil.mavlink_connection(url, baud=baud, source_system=SOURCE_SYSTEM, source_component=SOURCE_COMPONENT,
-                                      autoreconnect=True)
+    if m:
+        return mavutil.mavlink_connection(url, source_system=SOURCE_SYSTEM, source_component=SOURCE_COMPONENT, autoreconnect=True)
+    return SteadySerial(url, baud, source_system=SOURCE_SYSTEM, source_component=SOURCE_COMPONENT)

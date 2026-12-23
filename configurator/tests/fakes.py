@@ -23,13 +23,15 @@ class FakeMav:
     def __getattr__(self, name):
         def send(*args, **kw):
             self.sent.append((name, args))
-            if name == "command_long_send":
-                cmd = args[2]
+            if name in ("command_long_send", "command_int_send"):
+                cmd = args[2 if name == "command_long_send" else 3]
                 with VEHICLE._cv:
                     FLIGHT.acks[cmd] = (self.ack, time.monotonic() + 0.001)
                     if cmd == M.MAV_CMD_DO_SET_MODE and self.ack == M.MAV_RESULT_ACCEPTED:   # reflect a mode change in the heartbeat
                         FLIGHT.custom_mode = int(args[5])
                         FLIGHT.mode = (mavutil.mode_mapping_bynumber(2) or {}).get(int(args[5]), FLIGHT.mode)
+                    if cmd == M.MAV_CMD_COMPONENT_ARM_DISARM and args[4] == 0 and self.ack == M.MAV_RESULT_ACCEPTED:
+                        VEHICLE.armed = False
                     VEHICLE._cv.notify_all()
             if name == "mission_set_current_send":
                 with VEHICLE._cv:
@@ -45,7 +47,7 @@ class FakeMav:
         return send
 
     def commands(self):
-        return [a[2] for n, a in self.sent if n == "command_long_send"]
+        return [a[2] if n == "command_long_send" else a[3] for n, a in self.sent if n in ("command_long_send", "command_int_send")]
 
 
 class FakeConn:
@@ -85,6 +87,7 @@ def fake_vehicle(armed=False, mode="LOITER", alt=None, params=None, ack=M.MAV_RE
     VEHICLE.url = VEHICLE.url or "fake:"
     FLIGHT._streams_for = (VEHICLE.url, VEHICLE.target_system)
     attitude_at, FLIGHT._attitude_at = FLIGHT._attitude_at, time.monotonic() + 3600      # telemetry is flowing: no new requests
+    FLIGHT._asks = {}
     try:
         yield mav
     finally:

@@ -10,11 +10,15 @@ WEB = Path(__file__).resolve().parents[3] / "web"
 
 def test_rt04_cdn_scripts_have_subresource_integrity():
     """RT-04: every third-party CDN <script>/<link> must carry an integrity= hash."""
-    fly = (WEB / "fly.html").read_text(encoding="utf-8")
-    cdn_tags = re.findall(r"<(?:script|link)[^>]*(?:unpkg\.com|cdn\.jsdelivr\.net)[^>]*>", fly)
-    assert cdn_tags, "expected CDN tags in fly.html"
-    missing = [t for t in cdn_tags if "integrity=" not in t]
-    assert not missing, f"CDN resources without SRI: {missing}"
+    for page in WEB.glob("*.html"):
+        cdn_tags = re.findall(r"<(?:script|link)[^>]*(?:unpkg\.com|cdn\.jsdelivr\.net)[^>]*>", page.read_text(encoding="utf-8"))
+        missing = [t for t in cdn_tags if "integrity=" not in t]
+        assert not missing, f"CDN resources without SRI in {page.name}: {missing}"
+
+    maplib = (WEB / "maplib.js").read_text(encoding="utf-8")
+    loads = re.findall(r'load\("(?:link|script)", .*', maplib)
+    assert len(loads) == 2 and all(re.search(r"integrity: (?:CSS|JS)_HASH \}", x) for x in loads), "map library loaded without SRI"
+    assert len(re.findall(r"_HASH = \"sha384-[A-Za-z0-9+/]{64}\"", maplib)) == 2
 
     panels = (WEB / "panels.js").read_text(encoding="utf-8")
     if "cdn.jsdelivr.net" in panels and "hls" in panels:

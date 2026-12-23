@@ -20,12 +20,13 @@ const SWITCHES = () => [
 ];
 
 export function initSecurity({ S, toast, act }) {
-  let values = null, warnings = [], door = null, el = null, timer = null;
+  let values = null, warnings = [], door = null, keys = [], el = null, timer = null;
 
   async function load() {
     try {
       ({ values, warnings } = await api("/api/settings"));
       door = values.observers ? await api("/api/observers") : null;
+      keys = await api("/api/vehicle/signing/keys").catch(() => []);
     } catch (e) { toast(e.message, "err"); }
   }
   async function set(changes) {
@@ -40,7 +41,7 @@ export function initSecurity({ S, toast, act }) {
   function linkHtml() {
     const l = S.st?.link;
     if (!l) return "";
-    return `<p class="sec-info">${l.locked ? tt("Locked onto {locked}", { locked: `<b>${esc(l.locked)}</b>` }) : tt("Not locked onto an address yet")} ·
+    return `<p class="sec-info">${l.listening === false ? tt("Only packets from the address of this link are accepted") : l.locked ? tt("Locked onto {locked}", { locked: `<b>${esc(l.locked)}</b>` }) : tt("Not locked onto an address yet")} ·
       ${tt("foreign packets refused: {n}", { n: l.foreign_dropped })} · ${tt("dropped by the flood guard: {n}", { n: l.flood_dropped })}</p>`;
   }
 
@@ -62,9 +63,17 @@ export function initSecurity({ S, toast, act }) {
       <small>${tt("Removing someone also changes the access code.")}</small></div>`;
   }
 
+  // Keys on this computer: one that does not fit makes connecting impossible, so it can be removed without a connection
+  function keysHtml() {
+    if (!keys.length) return "";
+    return `<div class="sec-people">${keys.map((k) => `<div>🔑 ${tt("Vehicle ID {n}", { n: k.system })}${k.label ? ` — <b>${esc(k.label)}</b>` : ""}
+      <button class="ghost small danger" data-forget="${k.system}">${tt("Remove the stored key")}</button></div>`).join("")}
+      <small>${tt("Remove a key only if it does not fit the vehicle any more: another vehicle with the same ID, or signing was changed on it.")}</small></div>`;
+  }
+
   function signingHtml() {
     const sg = S.st?.connected && !S.st.replay ? S.st.signing : null;
-    if (!sg) return `<p class="sec-info">${tt("Connect to a vehicle to set up signing.")}</p>`;
+    if (!sg) return `<p class="sec-info">${tt("Connect to a vehicle to set up signing.")}</p>${keysHtml()}`;
     if (sg.active) return `<p class="sec-info">${tt("Signing is ON for this vehicle")}${sg.label ? ` — <b>${esc(sg.label)}</b>` : ""}</p>
       <div class="sec-people"><button class="ghost small" data-sg="show">${tt("Show the key…")}</button><button class="ghost small danger" data-sg="off">${tt("Turn signing off")}</button></div>`;
     return `<form id="sg-form" class="set-grid">
@@ -92,7 +101,7 @@ export function initSecurity({ S, toast, act }) {
 
   async function signing(body, ok) {
     await act(() => api("/api/vehicle/signing", { method: "POST", body, timeout: 20000 }), ok);
-    setTimeout(draw, 400);
+    setTimeout(async () => { await load(); draw(); }, 400);
   }
 
   return async function render(target) {
@@ -115,6 +124,7 @@ export function initSecurity({ S, toast, act }) {
       if (d.op === "release") act(() => api("/api/operator/release", { method: "POST", body: {} }), tt("Control released"));
       if (d.give) act(() => api("/api/operator/give", { method: "POST", body: { to: d.give } }), tt("Control handed over"));
       if (d.kick) { await act(() => api("/api/observers/remove", { method: "POST", body: { id: d.kick } }), tt("Observer removed")); live(); }
+      if (d.forget) { await act(() => api("/api/vehicle/signing/forget", { method: "POST", body: { system: Number(d.forget) } }), tt("Key removed: connect again")); await load(); draw(); }
       if (d.sg === "off") signing({ enable: false }, tt("Signing turned off"));
       if (d.sg === "show") {
         try { const r = await api("/api/vehicle/signing/export", { method: "POST", body: {} }); await askText(tt("Signing key of this vehicle (64 hex digits). Keep it secret:"), r.key); }

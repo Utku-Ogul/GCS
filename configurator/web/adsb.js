@@ -30,7 +30,7 @@ export function initTraffic({ S, map }) {
       if (!t) return;
       const near = t.aircraft.filter((a) => a.alert).sort((a, b) => a.dist - b.dist)[0];
       chip.className = `traffic-chip ${near?.alert || ""}`;
-      chip.textContent = near ? tt("TRAFFIC {name} at {dist}", { name: near.callsign || near.icao.toString(16).toUpperCase(), dist: fmtDist(near.dist) })
+      chip.textContent = near ? tt("TRAFFIC {name} at {dist}", { name: near.callsign || near.icao.toString(16).toUpperCase().padStart(6, "0"), dist: fmtDist(near.dist) })
         : t.receiving ? tt("ADS-B: {n} aircraft received", { n: t.aircraft.length }) : tt("No ADS-B data");
     },
   };

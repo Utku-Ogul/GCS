@@ -49,6 +49,18 @@ def test_renamed_parameters_exist_in_arduplane(v):
         assert new in meta
 
 
+@pytest.mark.parametrize("protocol,on", [(1, True), (2, True), (10, False), (4, False)])
+def test_the_gcs_failsafe_needs_mavlink_telemetry(protocol, on):
+    """FrSky telemetry only: once a ground station was heard over USB, the failsafe would act when it is gone."""
+    assert ("FS_GCS_ENABL" in fine({"failsafes": True}, over={"telemetry": [{"port": "TELEM1", "protocol": protocol}]})) is on
+
+
+@pytest.mark.parametrize("how,want", [("separate", 2.5), ("tilt_front", 2.5), ("tilt_front_vectored", 0)])
+def test_yaw_error_filter(how, want):
+    """QuadPlane tuning guide: 2.5, and off with vectored yaw."""
+    assert fine({"initial_tune": True}, lift_layout="quad_x", transition=how, surfaces="standard")["Q_A_RAT_YAW_FLTE"] == want
+
+
 # ---------------------------------------------------------------- yaw acceleration
 @pytest.mark.parametrize("d,expected", [(1, 75), (6, 75), (8, 71.2), (10, 67.5), (15, 56.2), (20, 45), (25, 33.8), (30, 22.5), (60, 22.5)])
 def test_yaw_acceleration_table(d, expected):
@@ -124,10 +136,34 @@ def test_tricopter_tail_servo(how, tail):
     assert ("Motor7/TailTiltServo" in named(fine(lift_layout="tri", transition=how)).values()) is tail
 
 
-def test_tailsitter():
-    p = fine(lift_layout="quad_x", transition="tailsitter", surfaces="elevon")
-    assert p["Q_TAILSIT_ENABLE"] == 2 and not any(k.startswith("Q_TILT") for k in p)
+@pytest.mark.parametrize("surfaces,enable,options", [("elevon", 1, 0), ("vtail", 1, 0), ("none", 2, 1 << 18)])
+def test_tailsitter(surfaces, enable, options):
+    """2 ("always") is for aircraft without control surfaces; ArduPlane then sets bit 18 of Q_OPTIONS itself (tailsitter.cpp)."""
+    p = fine(lift_layout="quad_x", transition="tailsitter", surfaces=surfaces)
+    assert (p["Q_TAILSIT_ENABLE"], p["Q_OPTIONS"]) == (enable, options) and not any(k.startswith("Q_TILT") for k in p)
+
+
+def test_tailsitter_keeps_the_options_of_the_user():
+    assert fine(lift_layout="quad_x", transition="tailsitter", surfaces="none", q_options=5)["Q_OPTIONS"] == 5 | 1 << 18
+
+
+def test_tailsitter_needs_four_motors():
     assert has(plane(lift_layout="tri", transition="tailsitter")["errors"], "tricopter", "tailsitter")
+
+
+@pytest.mark.parametrize("thrust,level", [(1000, "critical"), (6400, "critical"), (6600, "warnings"), (8800, "warnings"), (9100, None)])
+def test_thrust_of_the_lift_motors(thrust, level):
+    """20 kg on four lift motors: hovering needs 5 kg each."""
+    r = plane(lift_layout="quad_x", auw_g=20000, over={"motor": {"kv": 300, "max_thrust_g": thrust}})
+    for lv in ("critical", "warnings"):
+        assert has(r[lv], "Motor: thrust is") is (lv == level), lv
+    assert not has(plane(lift_layout="quad_x", over={"motor": {"kv": 300, "max_thrust_g": 1000}})["critical"], "thrust is")
+
+
+@pytest.mark.parametrize("n,missing", [(6, "7, 8"), (8, None)])
+def test_outputs_of_the_board(n, missing):
+    r = plane(lift_layout="quad_x", over={"flight_controller": dict(FC, motor_outputs=n)})
+    assert has(r["critical"], f"uses output {missing} ") is (missing is not None) and has(r["critical"], "uses output") is (missing is not None)
 
 
 # ---------------------------------------------------------------- outputs

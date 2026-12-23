@@ -65,6 +65,19 @@ describe("signing", () => {
     await F.click('[data-sg="show"]'); assert.equal(F.dialogs.prompts[0][1], "ab".repeat(32));
     F.server.clear(); await F.click('[data-sg="off"]'); assert.deepEqual(F.server.log, [["POST", "/api/vehicle/signing", { enable: false }]]);
   });
+  test("a stored key can be removed without a connection", async () => {
+    let keys = [{ system: 1, label: "<i>Survey</i>" }, { system: 7, label: "" }];
+    F.server.routes["GET /api/vehicle/signing/keys"] = () => keys;
+    F.server.routes["POST /api/vehicle/signing/forget"] = (b) => (keys = keys.filter((k) => k.system !== b.system));
+    S.st = { connected: false, signing: null }; await show();
+    assert.match(F.text("#set-body"), /Vehicle ID 1 — <i>Survey<\/i>[^]*Vehicle ID 7/); assert.equal(F.$("#set-body i"), null);
+    F.server.clear(); await F.click('[data-forget="1"]');
+    assert.deepEqual(F.server.log.filter((x) => x[0] === "POST"), [["POST", "/api/vehicle/signing/forget", { system: 1 }]]);
+    assert.equal(F.$('[data-forget="1"]'), null); assert.ok(F.$('[data-forget="7"]'));
+  });
+  test("connected: the stored keys are not offered for removal", async () => {
+    F.server.routes["GET /api/vehicle/signing/keys"] = [{ system: 1, label: "" }]; await show(); assert.equal(F.$("[data-forget]"), null);
+  });
   test("refusals are reported", async () => { F.server.routes["POST /api/vehicle/signing"] = () => refuse(409, "ARMED"); await show(); await submit(); assert.deepEqual(toasts, [["ARMED", "err"]]); });
 });
 
@@ -93,6 +106,8 @@ describe("live part", () => {
     door.sessions = [{ id: "s", name: "New", ip: "1" }];
     await advance(2000);
     assert.match(F.text('[data-live="link"]'), /10\.0\.0\.7<b>.*refused: 4.*guard: 5/); assert.match(F.text('[data-live="door"]'), /New/);
+    S.st.link = { locked: null, listening: false, foreign_dropped: 0, flood_dropped: 0 }; await advance(2000);
+    assert.match(F.text('[data-live="link"]'), /Only packets from the address of this link/);          // udpout: there is nothing to lock onto
     assert.equal(F.$('[name="label"]').value, "typing");
     F.$("#settings").open = false; await advance(2000); F.server.clear(); await advance(6000);
     assert.equal(F.server.calls.length, 0);

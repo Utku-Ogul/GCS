@@ -93,7 +93,7 @@ def test_thrust_gives_the_hover_start_value_and_the_reserve_check():
     motor = {"kv": 920, "poles": 14}
     assert params(gen(build(frame=frame, motor=motor), {"initial_tune": True}))["MOT_THST_HOVER"] == pytest.approx(0.2)
     r = gen(build(frame=frame, motor={**motor, "max_thrust_g": 900}), {"initial_tune": True})
-    assert params(r)["MOT_THST_HOVER"] == pytest.approx(0.33)
+    assert params(r)["MOT_THST_HOVER"] == pytest.approx(0.333)
     weak = gen(build(frame=frame, motor={**motor, "max_thrust_g": 400}))
     assert any("takeoff weight" in c for c in weak["critical"])
 

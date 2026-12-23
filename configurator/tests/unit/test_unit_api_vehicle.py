@@ -171,9 +171,10 @@ def test_refresh_without_an_answer(client, connect):
 def test_parameter_list(client, connect):
     connect(params={**PARAMS, "NEW_THING": 1.5})
     r = {p["name"]: p for p in client.get(P + "params", headers=H).json()}
+    assert "horizontally" in r["WPNAV_SPEED"].pop("d")
     assert list(r) == sorted(r) and r["WPNAV_SPEED"] == {"name": "WPNAV_SPEED", "value": 500, "h": "Waypoint Horizontal Speed Target", "u": "cm/s",
-                                                        "r": [10, 2000], "v": None}
-    assert r["NEW_THING"] == {"name": "NEW_THING", "value": 1.5, "h": None, "u": None, "r": None, "v": None}
+                                                        "r": [10, 2000], "v": None, "b": None, "rb": None}
+    assert r["NEW_THING"] == {"name": "NEW_THING", "value": 1.5, "h": None, "u": None, "r": None, "v": None, "b": None, "rb": None, "d": None}
 
 
 def test_parameter_list_without_a_vehicle(client):
@@ -249,6 +250,34 @@ def test_parameter_with_wrong_types(client, connect, body):
 def test_parameter_not_finite(client, connect, value):
     v = connect()
     assert refusal(raw(client, P + "param", f'{{"name": "WPNAV_SPEED", "value": {value}, "confirm": true}}'), 422) and v.sent == []
+
+
+@pytest.mark.parametrize("name", ["FORMAT_VERSION", "format_version"])
+def test_the_parameter_that_erases_all_others_is_never_written(client, connect, name):
+    v = connect(params={**PARAMS, "FORMAT_VERSION": 120.0})
+    r = write(client, name, 119, confirm=True)
+    assert refusal(r, 409) and "erases ALL" in r.text and not need_confirm(r)
+    r = post(client, P + "write", {"params": [{"name": "FORMAT_VERSION", "value": 13.0}]})
+    assert refusal(r, 409) and v.sent == []
+
+
+def test_writing_goes_on_while_new_parameters_are_being_read(client, connect):
+    """BATT2_MONITOR makes more of them visible: the rest of a file was refused with 'The parameter list is not complete yet'."""
+    v = connect()
+    VEHICLE.params_known, VEHICLE.param_count = True, len(VEHICLE.params) + 9
+    assert client.get("/api/flight", headers=H).json()["params_complete"] is False
+    assert write(client).status_code == 200
+    VEHICLE.params_known, VEHICLE.param_count = False, len(VEHICLE.params) + 9
+    n = len(v.sent)
+    assert refusal(write(client), 409) and len(v.sent) == n
+
+
+def test_parameters_come_with_bits_reboot_and_description(client, connect):
+    connect(params={**PARAMS, "GPS1_GNSS_MODE": 65.0, "GPS1_TYPE": 1.0, "INS_GYRO_FILTER": 20.0})
+    VEHICLE.fw_version = "4.7.1"
+    got = {p["name"]: p for p in client.get(P + "params", headers=H).json()}
+    assert got["GPS1_GNSS_MODE"]["b"]["6"] == "GLONASS" and "Bitmask" in got["GPS1_GNSS_MODE"]["d"]
+    assert got["GPS1_TYPE"]["rb"] and not got["INS_GYRO_FILTER"]["rb"]
 
 
 def test_unknown_parameter(client, connect):
@@ -430,6 +459,15 @@ def test_backup_name_is_a_folder(client, tmp_path, name):
 
 
 # ------------------------------------------------------------------ reboot
+@pytest.mark.parametrize("answer,text", [(4, "refused"), (None, "may have received it or not")])
+def test_a_reboot_that_does_not_happen_is_told(client, connect, answer, text):
+    """The parameters were thrown away and "Rebooting" was shown, but the vehicle went on (ESC_CALIBRATION=3, or the command got lost)."""
+    v = connect()
+    v.results[246] = answer
+    r = post(client, P + "reboot")
+    assert r.status_code == 400 and text in r.text and VEHICLE.connected and VEHICLE.params
+
+
 def test_reboot(client, connect):
     v = connect()
     assert post(client, P + "reboot").json() == {"ok": True}
@@ -533,6 +571,17 @@ def test_key_is_only_shown_on_request(client, connect):
     assert need_confirm(r) and HEX not in r.text
     r = post(client, P + "signing/export", {"confirm": True})
     assert r.json() == {"key": HEX} and r.headers["cache-control"] == "no-store"
+
+
+def test_stored_key_is_deleted_only_after_a_question(client):
+    save_signing_keys({"1": HEX, "2": "ff" * 32})
+    listed = client.get(P + "signing/keys", headers=H)
+    assert listed.json() == [{"system": 1, "label": ""}, {"system": 2, "label": ""}] and HEX not in listed.text
+    r = post(client, P + "signing/forget", {"system": 1})
+    assert need_confirm(r) and "ID 1" in r.text and "1" in vehicle.load_signing_keys()
+    assert post(client, P + "signing/forget", {"system": 1, "confirm": True}).json() == [{"system": 2, "label": ""}]
+    assert vehicle.load_signing_keys() == {"2": "ff" * 32}
+    assert post(client, P + "signing/forget", {"system": 0, "confirm": True}).status_code == 422
 
 
 @pytest.mark.parametrize("connected,keys", [(True, {}), (True, {"2": HEX}), (False, {"0": HEX, "1": HEX})])

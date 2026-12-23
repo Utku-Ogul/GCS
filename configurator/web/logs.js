@@ -70,6 +70,8 @@ export function initLogs(C) {
         ${row(tt("Lowest voltage"), s.min_voltage == null ? "—" : `${s.min_voltage} V`)}
         ${row(tt("Highest current"), s.max_current == null ? "—" : `${s.max_current} A`)}
         ${row(tt("Consumed"), s.used_mah == null ? "—" : `${s.used_mah} mAh`)}
+        ${(s.batteries || []).slice(1).map((b) => row(tt("Battery {n}", { n: b.n }), [b.min_voltage == null ? null : `${tt("lowest")} ${b.min_voltage} V`, b.max_current == null ? null : `${tt("highest")} ${b.max_current} A`,
+          b.used_mah == null ? null : `${b.used_mah} mAh`].filter(Boolean).join(" · ") || "—")).join("")}
         ${row(tt("Most satellites"), s.max_sats || "—", s.max_sats && s.max_sats < 8)}
         ${row(tt("Vibration (X/Y/Z)"), `${v.join(" / ")} m/s²`, hiVib)}${row(tt("IMU clipping"), s.clip, s.clip > 0)}
         ${row(tt("Modes"), esc((s.modes || []).join(" → ") || "—"))}</dl>
@@ -84,17 +86,22 @@ export function initLogs(C) {
     const total = L.list.filter((e) => L.sel.has(e.id)).reduce((a, e) => a + e.size, 0);
     const r = estRate();
     if (r && total / r > 600 && !await ask(tt("The selected logs are {total}; over this link it takes about {r}. Continue?", { total: fmtSize(total), r: fmtDur(total / r) }))) return;
+    await transfers(ids.length, ids.entries());
+  }
+
+  /** Runs the downloads one after the other. running: a download that is already going on in the server */
+  async function transfers(n, list, running = null) {
     L.busy = true; info();
     $("#lg-progress").classList.remove("hidden"); $("#lg-cancel").classList.remove("hidden");
     try {
-      for (const [k, id] of ids.entries()) {
-        let job = await api("/api/vehicle/logs/download", { method: "POST", body: { id } });
+      for (const [k, id] of list) {
+        let job = running || await api("/api/vehicle/logs/download", { method: "POST", body: { id } });
         while (job.state === "running") {
           await new Promise((res) => setTimeout(res, 500));
           job = await api(`/api/vehicle/logs/jobs/${job.id}`);
           const pct = job.total ? (100 * job.done) / job.total : 0;
           $("#lg-bar").style.width = `${pct}%`;
-          $("#lg-ptext").textContent = tt("Log {id} ({k}/{ids}): {done} / {total} · {rate}/s", { id, k: k + 1, ids: ids.length, done: fmtSize(job.done), total: fmtSize(job.total), rate: fmtSize(job.rate) })
+          $("#lg-ptext").textContent = tt("Log {id} ({k}/{ids}): {done} / {total} · {rate}/s", { id, k: k + 1, ids: n, done: fmtSize(job.done), total: fmtSize(job.total), rate: fmtSize(job.rate) })
             + (job.rate > 0 ? ` · ${tt("{t} left", { t: fmtDur((job.total - job.done) / job.rate) })}` : "");
         }
         if (job.state === "cancelled") { toast(tt("Download stopped"), "err"); break; }
@@ -111,6 +118,14 @@ export function initLogs(C) {
       $("#lg-progress").classList.add("hidden"); $("#lg-cancel").classList.add("hidden");
       renderList();
     }
+  }
+
+  /** After a reload of the page: the download goes on in the server, so its progress and "Stop" have to come back */
+  async function resume() {
+    try {
+      const [job] = await api("/api/vehicle/logs/jobs");
+      if (job && !L.busy) await transfers(1, [[0, job.log_id]], job);
+    } catch {}
   }
 
   $("#lg-list").onclick = loadList;
@@ -143,7 +158,7 @@ export function initLogs(C) {
   let shownFor = null;
   function autoList() {   // read the list once when the link is (re-)established while the tab is open
     const key = `${S.st?.connected}|${S.st?.firmware}`;
-    if (S.st?.connected && !S.st?.armed && shownFor !== key && !L.busy) { shownFor = key; loadList(); }
+    if (S.st?.connected && !S.st?.armed && shownFor !== key && !L.busy) { shownFor = key; resume().then(loadList); }
   }
   return {
     onTelemetry() { info(); autoList(); },

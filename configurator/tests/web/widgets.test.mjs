@@ -93,6 +93,11 @@ describe("moving and resizing", () => {
     assert.equal(F.$(".slot-hint"), null);
     assert.deepEqual(box("quick"), [700, 16, 290, 240]);
   });
+  for (const name of ["Main map", "Main camera", "Side by side"]) test(`the Actions panel of "${name}" has room for the emergency buttons on a small screen`, () => {
+    const p = PRESETS[name];
+    assert.ok(p.actions.h * 600 >= 28 + 100, "1280x720 leaves about 600 px below the bar; title 28 px, two rows of buttons 100 px"); assert.ok(p.actions.y + p.actions.h <= 1);
+    for (const o of ["hud", "quick", "camera", "map"]) { const a = p.actions, b = p[o]; if (b?.w && !b.hidden) assert.ok(a.x + a.w <= b.x + .001 || b.x + b.w <= a.x + .001 || a.y + a.h <= b.y + .001 || b.y + b.h <= a.y + .001, `${o} overlaps`); }
+  });
   test("an occupied place is no slot", () => { ws.setVisible("camera", false); Object.assign(ws.cfg("quick"), { x: 0.7, y: 0.02, w: 0.29, h: 0.3 }); assert.deepEqual(ws.freeSlots("hud"), []); assert.equal(ws.freeSlots("quick").length, 1); });
 });
 test("close, opacity and overlay buttons", async () => {

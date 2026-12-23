@@ -75,7 +75,7 @@ test("stored good shapes are kept, only known fields are taken", async () => {
   const t = await page({ fence: [{ ...poly(TRI), evil: 1 }, { type: "x" }, circle([1, 2], "50")], rally: [{ lat: "1", lon: 2, alt: 30, x: "<b>" }] });
   await t.press("#geo-write");
   assert.equal(t.sent("POST", "/api/flight/fence")[0].body.items.length, 4);
-  assert.deepEqual(t.sent("POST", "/api/flight/rally")[0].body.items, [{ command: RALLY, lat: 1, lon: 2, alt: 30, p1: 0 }]);
+  assert.deepEqual(t.sent("POST", "/api/flight/rally")[0].body.items, [{ command: RALLY, lat: 1, lon: 2, alt: 30, p1: 0, frame: 3 }]);
 });
 
 // ------------------------------------------------------------------ drawing
@@ -214,7 +214,7 @@ test("write: fence and rally items, SI values", async () => {
   const t = await page({ fence: [poly(TRI, false), circle([1, 2], 55.5)], rally: [{ lat: 3, lon: 4, alt: 25.5 }], storage: { "gcs-units": { alt: "ft", dist: "ft" } } });
   await t.press("#geo-write");
   assert.deepEqual(t.sent("POST", "/api/flight/fence").map((c) => c.body.items), [[...TRI.map(([lat, lon]) => ({ command: OUT, lat, lon, p1: 3 })), { command: CIN, lat: 1, lon: 2, p1: 55.5 }]]);
-  assert.deepEqual(t.sent("POST", "/api/flight/rally").map((c) => c.body.items), [[{ command: RALLY, lat: 3, lon: 4, alt: 25.5, p1: 0 }]]);
+  assert.deepEqual(t.sent("POST", "/api/flight/rally").map((c) => c.body.items), [[{ command: RALLY, lat: 3, lon: 4, alt: 25.5, p1: 0, frame: 3 }]]);
   assert.equal(t.toasts.at(-1).cls, "ok");
 });
 test("empty lists are written (deleted on the vehicle) only after the question", async () => {
@@ -239,6 +239,20 @@ for (const which of ["fence", "rally"]) {
     assert.match(t.toasts.at(-1).text, /home is OUTSIDE/);
   });
 }
+for (const [frame, word] of [[0, "MSL"], [3, "Relative"], [10, "Terrain"]]) test(`a rally point read with frame ${frame} keeps its reference`, async () => {
+  const t = await page({ routes: { "GET /api/flight/fence": { result: { items: [] } }, "GET /api/flight/rally": { result: { items: [{ seq: 0, command: RALLY, frame, lat: 3, lon: 4, alt: 110 }] } } } });
+  t.$("#geo-read").click(); await t.settle();
+  assert.match(t.$("#geo-list").textContent, new RegExp(word));
+  assert.match(t.layers("marker", "rally-icon")[0].tooltip, new RegExp(`110 m ${word}`));
+  t.$("#geo-write").click(); await t.settle();
+  assert.deepEqual(t.sent("POST", "/api/flight/rally").at(-1).body.items.map((i) => [i.alt, i.frame]), [[110, frame]]);
+});
+test("a rally point is drawn with the altitude reference of the box", async () => {
+  const t = await page();
+  t.type("#def-alt", "968"); t.type("#def-frame", "0");
+  t.draw("rally", [1, 2]);
+  assert.deepEqual(t.data().rally, [{ lat: 1, lon: 2, alt: 968, frame: 0 }]);
+});
 test("a refused fence stops: rally is not written, no success is shown", async () => {
   const t = await page({ fence: [poly(TRI)], routes: { "POST /api/flight/fence": reply({ detail: "refused" }, { status: 409 }) } });
   await t.press("#geo-write");
@@ -267,6 +281,21 @@ test("after reading, a switched-off fence is mentioned when writing", async () =
   await t.press("#geo-read"); await t.press("#geo-write");
   assert.match(t.toasts.at(-1).text, /FENCE_ENABLE is off/);
 });
+test("a fence that the vehicle switches on by itself is not called switched off", async () => {
+  const t = await page({ fence: [poly(TRI)], routes: { "GET /api/vehicle/params": paramList({ ...PARAMS, FENCE_ENABLE: 0, FENCE_AUTOENABLE: 3 }) }, st });
+  await t.press("#geo-write");
+  assert.doesNotMatch(t.toasts.at(-1).text, /FENCE_ENABLE/);
+});
+for (const [name, lo, margin, ok] of [["below", "20", "2", true], ["above", "130", "2", false], ["too near for the margin", "97", "2", false], ["the margin takes it all", "50", "25", false]])
+  test(`min altitude ${name}: ${ok ? "written" : "refused, the vehicle would not arm"}`, async () => {
+    const t = await page({ st }); await t.settings();
+    t.type('[data-fp="FENCE_ALT_MIN"]', lo); t.type('[data-fp="FENCE_MARGIN"]', margin); await t.press("#geo-params-write");
+    assert.equal("FENCE_ALT_MIN" in t.params(), ok); if (!ok) assert.match(t.toasts.at(-1).text, /would not arm/);
+  });
+test("the settings say from where an altitude is counted", async () => {
+  const label = async (p) => { const t = await page({ st, routes: { "GET /api/vehicle/params": paramList({ ...PARAMS, ...p }) } }); await t.settings(); return t.$('[data-fp="FENCE_ALT_MAX"]').closest("label").textContent; };
+  assert.match(await label({ FENCE_ALT_MAX_TP: 0 }), /Max altitude, above sea level \(m\)/); assert.match(await label({ FENCE_ALT_MAX_TP: 1 }), /^Max altitude \(m\)/); assert.match(await label({}), /^Max altitude \(m\)/);
+});
 test("a switched-off fence is mentioned also when the settings were never opened", async () => {
   const t = await page({ fence: [poly(TRI)], routes: { "GET /api/vehicle/params": paramList({ ...PARAMS, FENCE_ENABLE: 0 }) }, st });
   await t.press("#geo-write");
@@ -290,6 +319,14 @@ test("only changed parameters are written, after the question", async () => {
   await t.press("#geo-params-write");
   assert.deepEqual(t.params(), { FENCE_ALT_MAX: 80, FENCE_ACTION: 2, FENCE_TYPE: 1 + 4 + 8 });
   assert.match(t.asked[0], /FENCE_ALT_MAX: 100 → 80/);
+});
+test("a fence type the vehicle does not watch yet is not shown as success", async () => {
+  const t = await page({ st, fence: [poly(TRI)], routes: { "POST /api/vehicle/param": (b) => ({ value: b.value, warning: "FENCE_TYPE: not watched" }) } });
+  await t.settings();
+  t.$('[data-bit="8"]').checked = true;
+  await t.press("#geo-params-write");
+  assert.match(t.toasts.at(-1).text, /1 fence parameters written — Warning: FENCE_TYPE: not watched/);
+  assert.equal(t.toasts.at(-1).cls, "err");
 });
 test("nothing changed, or the question refused: nothing is written", async () => {
   const t = await page({ st, confirm: false });

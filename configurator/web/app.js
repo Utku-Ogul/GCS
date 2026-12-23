@@ -329,6 +329,9 @@ async function pollVehicle() {
 async function toggleConnect() {
   const btn = $("#btn-connect");
   if (state.vehicle?.link_open) {
+    if (state.vehicle.connected && state.vehicle.armed && !state.vehicle.simulated && !await dialog(tt("The vehicle is ARMED"),
+      `<p>${tt("The vehicle is ARMED. Without this ground station there are no commands and no warnings, and its GCS failsafe may act (RTL or landing). Disconnect?")}</p>`,
+      [[tt("Cancel"), false, "primary"], [tt("Disconnect"), true, "ghost danger"]])) return;
     try { await api("/api/vehicle/disconnect", { method: "POST" }); }
     catch (e) { dialog(tt("Could not disconnect"), `<p>${esc(e.message)}</p>`, [[tt("OK")]]); }
   } else {
@@ -359,7 +362,8 @@ function dialog(title, html, buttons) {
     };
     const none = () => finish(undefined);
     answer = none;
-    dlg.oncancel = null; dlg.onclose = none;          // Escape
+    dlg.oncancel = null;
+    dlg.onclose = () => { if (!dlg.open) none(); };   // Escape. The browser reports the closing of the dialog before this one only now
     for (const [label, value, cls] of buttons) {
       const b = document.createElement("button");
       b.textContent = label;
@@ -401,7 +405,7 @@ async function writeToVehicle() {
   $("#dlg-actions").innerHTML = "";
   let writing = true;
   dlg.oncancel = (e) => e.preventDefault();                  // Escape does not stop the writing, so it must not hide it either
-  dlg.onclose = () => { if (writing) dlg.showModal(); };     // a browser lets a second Escape through
+  dlg.onclose = () => { if (writing && !dlg.open) dlg.showModal(); };     // a browser lets a second Escape through
   const closeProgress = () => { writing = false; dlg.oncancel = dlg.onclose = null; dlg.close(); };
   dlg.showModal();
   try {
@@ -478,6 +482,17 @@ async function saveBuild() {
     await refreshBuildList();
     $("#build-list").value = name;
   } catch (e) { dialog(tt("Could not save"), `<p>${esc(e.message)}</p>`, [[tt("OK")]]); }
+}
+
+async function deleteBuild() {
+  const name = $("#build-list").value;
+  if (!name) return dialog(tt("Could not delete"), `<p>${tt("Choose a saved build in the list first.")}</p>`, [[tt("OK")]]);
+  if (!await ask(tt("Delete the saved build '{name}'? This cannot be undone.", { name }))) return;
+  try {
+    await api(`/api/builds/${encodeURIComponent(name)}`, { method: "DELETE" });
+    await refreshBuildList();
+    if (state.build.name === name) changed();          // what is on the screen is no longer saved anywhere
+  } catch (e) { dialog(tt("Could not delete"), `<p>${esc(e.message)}</p>`, [[tt("OK")]]); }
 }
 
 const mayDiscard = () => !state.dirty || ask(tt("The changes to this build are not saved. Discard them?"));
@@ -566,6 +581,7 @@ async function main() {
     $("#build-name").value = ""; $("#build-list").value = ""; $("#fw-select").value = "";
     goStep(0); changed(false);
   };
+  $("#btn-delete").onclick = deleteBuild;
   $("#build-list").onchange = (e) => loadBuild(e.target.value);
   $("#search").oninput = (e) => { state.search = e.target.value; renderResult(); };
   $("#filter").onclick = (e) => {

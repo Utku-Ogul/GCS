@@ -6,6 +6,7 @@ import time
 
 import pytest
 
+from app.link import SOURCE_COMPONENT
 from app import link, telemetry
 from app.flight import FLIGHT
 from app.settings import SETTINGS
@@ -242,7 +243,7 @@ COMMANDS = [("/api/flight/arm", {"arm": True}), ("/api/flight/mode", {"mode": "R
 
 
 def test_replay_blocks_all_transmission(client, clock, folder):
-    e = Encoder(254, 190)
+    e = Encoder(254, SOURCE_COMPONENT)
     put(folder, seconds(10) + rec(10, e.command_long(1, 1, 400, 0, 1, 0, 0, 0, 0, 0, 0)))
     open_(client)
     for step in (("play", None), ("pause", None), ("seek", 5), ("speed", 20), ("play", None)):
@@ -281,6 +282,19 @@ def test_replay_backwards_timestamp(client, clock, folder):
     do(client, "play"); run(clock, 2)
     assert alt() == 3 and REPLAY.status()["ended"]
     plays(client, clock, folder)
+
+
+def test_a_lost_link_is_lost_in_the_replay_too(client, clock, folder):
+    e = Encoder()
+    put(folder, seconds(3) + rec(33, e.hb()) + rec(34, e.hb()))
+    assert open_(client).status_code == 200
+    do(client, "play"); run(clock, 3)
+    look = lambda: {k: client.get("/api/flight", headers=hdr(A)).json()[k] for k in ("connected", "link_age_s")}     # noqa: E731
+    assert look() == {"connected": True, "link_age_s": 1.0}
+    run(clock, 10)
+    assert look() == {"connected": False, "link_age_s": 11.0}
+    run(clock, 20.5)
+    assert look()["connected"] is True
 
 
 @pytest.mark.parametrize("data", [b"", b"plain text, no packets in here " * 2 + b"xx"])

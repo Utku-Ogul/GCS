@@ -1,10 +1,14 @@
 """Vehicle._handle and the values derived from it: who is the vehicle, is it armed, is it still there."""
 import math
+import subprocess
+import sys
 import threading
+from pathlib import Path
 
 import pytest
 
-from app import vehicle as vmod
+from app.link import SOURCE_COMPONENT
+from app import link, vehicle as vmod
 from app.vehicle import VehicleError, clean_text, packet_signed, same_value, signing_timestamp
 from test_unit_vehicle_rig import ARMED, F32, I32, M, Autopilot, Conn, bench, fw, hb, pv, text, wire  # noqa: F401
 
@@ -56,7 +60,7 @@ def test_first_autopilot_heartbeat_sets_the_target(fresh, bench):
 
 
 @pytest.mark.parametrize("mav_type,autopilot,comp", [
-    (M.MAV_TYPE_GCS, M.MAV_AUTOPILOT_INVALID, 190),
+    (M.MAV_TYPE_GCS, M.MAV_AUTOPILOT_INVALID, SOURCE_COMPONENT),
     (M.MAV_TYPE_GIMBAL, M.MAV_AUTOPILOT_INVALID, M.MAV_COMP_ID_GIMBAL),
     (M.MAV_TYPE_ADSB, M.MAV_AUTOPILOT_INVALID, M.MAV_COMP_ID_ADSB),
     (M.MAV_TYPE_ONBOARD_CONTROLLER, M.MAV_AUTOPILOT_INVALID, M.MAV_COMP_ID_ONBOARD_COMPUTER),
@@ -71,7 +75,7 @@ def test_other_components_are_never_the_vehicle(fresh, mav_type, autopilot, comp
 
 
 @pytest.mark.parametrize("mav_type,comp", [(M.MAV_TYPE_GIMBAL, M.MAV_COMP_ID_GIMBAL), (M.MAV_TYPE_ADSB, M.MAV_COMP_ID_ADSB),
-                                           (M.MAV_TYPE_ONBOARD_CONTROLLER, 191), (M.MAV_TYPE_GCS, 190)])
+                                           (M.MAV_TYPE_ONBOARD_CONTROLLER, 191), (M.MAV_TYPE_GCS, SOURCE_COMPONENT)])
 def test_component_of_the_same_system_changes_nothing(bench, mav_type, comp):  # noqa: F811
     """A gimbal on a flying vehicle is never armed: its heartbeat must not make the vehicle look disarmed or alive."""
     v, _ap = bench.vehicle(armed=True)
@@ -163,7 +167,7 @@ def test_armed_state_survives_a_lost_link(fresh, bench):
 
 # ------------------------------------------------------------------ other ground stations
 def test_other_ground_stations(fresh, bench):
-    gcs = dict(mav_type=M.MAV_TYPE_GCS, autopilot=M.MAV_AUTOPILOT_INVALID, comp=190)
+    gcs = dict(mav_type=M.MAV_TYPE_GCS, autopilot=M.MAV_AUTOPILOT_INVALID, comp=SOURCE_COMPONENT)
     fresh._handle(hb(sysid=vmod.SOURCE_SYSTEM, **gcs))
     assert fresh.other_gcs_ids() == [], "our own heartbeat is not another ground station"
     fresh._handle(hb(sysid=255, **gcs))
@@ -367,6 +371,43 @@ def test_wait_without_time_checks_once(bench, answer):  # noqa: F811
     assert v._wait(lambda: answer, -1) is answer
 
 
+def test_second_copy_of_this_program_is_noticed(fresh):
+    """It has the same system ID; ArduPilot passes its heartbeat on because the component ID differs from computer to computer."""
+    gcs = dict(mav_type=M.MAV_TYPE_GCS, autopilot=M.MAV_AUTOPILOT_INVALID, sysid=vmod.SOURCE_SYSTEM)
+    fresh._handle(hb(comp=SOURCE_COMPONENT, **gcs))
+    assert fresh.other_gcs_ids() == []
+    fresh._handle(hb(comp=25 if SOURCE_COMPONENT != 25 else 26, **gcs))
+    assert fresh.other_gcs_ids() == [vmod.SOURCE_SYSTEM]
+
+
+def test_component_id_is_private_and_stays_the_same():
+    assert SOURCE_COMPONENT in range(25, 100) and SOURCE_COMPONENT != M.MAV_COMP_ID_TELEMETRY_RADIO
+    code = "from app.link import SOURCE_COMPONENT; print(SOURCE_COMPONENT)"
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, encoding="utf-8", cwd=Path(vmod.__file__).parent.parent, timeout=60)
+    assert out.stdout.strip() == str(SOURCE_COMPONENT), "the routing table of the vehicle would fill up with a new one at every start"
+
+
+def test_a_network_address_that_python_made_up_is_not_used(monkeypatch, tmp_path):
+    known, unknown = tmp_path / "id", tmp_path / "missing"
+    known.write_text("abc123\n", encoding="ascii")
+    monkeypatch.setattr(link.platform, "node", lambda: "field")
+    monkeypatch.setattr(link.uuid, "getnode", lambda: 0x02_11_22_33_44_55)
+    assert link._computer(known) == f"{0x02_11_22_33_44_55} field"
+    for made_up in (0x01_00_00_00_00_01, 0xFF_12_34_56_78_9A):
+        monkeypatch.setattr(link.uuid, "getnode", lambda n=made_up: n)
+        assert link._computer(known) == "abc123 field" and link._computer(unknown) == " field"
+
+
+def test_second_vehicle_on_the_link_is_reported_and_not_mixed_in(fresh, bench):
+    fresh._handle(hb(sysid=1))
+    fresh._handle(hb(True, sysid=2, mav_type=M.MAV_TYPE_FIXED_WING))
+    fresh._handle(hb(sysid=1, comp=154, mav_type=M.MAV_TYPE_GIMBAL))
+    fresh._handle(hb(sysid=9, mav_type=M.MAV_TYPE_ADSB))
+    assert fresh.target_system == 1 and not fresh.armed and fresh.other_vehicle_ids() == [2]
+    bench.advance(10)
+    assert fresh.other_vehicle_ids() == []
+
+
 # ------------------------------------------------------------------ status, reset, _require
 def test_status_fields(bench):  # noqa: F811
     v, _ap = bench.vehicle({"A": 1, "B": 2}, armed=True)
@@ -388,7 +429,7 @@ def test_reset_state_forgets_everything_about_the_old_vehicle(bench):  # noqa: F
     v.reset_state()
     blank = vmod.Vehicle()
     names = ("target_system", "target_component", "last_heartbeat", "armed", "armed_since", "vehicle_type", "fw_version", "params",
-             "param_types", "param_indexes", "param_count", "params_loading", "param_seq", "statustext", "other_gcs", "signing_active",
+             "param_types", "param_indexes", "param_count", "params_loading", "param_seq", "statustext", "other_gcs", "other_vehicles", "signing_active",
              "vehicle_signed", "signing_key_stored", "signing_label")
     assert {n: getattr(v, n) for n in names} == {n: getattr(blank, n) for n in names}
 
@@ -481,7 +522,7 @@ def test_request_version(bench):  # noqa: F811
     v.fw_version = None
     bench.inbox.append(fw(4, 6, 1))
     v._request_version()
-    assert ap.sent == [("command_long_send", (1, 1, M.MAV_CMD_REQUEST_MESSAGE, 0, 148, 0, 0, 0, 0, 0, 0))]
+    assert ap.sent == [("command_long_send", (1, 1, M.MAV_CMD_REQUEST_MESSAGE, 0, 148, 0, 0, 0, 0, 0, 0)), ("param_request_read_send", (1, 1, b"Q_ENABLE", -1))]
     assert v.fw_version == "4.6.1" and bench.now < 1001
 
 

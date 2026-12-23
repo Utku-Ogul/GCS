@@ -246,16 +246,24 @@ test("a failed read of the parameters is tried again", async () => {
 });
 test("time estimate uses the speed of the vehicle", async () => {
   const t = await planPage([item(39.9, 32.8), item(39.9 + 0.040465, 32.8)], { st: st({ home: null, params_complete: true }), routes: { "GET /api/vehicle/params": P46 } });   // 4.5 km
-  assert.match(t.$("#plan-stats").textContent, /~7\.5 /);
+  assert.match(t.$("#plan-stats").textContent, /~7\.7 /);              // 450 s, and 12 s for the climb to 30 m
   t.plan.onTelemetry(); await t.settle();
-  assert.match(t.$("#plan-stats").textContent, /~10\.0 /);
+  assert.match(t.$("#plan-stats").textContent, /~10\.2 /);
+});
+test("a plane: its own radii and speed; a circle to the left is negative", async () => {
+  const t = await withParams([{ name: "AIRSPEED_CRUISE", value: 22 }, { name: "WP_RADIUS", value: 50 }, { name: "WP_LOITER_RAD", value: -80 }, { name: "Q_WP_SPD", value: 5 }],
+    { st: { ...st({ params_complete: true }), autopilot: "ArduPlane" } });
+  assert.deepEqual([t.$("#wp-radius").value, t.$("#loiter-radius").value, t.$("#btn-radius-write").disabled], ["50", "-80", false]);
+  assert.match(t.$("#plan-stats").textContent, /WP speed22/);
+  t.$("#btn-radius-write").click(); await t.settle();
+  assert.deepEqual(t.sent("POST", "/api/vehicle/param").map((c) => [c.body.name, c.body.value]), [["WP_RADIUS", 50], ["WP_LOITER_RAD", -80]]);
 });
 
 // ------------------------------------------------------------------ survey grid
 const M = 1 / 111194.9266;                                   // 1 m in degrees of latitude
 /** Rectangle of w x h metres (east x north) at the given latitude, as corners. */
 const rect = (w, h, lat = 39.9, lon = 32.8) => { const e = M / Math.cos(lat * Math.PI / 180); return [[lat, lon], [lat, lon + w * e], [lat + h * M, lon + w * e], [lat + h * M, lon]]; };
-async function survey(corners, { spacing = 20, angle = 0, trig = 0, plan = [], ...opts } = {}) {
+async function survey(corners, { spacing = 20, angle = 90, trig = 0, plan = [], ...opts } = {}) {
   const t = await planPage(plan, opts);
   t.$("#btn-survey").click();
   for (const [la, lo] of corners) t.map.click(la, lo);
@@ -271,13 +279,13 @@ test("survey 200 x 100 m, 20 m: five lines, back and forth, at the right distanc
   assert.equal(p.length, 10);
   for (let k = 0; k < 10; k += 2) {
     near(len(p[k], p[k + 1]), 200, 0.5);
-    near(p[k].lat, p[k + 1].lat, 1e-9);                       // angle 0: lines run east-west
+    near(p[k].lat, p[k + 1].lat, 1e-9);                       // 90: lines run east-west
     if (k) { near(len(p[k - 1], p[k]), 20, 0.1); }            // the next line starts at the near end
   }
   near((p[0].lat - 39.9) / M, 10, 0.1);                       // half a spacing from the edge
   assert.ok(p.every((i) => i.command === 16 && i.frame === 3 && i.alt === 30));
 });
-for (const angle of [90, -90]) test(`survey angle ${angle}: lines run north-south`, async () => {
+for (const angle of [0, 180, -180, 360]) test(`survey angle ${angle}: lines run north-south`, async () => {
   const p = (await survey(rect(200, 100), { angle })).make();
   assert.equal(p.length, 20);
   for (let k = 0; k < p.length; k += 2) { near(p[k].lon, p[k + 1].lon, 1e-9); near(len(p[k], p[k + 1]), 100, 0.3); }
@@ -320,10 +328,44 @@ for (const [name, corners, o] of [["no corner", [], {}], ["two corners", rect(10
     assert.equal(t.$("#survey").classList.contains("hidden"), false);
   });
 }
-test("spacing larger than the area gives one line through the middle or none", async () => {
+test("spacing larger than the area gives one line through the middle", async () => {
   const p = (await survey(rect(200, 100), { spacing: 150 })).make();
   assert.equal(p.length, 2);
-  near((p[0].lat - 39.9) / M, 75, 0.2);
+  near((p[0].lat - 39.9) / M, 50, 0.2);
+});
+/** Points of the area (in metres from its south-west corner) and how far each is from the nearest line. */
+const coverage = (items, w, h, inside = () => true) => {
+  const e = Math.cos(39.9 * Math.PI / 180), xy = (i) => [(i.lon - 32.8) / M * e, (i.lat - 39.9) / M];
+  const lines = []; for (let k = 0; k + 1 < items.length; k += 2) lines.push([xy(items[k]), xy(items[k + 1])]);
+  let worst = 0;
+  for (let x = 1; x < w; x += 7) for (let y = 1; y < h; y += 3) {
+    if (!inside(x, y)) continue;
+    worst = Math.max(worst, Math.min(...lines.map(([a, b]) => {
+      const d = [b[0] - a[0], b[1] - a[1]], t = Math.max(0, Math.min(1, ((x - a[0]) * d[0] + (y - a[1]) * d[1]) / (d[0] ** 2 + d[1] ** 2)));
+      return Math.hypot(a[0] + t * d[0] - x, a[1] + t * d[1] - y);
+    })));
+  }
+  return worst;
+};
+for (const [spacing, angle] of [[70, 90], [20, 90], [33, 90], [75, 0], [60, 90]]) test(`survey ${spacing} m at ${angle}°: no strip is left out at the edge`, async () => {
+  const p = (await survey(rect(200, 100), { spacing, angle })).make();
+  assert.ok(coverage(p, 200, 100) <= spacing * 0.53, String(coverage(p, 200, 100)));
+});
+test("survey of a U-shaped area: no line crosses the gap, and no photos on the way to the other arm", async () => {
+  const e = M / Math.cos(39.9 * Math.PI / 180), at = (x, y) => [39.9 + y * M, 32.8 + x * e];
+  const u = [[0, 0], [200, 0], [200, 100], [140, 100], [140, 40], [60, 40], [60, 100], [0, 100]].map(([x, y]) => at(x, y));
+  const p = (await survey(u, { spacing: 20, trig: 10 })).make();
+  const flown = p.filter((i) => i.command === 16), x = (i) => (i.lon - 32.8) / e;
+  let on = false, last = null, gaps = 0;
+  for (const i of p) {
+    if (i.command === 206) { on = i.p1 > 0; continue; }
+    if (last && (last.lat - 39.9) / M > 41 && (i.lat - 39.9) / M > 41 && (x(last) < 61) !== (x(i) < 61)) { gaps += 1; assert.equal(on, false, "photos over the gap"); }
+    last = i;
+  }
+  assert.ok(gaps <= 1);
+  assert.equal(on, false);
+  for (let k = 0; k < flown.length; k += 2) if ((flown[k].lat - 39.9) / M > 41) assert.ok(len(flown[k], flown[k + 1]) < 61);
+  assert.ok(coverage(flown, 200, 100, (a, b) => b < 39 || a < 59 || a > 141) <= 11);
 });
 test("cancelling the survey: map clicks add waypoints again", async () => {
   const t = await survey(rect(100, 100));

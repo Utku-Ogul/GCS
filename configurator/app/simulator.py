@@ -21,7 +21,6 @@ import re
 import socket
 import subprocess
 import threading
-import time
 import urllib.request
 from pathlib import Path
 
@@ -144,12 +143,16 @@ def download(vehicle: str, progress=lambda done, total: None, opener=None) -> Pa
 CW, CCW = -1, 1
 X4 = [(45, CCW), (-135, CCW), (-45, CW), (135, CW)]
 OCTA_X = [(22.5, CW), (-157.5, CW), (67.5, CCW), (157.5, CCW), (-22.5, CCW), (-112.5, CCW), (-67.5, CW), (112.5, CW)]
+# The model of SITL turns motors 3, 4, 7 and 8 the other way round than ArduCopter expects for this layout: no yaw control.
+X8_CW = [(45, CCW), (45, CW), (135, CW), (135, CCW), (-135, CCW), (-135, CW), (-45, CW), (-45, CCW)]
+Y6B = [(60, CW), (60, CCW), (180, CW), (180, CCW), (-60, CW), (-60, CCW)]               # AP_MotorsMatrix::setup_y6_matrix; SITL only has the default
+Y6F = [(180, CCW), (60, CCW), (-60, CCW), (180, CW), (60, CW), (-60, CW)]
 # (FRAME_CLASS, FRAME_TYPE) -> model of SITL, motor positions if the model has other ones
 COPTER = {
     (1, 0): ("+", None), (1, 1): ("x", None), (1, 3): ("x", [(a, -y) for a, y in X4]), (1, 12): ("bfx", None), (1, 18): ("bfxrev", None),
     (1, 13): ("djix", None), (1, 14): ("cwx", None), (2, 0): ("hexa", None), (2, 1): ("hexax", None), (2, 13): ("hexa-dji", None),
     (2, 14): ("hexa-cwx", None), (3, 0): ("octa", None), (3, 1): ("octa", OCTA_X), (3, 13): ("octa-dji", None), (3, 14): ("octa-cwx", None),
-    (4, 1): ("octa-quad", None), (4, 14): ("octa-quad-cwx", None), (12, 1): ("dodeca-hexa", None), (14, 14): ("deca-cwx", None), (14, 0): ("deca", None),
+    (4, 1): ("octa-quad", None), (4, 14): ("octa-quad-cwx", X8_CW), (12, 1): ("dodeca-hexa", None), (14, 14): ("deca-cwx", None), (14, 0): ("deca", None),
 }
 BY_COUNT = {4: "x", 6: "hexax", 8: "octa", 10: "deca", 12: "dodeca-hexa"}
 VTOL = {"quad_x": ("quadplane", None), "quad_plus": ("quadplane-plus", None), "hexa_x": ("quadplane-hexax", None), "octa_x": ("quadplane-octa", OCTA_X),
@@ -242,6 +245,7 @@ def make_plan(components: dict | None, options: dict | None = None, firmware: st
             dist = [float(m.get("dist") or 1) for m in air["motors"]]
         elif cls in (5, 7):
             plan.model = {5: "y6", 7: "tri"}[cls]
+            layout = {10: Y6B, 11: Y6F}.get(typ) if cls == 5 else None
         elif (cls, typ) in COPTER:
             plan.model, layout = COPTER[cls, typ]
         elif cls == 14 and typ == 1:
@@ -319,6 +323,8 @@ def _vtol(plan: Plan, raw: dict, got: dict):
         if lay not in ("quad_x", "quad_plus"):
             raise SimError(_("Only tailsitters with four motors can be simulated"))
         model, layout = "quadplane-copter_tailsitter", X4 if lay == "quad_x" else None
+        # tried with ArduPilot 4.7.3 and its own default parameters, without this program: full throttle, no lift
+        plan.notes.append(_("The simulator model of ArduPilot for tailsitters does not take off: use it to check parameters and screens, not to fly"))
         funcs[3] = 0
     elif how == "none":
         funcs[3] = 0

@@ -10,6 +10,7 @@ import threading
 import time
 from types import SimpleNamespace
 
+from app.link import SOURCE_COMPONENT
 from app.vehicle import Vehicle              # first: it selects MAVLink 2 before pymavlink is loaded
 from app.flight import Flight, M  # isort: skip
 
@@ -62,7 +63,7 @@ class Rig:
         monkeypatch.setattr(time, "sleep", self._sleep)
         self.v = Vehicle()
         self.v._cv = SimCondition(self)
-        self.v.conn = SimpleNamespace(mav=M.MAVLink(Wire(self), srcSystem=GCS, srcComponent=190))
+        self.v.conn = SimpleNamespace(mav=M.MAVLink(Wire(self), srcSystem=GCS, srcComponent=SOURCE_COMPONENT))
         self.v.url = "sim:"
         self.v.target_system, self.v.target_component, self.v.vehicle_type = 1, 1, vtype
         self.v.last_heartbeat = self.now + 1e6
@@ -110,7 +111,7 @@ class Rig:
                   base_mode=1 | (128 if armed else 0), mavlink_version=3, **kw)
 
     def ack(self, cmd, result=0, delay=LATENCY, target_system=GCS, **kw):
-        self.reply("COMMAND_ACK", delay, command=cmd, result=result, target_system=target_system, target_component=190, **kw)
+        self.reply("COMMAND_ACK", delay, command=cmd, result=result, target_system=target_system, target_component=SOURCE_COMPONENT, **kw)
 
     # ---- what the GCS sent
     def of(self, *names):
@@ -140,6 +141,8 @@ class Autopilot:
         rig.heartbeat(mode, armed)
 
     def __call__(self, m):
+        if m.get_type() == "MISSION_SET_CURRENT":
+            self.rig.reply("MISSION_CURRENT", seq=m.seq, total=9)
         if m.get_type() not in ("COMMAND_LONG", "COMMAND_INT") or m.command in self.silent:
             return
         result = self.results.get(m.command, 0)
@@ -167,7 +170,7 @@ class MissionStore:
 
     def say(self, name, **fields):
         if not self.mute(name, fields):
-            self.rig.reply(name, target_system=GCS, target_component=190, **fields)
+            self.rig.reply(name, target_system=GCS, target_component=SOURCE_COMPONENT, **fields)
 
     def ask(self):
         """Requests the next item, and again when it does not arrive."""

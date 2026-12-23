@@ -183,14 +183,21 @@ export const state = (over = {}, tel = {}) => ({ connected: true, armed: false, 
   telemetry: { ...TELEMETRY, ...tel }, home: { lat: 39.924, lon: 32.835, alt: 938 }, messages: [], link_age_s: 0.1, params_complete: true, other_gcs: [],
   signing: null, gcs_failsafe: null, link: null, recording: null, replay: null, traffic: null, simulated: false, ...over });
 
-/** The whole flight screen (fly.js with all its modules) after its first answer. `st` can be changed at any time. */
-export async function openFly({ st = state(), status = {}, params = [], routes = {}, ...opts } = {}) {
+/** The whole flight screen (fly.js with all its modules) after its first answer. `st` can be changed at any time.
+    noMap: the map library is "refused" or "silent" (a network that never answers). */
+export async function openFly({ st = state(), status = {}, params = [], routes = {}, noMap = null, ...opts } = {}) {
   const F = { st, status, params };
   Object.assign(F, page({ ...opts, routes: {
     "GET /api/flight": () => F.st, "GET /api/flight/status": () => F.status, "GET /api/vehicle/params": () => F.params, "GET /api/vehicle/ports": [],
     "GET /api/vehicle/logs": { result: [] }, "GET /api/logs/files": [], "GET /api/replay/files": [], "GET /api/flight/mission": { items: [] },
     "GET /api/operator": { you: "operator", waiting: [], lock: true, free: false }, "GET /api/version": { version: "1.0.0", build: "", branch: "", release: true }, ...routes } }));
-  await F.mod("fly.js");
+  if (noMap) {
+    delete globalThis.L;
+    F.document.head.prepend = (el) => { if (noMap === "refused") el.onerror(); };
+  }
+  const loaded = F.mod("fly.js");
+  while (noMap === "silent" && !F.$(".no-map")) await advance(500);          // the module waits for its time limit
+  await loaded;
   await flush(12);
   F.poll = () => advance(150);
   F.show = async (s) => { F.st = s; await F.poll(); };

@@ -52,11 +52,12 @@ export function leaflet(center = { lat: 39.9, lng: 32.8 }) {
 
 /** Subset of MISSION_COMMANDS in app/flight.py, in the shape of GET /api/flight/commands. */
 export const COMMANDS = {
-  16: { name: "WAYPOINT", params: { p1: "Hold (s)", p4: "Yaw (°)" }, pos: true }, 17: { name: "LOITER_UNLIM", params: {}, pos: true },
+  16: { name: "WAYPOINT", params: { p1: "Hold (s)" }, plane: { p2: "Reached within (m)", p3: "Fly past at (m)" }, pos: true }, 17: { name: "LOITER_UNLIM", params: {}, plane: { p3: "Radius (m)" }, pos: true },
   18: { name: "LOITER_TURNS", params: { p1: "Turns", p3: "Radius (m)" }, pos: true }, 19: { name: "LOITER_TIME", params: { p1: "Time (s)" }, pos: true },
-  20: { name: "RETURN_TO_LAUNCH", params: {}, pos: false }, 21: { name: "LAND", params: {}, pos: true }, 22: { name: "TAKEOFF", params: {}, pos: true },
-  82: { name: "SPLINE_WAYPOINT", params: { p1: "Hold (s)" }, pos: true }, 177: { name: "DO_JUMP", params: { p1: "Target WP", p2: "Repeat" }, pos: false },
-  178: { name: "DO_CHANGE_SPEED", params: { p1: "Type", p2: "Speed (m/s)" }, pos: false }, 201: { name: "DO_SET_ROI", params: {}, pos: true },
+  20: { name: "RETURN_TO_LAUNCH", params: {}, pos: false }, 21: { name: "LAND", params: {}, pos: true }, 22: { name: "TAKEOFF", params: {}, plane: { p1: "Lowest pitch (°)" }, pos: true },
+  84: { name: "VTOL_TAKEOFF", params: {}, pos: true, only: "plane" }, 203: { name: "DO_DIGICAM_CONTROL", params: { p5: "Take a photo=1" }, pos: false },
+  82: { name: "SPLINE_WAYPOINT", params: { p1: "Hold (s)" }, pos: true, only: "copter" }, 177: { name: "DO_JUMP", params: { p1: "Target WP", p2: "Repeat" }, pos: false },
+  178: { name: "DO_CHANGE_SPEED", params: { p1: "Type", p2: "Speed (m/s)" }, pos: false }, 179: { name: "DO_SET_HOME", params: { p1: "Current position=1" }, pos: true }, 201: { name: "DO_SET_ROI", params: {}, pos: true },
   206: { name: "DO_SET_CAM_TRIGG_DIST", params: { p1: "Distance (m)", p3: "Trigger now=1" }, pos: false },
 };
 

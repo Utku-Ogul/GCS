@@ -20,7 +20,7 @@ from fastapi.staticfiles import StaticFiles
 from . import platform_files
 from .i18n import LANG, _, lang_from_header
 from .operators import clean_name
-from .safety import CSP, SafetyError
+from .safety import CSP, SafeJSON, SafetyError
 from .settings import SETTINGS
 from .version import version_info
 
@@ -136,7 +136,7 @@ class ObserverDoor:
 
     # ------------------------------------------------------------------ the read-only application
     def _build_app(self) -> FastAPI:
-        app = FastAPI(openapi_url=None, docs_url=None, redoc_url=None)
+        app = FastAPI(default_response_class=SafeJSON, openapi_url=None, docs_url=None, redoc_url=None)
 
         @app.middleware("http")
         async def gate(request: Request, call_next):

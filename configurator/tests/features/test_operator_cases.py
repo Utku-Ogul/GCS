@@ -111,7 +111,7 @@ def test_armed_expiry_requires_confirmation(client, clock):
 def test_expired_lease_acquisition_race(clock, fv):
     for _i in range(20):
         OPERATORS.reset()
-        OPERATORS.touch(A, armed=False)
+        OPERATORS.permit(A, armed=False)
         clock.t += 11
         gate, won = threading.Barrier(2), []
 
@@ -124,7 +124,7 @@ def test_expired_lease_acquisition_race(clock, fv):
                 assert e.code == 423
         ts = [threading.Thread(target=claim, args=(w,)) for w in (B, C)]
         [t.start() for t in ts]; [t.join() for t in ts]
-        assert len(won) == 1 and OPERATORS.allowed(won[0]) and not OPERATORS.allowed({B: C, C: B}[won[0]])
+        assert len(won) == 1 and OPERATORS.permit(won[0], armed=False) and not OPERATORS.permit({B: C, C: B}[won[0]], armed=False)
 
 
 def test_stale_operator_cannot_resume(client, clock, fv):

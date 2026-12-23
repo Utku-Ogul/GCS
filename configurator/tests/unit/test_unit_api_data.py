@@ -1,4 +1,5 @@
 """Builds, generated parameters and export, settings, operator and observers, playback control, reference data."""
+import errno
 import json
 import os
 import struct
@@ -12,6 +13,7 @@ from platform_checks import assert_private
 
 from app import main, paramfile, telemetry, versions
 from app.adsb import TRAFFIC
+from app.telemetry import RECORDER
 from app.flight import FLIGHT
 from app.observers import DOOR
 from app.operators import OPERATORS, public_id
@@ -62,11 +64,20 @@ def client_get(c, path):
     return c.get(path, headers=H)
 
 
-@pytest.mark.parametrize("name", ["Quad", "My quad 5in", "Ke\u015fif \u0130HA", "a.b-c_d", "无人机", "x" * 80, "50%25"])
+@pytest.mark.parametrize("err", [errno.ENOSPC, errno.EROFS, errno.EACCES])
+def test_a_disk_that_cannot_be_written_is_named(client, monkeypatch, err):
+    def full(*a, **k):
+        raise OSError(err, os.strerror(err), "/srv/someone/secret/path")
+    monkeypatch.setattr(main.platform_files, "write_private", full)
+    r = save(client, "Quad")
+    assert r.status_code == 500 and os.strerror(err) in r.json()["detail"] and "someone" not in r.text and "x-content-type-options" in r.headers
+
+
+@pytest.mark.parametrize("name", ["Quad", "My quad 5in", "Ke\u015fif \u0130HA", "a.b-c_d", "无人机", "x" * 80, "50%25", "X500/01", "a%2Fb"])
 def test_save_load_delete(client, name, tmp_path):
     assert names(client) == []
     assert save(client, name).json() == {"ok": True}
-    shown = name.replace("%25", "%")
+    shown = name.replace("%25", "%").replace("%2F", "/")
     assert names(client) == [shown]
     assert client_get(client, f"/api/builds/{name}").json() == {**BUILD, "name": shown}        # the name of the address counts, not the body
     files = list((tmp_path / "builds").iterdir())
@@ -255,6 +266,22 @@ def test_export(client, rules_give):
     assert "# GCS Parts Configurator — My quad/5" in r.text and "# Target: ArduCopter 4.6" in r.text
 
 
+def test_export_during_a_simulation_is_for_the_real_aircraft(client, connect, rules_give, simulated, monkeypatch):
+    monkeypatch.setattr(main, "make_plan", lambda *a: (simulated, None))
+    connect(params={**PARAMS, "RC_OPTIONS": 5.0})
+    asked = rules_give(("GPS1_TYPE", 9, None), ("RNGFND1_TYPE", 20, None), ("FLOW_TYPE", 5, None), ("SERVO1_FUNCTION", 34, None), ("RC_OPTIONS", 32, 32))
+    r = post(client, "/api/export", {"name": "x"})
+    assert paramfile.loads(r.text) == {"GPS1_TYPE": 9, "RNGFND1_TYPE": 20, "FLOW_TYPE": 5, "SERVO1_FUNCTION": 34, "RC_OPTIONS": 32}
+    assert asked[-1][2] is None                                         # not the version of the simulator
+    assert by_name(generate(client))["GPS1_TYPE"]["value"] == 1
+
+
+def test_export_keeps_the_bits_of_the_connected_vehicle(client, connect, rules_give):
+    connect(params={**PARAMS, "RC_OPTIONS": 5.0})
+    rules_give(("RC_OPTIONS", 32, 32))
+    assert paramfile.loads(post(client, "/api/export", {"name": "x"}).text) == {"RC_OPTIONS": 37}
+
+
 def test_export_name_cannot_add_parameters(client, rules_give):
     rules_give(("WPNAV_SPEED", 600, None))
     r = post(client, "/api/export", {"name": "x\nMOT_PWM_TYPE,6\r\nFRAME_CLASS,2\u2028ARMING_CHECK,0"})
@@ -315,6 +342,24 @@ def test_protection_off_needs_confirmation_on_does_not(client, name):
     assert [w["key"] for w in r.json()["warnings"]] == (["local_only"] if name == "local_only" else [])
     assert change(client, **{name: False}).status_code == 200                # already off
     assert change(client, **{name: True}).status_code == 200 and SETTINGS.get(name) is True
+
+
+def test_recording_starts_and_stops_with_the_switch(client, connect, monkeypatch, tmp_path):
+    """Also for the connection that is already open: a flight after switching it on was not recorded."""
+    monkeypatch.setattr(telemetry, "TLOG_DIR", tmp_path / "tlogs")
+    assert change(client, record_telemetry=False).status_code == 200 and not RECORDER.status()["on"]
+    assert change(client, record_telemetry=True).status_code == 200 and not RECORDER.status()["on"]            # nothing is connected
+    change(client, record_telemetry=False)
+    connect()
+    try:
+        assert change(client, record_telemetry=True).status_code == 200
+        first = RECORDER.status()
+        assert first["on"] and first["file"]
+        assert change(client, record_telemetry=True).status_code == 200 and RECORDER.status()["file"] == first["file"]        # goes on
+        assert change(client, record_telemetry=False).status_code == 200 and not RECORDER.status()["on"]
+        assert len(list((tmp_path / "tlogs").glob("*.tlog"))) == 1
+    finally:
+        RECORDER.stop()
 
 
 @pytest.mark.parametrize("changes", [{}, {"unknown": True}, {"local_only": 1}, {"max_observers": 0}, {"max_observers": 11}, {"max_observers": True},
@@ -398,6 +443,14 @@ def test_control_is_taken_given_and_released(client):
     assert OPERATORS.holder == B
     assert client.post("/api/operator/release", json={}, headers=seen(client=A)).status_code == 423
     assert client.post("/api/operator/release", json={}, headers=seen(client=B)).json()["free"] is True and OPERATORS.holder is None
+
+
+def test_release_in_flight_asks_first(client, connect):
+    connect()
+    client.post("/api/operator/take", json={}, headers=seen(client=A))
+    VEHICLE.armed = True
+    assert need_confirm(client.post("/api/operator/release", json={}, headers=seen(client=A))) and OPERATORS.holder == A
+    assert client.post("/api/operator/release", json={"confirm": True}, headers=seen(client=A)).status_code == 200 and OPERATORS.holder is None
 
 
 @pytest.mark.parametrize("path,body,code", [("take", {}, 422), ("release", {}, 423), ("give", {"to": "x"}, 423), ("give", {"to": "x" * 21}, 422), ("give", {}, 422),

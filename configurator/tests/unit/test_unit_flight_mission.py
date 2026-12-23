@@ -1,10 +1,13 @@
 """app/flight.py — the mission protocol: upload, download and deletion of the mission, the geofence and the rally points."""
+import random
+
 import pytest
 
-from flight_rig import GCS, M, MissionStore, Rig, item      # before app.flight: selects MAVLink 2
+from flight_rig import GCS, Autopilot, M, MissionStore, Rig, item      # before app.flight: selects MAVLink 2
 from app import safety
-from app.flight import MISSION_COMMANDS, NAV_WITHOUT_POS
-from app.vehicle import VehicleError
+from app.flight import COPTER_ONLY, MISSION_COMMANDS, NAV_WITHOUT_POS, PLANE_FIELDS, PLANE_ONLY
+from app.safety import NUMBERS_XY
+from app.vehicle import SOURCE_COMPONENT, VehicleError
 
 HOME = {"lat": 40.0, "lon": 30.0, "alt": 890.0}
 TYPES = [0, 1, 2]
@@ -97,13 +100,13 @@ def test_home_item_when_home_is_unknown_or_the_mission_is_empty(rig, home, items
     assert (s.items[0][0].x, s.items[0][0].y, s.items[0][0].z) == expected
 
 
-@pytest.mark.parametrize("mt,frame", [(1, 0), (2, 3)])
-def test_fence_and_rally_have_no_home_item_and_their_own_frame(rig, mt, frame):
+@pytest.mark.parametrize("mt,frame,frame2", [(1, 0, 0), (2, 10, 3)])
+def test_fence_and_rally_have_no_home_item_and_their_own_frame(rig, mt, frame, frame2):
     s = MissionStore(rig)
     items = [{"command": 5001, "lat": -1.5, "lon": 2.5, "alt": 15, "p1": 3, "frame": 10}, {"command": 5001, "lat": 3, "lon": -4, "p1": 3}]
     assert rig.f.upload_mission(items, mt) == 2
     assert [(m.command, m.frame, m.x, m.y, m.z, m.param1, m.mission_type) for m in s.items[mt]] == [
-        (5001, frame, -15_000_000, 25_000_000, 15, 3, mt), (5001, frame, 30_000_000, -40_000_000, 0, 3, mt)]
+        (5001, frame, -15_000_000, 25_000_000, 15, 3, mt), (5001, frame2, 30_000_000, -40_000_000, 0, 3, mt)]
     assert {m.mission_type for m in rig.sent} == {mt}
     assert s.items[0] == []
 
@@ -237,6 +240,63 @@ def test_mission_traffic_of_another_ground_station_is_ignored(rig, target):
     assert [m.seq for m in rig.of("MISSION_ITEM_INT")] == [0, 1]
 
 
+@pytest.mark.parametrize("asked", [0, 1, 2])
+def test_a_transfer_that_stops_leaves_a_mission_that_is_not_started(rig, asked):
+    """ArduPilot cuts the old mission at the first message and overwrites it item by item: "Start mission" flew the mixture."""
+    Autopilot(rig, 4, False)
+    fly, n = rig.on_send, [0]
+
+    def dies(m):
+        if m.get_type() == "MISSION_COUNT" and asked and not n[0]:
+            rig.reply("MISSION_REQUEST_INT", target_system=GCS, target_component=SOURCE_COMPONENT, seq=0)
+        elif m.get_type() == "MISSION_ITEM_INT":
+            n[0] += 1
+            if n[0] < asked:
+                rig.reply("MISSION_REQUEST_INT", target_system=GCS, target_component=SOURCE_COMPONENT, seq=n[0])
+        else:
+            fly(m)
+    rig.on_send = dies
+    with pytest.raises(VehicleError, match="mixture"):
+        rig.f.upload_mission(plan(5))
+    assert rig.f.state(False)["mission"]["broken"]
+    rig.sent.clear()
+    with pytest.raises(VehicleError, match="write the mission again"):
+        rig.f.start_mission()
+    assert rig.sent == []
+
+
+@pytest.mark.parametrize("how", ["written", "deleted"])
+def test_after_a_whole_transfer_it_can_be_started_again(rig, how):
+    MissionStore(rig)
+    rig.f.mission_broken = True
+    rig.f.upload_mission(plan(2)) if how == "written" else rig.f.clear_mission()
+    assert not rig.f.state(False)["mission"]["broken"]
+
+
+def test_half_a_mission_is_remembered_after_a_reconnect(rig):
+    """The link that lost the transfer is often the one the operator then closes and opens again; the vehicle still has the mixture."""
+    rig.feed("AUTOPILOT_VERSION", uid=7, uid2=[0] * 18)
+    rig.f.mission_broken = True
+    rig.f.reset()
+    assert rig.f.mission_broken                   # same system ID, the serial number has not come yet
+    rig.feed("AUTOPILOT_VERSION", uid=8, uid2=[0] * 18)
+    assert not rig.f.mission_broken               # another vehicle with this ID
+    rig.f.reset()
+    rig.feed("AUTOPILOT_VERSION", uid=7, uid2=[0] * 18)
+    assert rig.f.mission_broken
+    MissionStore(rig)
+    rig.f.upload_mission(plan(2))
+    rig.f.reset()
+    assert not rig.f.mission_broken
+
+
+def test_a_mission_that_is_refused_at_once_leaves_the_old_one(rig):
+    rig.on_send = lambda m: rig.reply("MISSION_ACK", target_system=GCS, target_component=SOURCE_COMPONENT, type=4)
+    with pytest.raises(VehicleError, match="refused"):
+        rig.f.upload_mission(plan(2))
+    assert not rig.f.state(False)["mission"]["broken"]
+
+
 def test_messages_from_before_the_upload_are_forgotten(rig):
     rig.feed("MISSION_ACK", type=0, target_system=GCS)
     rig.feed(REQ, seq=1, target_system=GCS)
@@ -292,10 +352,25 @@ def test_link_lost_half_way_is_an_error_and_the_count_is_not_repeated(rig):
     assert len(rig.of("MISSION_COUNT")) == 1 and lock_is_free(rig)
 
 
-def test_lost_final_acknowledgement_is_not_success(rig):
-    MissionStore(rig, mute=lambda n, f: n == "MISSION_ACK")
-    with pytest.raises(VehicleError, match="timed out"):
-        rig.f.upload_mission(plan(2))
+def test_lost_final_acknowledgement_does_not_hang(rig):
+    """The vehicle has every item and asks for nothing more. Whether they are right is decided by reading them back (API: "verified")."""
+    s = MissionStore(rig, mute=lambda n, f: n == "MISSION_ACK")
+    start = rig.now
+    assert rig.f.upload_mission(plan(2)) == 2 and len(s.items[0]) == 3 and rig.now - start < 10
+
+
+def test_an_item_that_arrived_twice_does_not_end_the_upload(rig):
+    """ArduPilot answers INVALID_SEQUENCE to it and goes on (seen in SITL over a link that loses 10 % of the packets)."""
+    script(rig, (REQ, {"seq": 0}), ("MISSION_ACK", {"type": 13}), (REQ, {"seq": 1}), (REQ, {"seq": 2}), ("MISSION_ACK", {"type": 0}))
+    assert rig.f.upload_mission(plan(2)) == 2
+
+
+@pytest.mark.parametrize("seed", range(5))
+def test_mission_survives_a_radio_that_loses_a_third(rig, seed):
+    rnd = random.Random(seed)
+    s = MissionStore(rig, drop=lambda m: rnd.random() < 0.3, mute=lambda n, f: rnd.random() < 0.3)
+    assert rig.f.upload_mission(plan(40)) == 40 and len(s.items[0]) == 41
+    assert len(rig.f.download_mission()["items"]) == 40
 
 
 @pytest.mark.parametrize("jump", [3600, -3600])
@@ -371,7 +446,7 @@ def test_count_never_arrives(rig):
     start = rig.now
     with pytest.raises(VehicleError, match="count"):
         rig.f.download_mission()
-    assert len(rig.of("MISSION_REQUEST_LIST")) == 3 and rig.now - start == pytest.approx(6) and lock_is_free(rig)
+    assert len(rig.of("MISSION_REQUEST_LIST")) == 8 and rig.now - start == pytest.approx(8) and lock_is_free(rig)
     assert not rig.of("MISSION_REQUEST_INT", "MISSION_ACK")
 
 
@@ -386,7 +461,7 @@ def test_missing_item_gives_no_partial_mission(rig):
     s.items[0] = [item(i) for i in range(4)]
     with pytest.raises(VehicleError, match="item 2 "):
         rig.f.download_mission()
-    assert [m.seq for m in rig.of("MISSION_REQUEST_INT")] == [0, 1, 2, 2, 2, 2]
+    assert [m.seq for m in rig.of("MISSION_REQUEST_INT")] == [0, 1, *[2] * 10]
     assert s.download_acks == [] and lock_is_free(rig)
 
 
@@ -472,7 +547,11 @@ def test_command_table_matches_the_mavlink_names(cmd):
     name, params, _pos = MISSION_COMMANDS[cmd]
     full = M.enums["MAV_CMD"][cmd].name.removeprefix("MAV_CMD_")
     assert name in (full, full.removeprefix("NAV_")) or (cmd, name) in {(203, "DO_DIGICAM_CONTROL"), (201, "DO_SET_ROI")}
-    assert set(params) <= {"p1", "p2", "p3", "p4"}
+    assert set(params) <= {"p1", "p2", "p3", "p4"} | ({"p5"} if cmd in NUMBERS_XY else set())
+
+
+def test_fields_of_a_plane_belong_to_commands_of_the_list():
+    assert set(PLANE_FIELDS) <= set(MISSION_COMMANDS) and COPTER_ONLY | PLANE_ONLY <= set(MISSION_COMMANDS) and not COPTER_ONLY & PLANE_ONLY
 
 
 def test_commands_without_a_position():

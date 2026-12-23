@@ -92,6 +92,13 @@ def test_airframe_without_a_model_is_refused_not_replaced():
         make_plan(build(vtol_frame=[{"transition": "tilt_all"}]))
 
 
+def test_a_tailsitter_says_that_the_model_does_not_take_off():
+    plan, _r = make_plan(build(vtol_frame=[{"lift_layout": "quad_x", "transition": "tailsitter", "surfaces": "elevon"}]))
+    assert plan.model.startswith("quadplane-copter_tailsitter") and any("does not take off" in n for n in plan.notes)
+    plan, _r = make_plan(build(vtol_frame=[{"lift_layout": "quad_x"}]))
+    assert not any("does not take off" in n for n in plan.notes)
+
+
 def test_quadplane_outputs():
     plan, _r = make_plan(build(vtol_frame=[{"lift_layout": "quad_x"}]))
     assert plan.vehicle == "plane" and plan.model == "quadplane" and not plan.keep_outputs

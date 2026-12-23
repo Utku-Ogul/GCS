@@ -1,6 +1,7 @@
 // Flight screen: which request every button and menu entry sends, and what is asked before.
 import test, { describe, before, beforeEach } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { HOLD } from "./helpers.mjs";
 import { clock, openFly, state, refuse, need, advance, TELEMETRY } from "./leaflet_fly.mjs";
 
@@ -12,6 +13,16 @@ const reset = async (st = state()) => {
   await F.show(st);
   F.server.clear();
 };
+
+describe("emergency buttons", () => {
+  before(async () => { F = await openFly({}); });
+  test("they stay in view while the Actions panel is scrolled", () => {
+    const css = readFileSync(new URL("../../web/fly.css", import.meta.url), "utf8"), box = F.$(".p-actions .act-emergency");
+    assert.equal(box, F.$(".p-actions").firstElementChild);
+    for (const s of ['[data-mode="RTL"]', '[data-mode="LAND"]', '[data-mode="QRTL"]', '[data-mode="QLAND"]', "#btn-arm", "#btn-estop"]) { assert.ok(box.querySelector(s), s); assert.equal(F.$$(s).length, 1, s); }
+    assert.match(css, /\.act-emergency \{ position: sticky; top: 0;/); assert.match(css, /\.wbody > \.p-actions \{ height: auto; min-height: 100%;/);
+  });
+});
 
 describe("action buttons", () => {
   before(async () => { F = await openFly(); F.base = { ...F.server.routes }; });
@@ -131,19 +142,19 @@ describe("action buttons", () => {
     });
   }
 
-  test("change altitude keeps the position and is only possible in Guided", async () => {
+  test("change altitude sends the altitude alone and is only possible in Guided", async () => {
     await F.click("#btn-chg-alt");
     assert.deepEqual(F.server.log, []);
     assert.match(F.toast().text, /only be changed in Guided/);
     await reset(state({ mode: "GUIDED" }));
     F.$("#chg-alt").value = "35";
     await F.click("#btn-chg-alt");
-    assert.deepEqual(F.server.log, [["POST", "/api/flight/goto", { lat: TELEMETRY.lat, lon: TELEMETRY.lon, alt: 35 }]]);
+    assert.deepEqual(F.server.log, [["POST", "/api/flight/altitude", { alt: 35 }]]);
   });
-  test("change speed: DO_CHANGE_SPEED, ground speed, throttle unchanged", async () => {
+  test("change speed sends the speed, the server knows how the vehicle takes it", async () => {
     F.$("#chg-spd").value = "7.5";
     await F.click("#btn-chg-spd");
-    assert.deepEqual(F.server.log, cmd(178, [1, 7.5, -1, 0]));
+    assert.deepEqual(F.server.log, [["POST", "/api/flight/speed", { speed: 7.5 }]]);
   });
   test("set home to the current position asks first", async () => {
     F.dialogs.confirm = false; await F.click("#btn-home-here");
@@ -297,6 +308,17 @@ describe("map menu", () => {
     await pick("roi");
     assert.deepEqual(F.server.log, cmd(195, [0, 0, 0, 0, ...at, 0]));
   });
+  test("point of interest in a mode that does not turn the nose: it says so", async () => {
+    for (const [mode, st, want] of [["LOITER", {}, /only in Guided and Auto/], ["GUIDED", {}, /^ROI set$/], ["LOITER", { autopilot: "ArduPlane" }, /^ROI set$/]]) {
+      await reset(state({ mode, ...st })); await pick("roi"); assert.match(F.toast().text, want);
+    }
+  });
+  test("copied coordinates are confirmed, and shown when the browser refuses", async () => {
+    const got = []; Object.defineProperty(F.window.navigator, "clipboard", { configurable: true, value: { writeText: async (t) => got.push(t) } });
+    await pick("copy"); assert.deepEqual(F.toast(), { text: `Copied: ${got[0]}`, cls: "toast ok" });
+    Object.defineProperty(F.window.navigator, "clipboard", { configurable: true, value: undefined });
+    await pick("copy"); assert.match(F.toast().text, /does not allow copying: \d/);
+  });
   test("set home here asks and keeps the altitude of the present home (MSL)", async () => {
     F.dialogs.confirm = false; await pick("home");
     assert.deepEqual(F.server.log, []);
@@ -358,7 +380,7 @@ describe("units: feet and knots on screen, SI to the vehicle", () => {
     F.$("#chg-spd").value = "10"; await F.click("#btn-chg-spd");
     F.dialogs.prompt = "328.084"; await F.menu(1, 2); await F.click('#ctx [data-a="gotoalt"]');
     const [a, b, c, d] = F.server.sent().map((x) => x.body);
-    near(a.alt, 10); near(b.alt, 30.48); near(c.params[1], 5.1444); near(d.alt, 100);
+    near(a.alt, 10); near(b.alt, 30.48); near(c.speed, 5.1444); near(d.alt, 100);
     assert.match(F.dialogs.prompts[0][0], /ft/);
   });
 });
