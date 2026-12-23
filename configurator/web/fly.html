@@ -4,7 +4,6 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>GCS — Flight</title>
-  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha384-sHL9NAb7lN7rfvG5lfHpm643Xkcjzp4jFvuavGOndn6pjVqS6ny56CAt3nsEVT4H" crossorigin="anonymous">
   <link rel="stylesheet" href="style.css">
   <link rel="stylesheet" href="fly.css">
 </head>
@@ -26,6 +25,7 @@
       <button id="btn-panels" class="ghost">Panels ▾</button>
       <button id="btn-layouts" class="ghost">Layout ▾</button>
       <button id="btn-settings" class="ghost" title="Layout profiles and display settings">⚙ Settings</button>
+      <button id="btn-sound" class="ghost">🔊</button>
     </div>
     <div class="spacer"></div>
     <div class="lang-switch" id="lang" data-no-i18n></div>
@@ -52,7 +52,7 @@
     </div>
   </header>
 
-  <div class="banner-place"><div id="link-banner" class="link-banner" hidden></div></div>
+  <div class="banner-place"><div class="banners"><div id="link-banner" class="link-banner" hidden></div><div id="alarm-strip" class="alarm-strip" role="alert" hidden></div></div></div>
   <main id="ws" class="ws">
     <!-- FLIGHT PLAN layout (like Mission Planner's "Flight Plan"): map + action box on the right + WP table below -->
     <aside id="plan-side" class="plan-side">
@@ -90,7 +90,7 @@
         <div class="survey hidden" id="survey">
           <div class="help">Click the map to draw the corners (right click: delete a corner).</div>
           <label class="row">Line spacing (m) <input id="sv-spacing" type="number" value="20" min="2"></label>
-          <label class="row">Angle (°) <input id="sv-angle" type="number" value="0" min="-180" max="180"></label>
+          <label class="row">Direction of the lines (°, 0 = north) <input id="sv-angle" type="number" value="90" min="-180" max="360"></label>
           <label class="row">Photo spacing (m) <input id="sv-trig" type="number" value="0" min="0"></label>
           <div class="pgrid"><button id="sv-make" class="primary small">Create grid</button><button id="sv-cancel" class="ghost small">Cancel</button></div>
           <div id="sv-info" class="help"></div>
@@ -213,7 +213,7 @@
   <dialog id="settings" class="settings">
     <div class="dlg-body">
       <h3>Settings</h3>
-      <div class="set-tabs"><button data-tab="data">Flight Data</button><button data-tab="plan">Flight Plan</button><button data-tab="units">Units</button><button data-tab="security">Security</button></div>
+      <div class="set-tabs"><button data-tab="data">Flight Data</button><button data-tab="plan">Flight Plan</button><button data-tab="units">Units</button><button data-tab="alarms">Alarms</button><button data-tab="security">Security</button></div>
       <div id="set-body"></div>
       <div class="dlg-actions" id="set-actions"></div>
     </div>
@@ -252,17 +252,21 @@
       <div class="help">Double-click a box to change the value it shows.</div></div>
 
     <div data-panel="actions" data-title="Actions" class="p-actions">
+      <div class="act-emergency"><!-- stays visible while the panel is scrolled, however small it is -->
+        <div class="act-grid">
+          <button data-mode="QRTL" class="warn" hidden>QRTL</button><button data-mode="QLAND" class="warn" hidden>QLand</button>
+          <button data-mode="RTL" class="warn">RTL</button><button data-mode="LAND" class="warn">Land</button><button data-mode="SMART_RTL" class="warn">Smart RTL</button>
+        </div>
+        <div class="act-grid two"><button id="btn-arm" class="primary">ARM</button>
+          <button id="btn-estop" title="Forced disarm: the motors stop even in the air">EMERGENCY STOP</button></div>
+      </div>
       <div class="act-row"><select id="mode-select"></select><button id="btn-mode">Set mode</button></div>
       <div class="act-grid">
         <button data-mode="LOITER">Loiter</button><button data-mode="ALT_HOLD">Alt Hold</button><button data-mode="POSHOLD">PosHold</button>
         <button data-mode="GUIDED">Guided</button><button data-mode="AUTO">Auto</button><button data-mode="BRAKE">Brake</button>
         <button data-mode="QLOITER" hidden>QLoiter</button><button data-mode="QHOVER" hidden>QHover</button>
-        <button data-mode="QRTL" class="warn" hidden>QRTL</button><button data-mode="QLAND" class="warn" hidden>QLand</button>
-        <button data-mode="RTL" class="warn">RTL</button><button data-mode="LAND" class="warn">Land</button><button data-mode="SMART_RTL" class="warn">Smart RTL</button>
       </div>
       <div class="act-row">
-        <button id="btn-arm" class="primary">ARM</button>
-        <button id="btn-estop" title="Forced disarm: the motors stop even in the air">EMERGENCY STOP</button>
         <label class="inline">Takeoff <input id="to-alt" data-u="alt" type="number" value="10" min="1"> <span data-ul="alt">m</span></label>
         <button id="btn-takeoff">Take off</button>
       </div>
@@ -325,7 +329,7 @@
         <button data-cal="gyro">Gyro</button><button data-cal="baro">Barometer</button>
         <button data-cal="level">Level (accel trim)</button><button data-cal="accel">Accelerometer (6 sides)</button>
         <button data-cal="compass">Start compass</button><button data-cal="compass-cancel" class="ghost">Cancel compass</button>
-        <button data-cal="compass-accept" class="ghost">Accept compass</button><button data-cal="esc" class="ghost">RC/ESC (info)</button>
+        <button data-cal="esc" class="ghost">RC/ESC (info)</button>
       </div>
       <div class="accel-pos hidden" id="accel-pos">
         <div class="help">Place the vehicle in the requested position and press the matching button:</div>
@@ -340,7 +344,6 @@
 
   </div>
 
-  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha384-cxOPjt7s7Iz04uaHJceBmS+qpjv2JkIHNVcuOrM+YHwZOmJGBXI00mdUXEq65HTH" crossorigin="anonymous"></script>
   <script src="fly.js" type="module"></script>
 </body>
 </html>

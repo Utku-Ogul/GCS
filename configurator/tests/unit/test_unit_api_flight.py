@@ -23,7 +23,7 @@ def raw(c, path, text, headers=None):
 
 # ------------------------------------------------------------------ general commands: allow list
 ALLOWED = [(178, [1, 12, -1]), (181, [0, 1]), (183, [9, 1500]), (195, [0, 0, 0, 0, 40.5, 30.25, 10]), (197, []), (203, [0, 0, 0, 0, 1]),
-           (205, [-45, 0, 90, 0, 0, 0, 2]), (2000, [0, 0, 1]), (2001, []), (2500, [0, 1]), (2501, []), (241, [1]), (42424, [0, 1, 1]), (42425, []),
+           (205, [-45, 0, 90, 0, 0, 0, 2]), (2000, [0, 0, 1]), (2001, []), (2500, [0, 1]), (2501, []), (241, [1]), (42424, [0, 1, 1]),
            (42426, []), (42429, [3]), (246, [1]), (511, [30, 100000]), (512, [148]), (520, [1])]
 
 
@@ -117,7 +117,7 @@ def test_command_without_an_answer(client, connect):
     before = v.clock.now
     r = post(client, F + "command", {"command": 178, "params": [1, 5]})
     assert r.status_code == 409 and "no answer" in r.json()["detail"]
-    assert len(v.sent) == 1 and 1 <= v.clock.now - before <= 10
+    assert {m.command for m in v.sent} == {178} and 1 <= v.clock.now - before <= 10
 
 
 def test_old_answer_does_not_confirm_a_new_command(client, connect):
@@ -141,8 +141,14 @@ def test_in_progress_is_not_reported_as_done(client, connect):
     assert post(client, F + "command", {"command": 42424, "params": [0, 1]}).json()["result"] == "in_progress"
 
 
+def test_accepting_a_compass_calibration_needs_one(client, connect):
+    v = connect()
+    r = post(client, F + "command", {"command": 42425, "params": []})
+    assert r.status_code == 409 and "no compass was calibrated" in r.json()["detail"] and v.commands(42425) == []
+
+
 # ---- maintenance commands
-@pytest.mark.parametrize("cmd,params", [(241, [1]), (241, [0, 0, 1]), (241, [0, 0, 0, 0, 1]), (241, [0, 0, 0, 0, 2]), (42424, [0, 1, 1]), (42425, []),
+@pytest.mark.parametrize("cmd,params", [(241, [1]), (241, [0, 0, 1]), (241, [0, 0, 0, 0, 1]), (241, [0, 0, 0, 0, 2]), (42424, [0, 1, 1]),
                                         (42426, []), (42429, [1]), (246, [1])])
 class TestMaintenance:
     @pytest.mark.parametrize("confirm", [False, True])
@@ -203,8 +209,8 @@ def test_home_far_from_the_vehicle(client, connect, metres, ask):
     assert len(v.sent) == (0 if ask else 1)
     if ask:
         assert post(client, F + "command", home_cmd(lat, 30.0, confirm=True)).status_code == 200
-    a = args(v.sent[0])
-    assert a[0] == 0 and a[4] == pytest.approx(lat, abs=1e-5) and a[5] == pytest.approx(30.0, abs=1e-5) and a[6] == 938
+    m = v.sent[0]
+    assert (m.get_type(), m.command, m.param1, m.x, m.y, m.z, m.frame) == ("COMMAND_INT", 179, 0, round(lat * 1e7), 300000000, 938, 0)     # exact, above sea
 
 
 @pytest.mark.parametrize("lat,lon", [(91, 30), (-91, 30), (40, 181), (40, -181), (0, 0)])
@@ -242,7 +248,7 @@ def test_stale_view_refused(client, connect, path, body):
 
 @pytest.mark.parametrize("path,body", GUARDED, ids=lambda x: str(x))
 def test_view_of_2500_ms_is_still_fresh(client, connect, path, body):
-    v = connect()
+    v = connect(armed=path == "goto", alt=20 if path == "goto" else 0)
     assert post(client, F + path, body, seen("LOITER", 2500)).status_code == 200 and v.sent
 
 
@@ -423,7 +429,7 @@ def test_takeoff_in_the_air_does_not_end_the_rtl(client, connect, mode):
 def test_takeoff_stops_at_the_first_failure(client, connect, cmd, sent, result):
     v = connect()
     v.results[cmd] = result
-    assert post(client, F + "takeoff", {"alt": 10}).status_code == 409 and [m.command for m in v.sent] == sent
+    assert post(client, F + "takeoff", {"alt": 10}).status_code == 409 and list(dict.fromkeys(m.command for m in v.sent)) == sent
 
 
 FENCE = {**PARAMS, "FENCE_ENABLE": 1.0, "FENCE_TYPE": 7.0, "FENCE_ALT_MAX": 60.0}
@@ -440,6 +446,30 @@ def test_takeoff_altitude_limit(client, connect, params, alt, ask):
         assert need_confirm(r) and v.sent == []
         r = post(client, F + "takeoff", {"alt": alt, "confirm": True})
     assert r.status_code == 200 and args(v.commands(22)[0])[6] == pytest.approx(alt)
+
+
+@pytest.mark.parametrize("above_sea,alt,ask", [(40, 39, False), (40, 41, True), (-5, 2, True)])
+def test_altitude_limit_that_is_counted_from_sea_level(client, connect, above_sea, alt, ask):
+    """AC_Fence.cpp: FENCE_ALT_MAX_TP 0 = above sea level. 60 m above home was no question although the vehicle turned round at 40 m."""
+    v = connect(params=PARAMS)
+    v.beat()
+    home = main.FLIGHT.home["alt"]
+    VEHICLE.params.update(FENCE_ENABLE=1.0, FENCE_TYPE=1.0, FENCE_ALT_MAX_TP=0.0, FENCE_ALT_MAX=home + above_sea if home + above_sea > 0 else 1.0)
+    assert bool(need_confirm(post(client, F + "takeoff", {"alt": alt}))) is ask
+
+
+@pytest.mark.parametrize("path,body", [("arm", {"arm": True}), ("takeoff", {"alt": 10}), ("mission/start", {})])
+def test_arming_with_an_incomplete_parameter_list_is_asked(client, connect, path, body):
+    v = connect()
+    VEHICLE.param_count += 1
+    assert need_confirm(post(client, F + path, body)) and v.sent == []
+    assert post(client, F + path, {**body, "confirm": True}).status_code == 200 and v.commands(400)
+
+
+def test_disarming_with_an_incomplete_parameter_list_is_not_asked(client, connect):
+    v = connect(armed=True)
+    VEHICLE.param_count += 1
+    assert post(client, F + "arm", {"arm": False}).status_code == 200 and v.commands(400)
 
 
 @pytest.mark.parametrize("alt", ["0", "0.99", "-10", "NaN", "Infinity", "-Infinity"])
@@ -461,26 +491,63 @@ def test_takeoff_waits_for_the_parameters(client, connect):
     assert refusal(r, 409) and LOADING in r.text and v.sent == []
 
 
+# ------------------------------------------------------------------ speed
+AIRSPEEDS = {**PARAMS, "AIRSPEED_MIN": 12.0, "AIRSPEED_MAX": 25.0}
+
+
+@pytest.mark.parametrize("speed,ok", [(12, True), (25, True), (11.9, False), (25.1, False), (0, False), (-3, False)])
+def test_airspeed_limits_of_a_plane(client, connect, speed, ok):
+    v = connect(params=AIRSPEEDS, type_=1, mode="GUIDED", armed=True, alt=50)
+    r = post(client, F + "speed", {"speed": speed})
+    assert r.status_code == (200 if ok else 422) and len(v.sent) == ok
+    if ok:
+        assert args(v.sent[0])[:3] == [0, speed, -1]
+    elif speed > 0:
+        assert "between 12 and 25 m/s" in r.text
+
+
+def test_speed_of_a_copter(client, connect):
+    v = connect(mode="GUIDED", armed=True, alt=20)
+    assert post(client, F + "speed", {"speed": 3.5}).status_code == 200
+    assert (v.sent[0].command, args(v.sent[0])[:3]) == (178, [1, 3.5, -1])
+
+
+# ------------------------------------------------------------------ home at the place of the vehicle
+def test_home_here(client, connect):
+    v = connect(mode="LOITER", armed=True, alt=15)
+    v.flying = True
+    v.beat()
+    assert post(client, F + "command", {"command": 179, "params": [1]}).status_code == 200
+    m = v.sent[0]
+    assert (m.get_type(), m.param1, m.x, m.y, m.z, m.frame) == ("COMMAND_INT", 0, 400000000, 300000000, 938, 0)       # the altitude of home, not of the vehicle
+
+
 # ------------------------------------------------------------------ fly to a point
 @pytest.mark.parametrize("lat,lon,alt", [(40.0012345, 30.0023456, 25.5), (39.9987654, 29.9987654, 1), (40.0, 30.0, 100)])
 @pytest.mark.parametrize("sign_lat,sign_lon", [(1, 1), (-1, 1), (1, -1), (-1, -1)])
 def test_goto_message(client, connect, lat, lon, alt, sign_lat, sign_lon):
-    v = connect(mode="GUIDED", armed=True, pos=(sign_lat * 40.0, sign_lon * 30.0))
+    v = connect(mode="GUIDED", armed=True, pos=(sign_lat * 40.0, sign_lon * 30.0), alt=20)
     lat, lon = lat * sign_lat, lon * sign_lon
     assert post(client, F + "goto", {"lat": lat, "lon": lon, "alt": alt}).status_code == 200
     assert len(v.sent) == 1
     m = v.sent[0]
-    assert m.get_type() == "SET_POSITION_TARGET_GLOBAL_INT" and (m.target_system, m.target_component) == (1, 1)
-    assert m.coordinate_frame == 6                                          # MAV_FRAME_GLOBAL_RELATIVE_ALT_INT: above home, not above sea
-    assert abs(m.lat_int - lat * 1e7) <= 1 and abs(m.lon_int - lon * 1e7) <= 1 and m.alt == alt
-    assert m.type_mask & 0b111 == 0 and m.type_mask & 0b110111111000 == 0b110111111000        # position used, everything else ignored
-    assert (m.vx, m.vy, m.vz, m.afx, m.afy, m.afz, m.yaw, m.yaw_rate) == (0,) * 8
+    assert (m.get_type(), m.command, m.target_system, m.target_component) == ("COMMAND_INT", 192, 1, 1)
+    assert m.frame == 6                                                     # MAV_FRAME_GLOBAL_RELATIVE_ALT_INT: above home, not above sea
+    assert abs(m.x - lat * 1e7) <= 1 and abs(m.y - lon * 1e7) <= 1 and m.z == alt
+
+
+def test_goto_that_the_vehicle_refuses(client, connect):
+    """With FENCE_AUTOENABLE the fence is on although FENCE_ENABLE is 0, and a polygon is not known here at all."""
+    v = connect(mode="GUIDED", armed=True, alt=20)
+    v.results[192] = 4
+    r = post(client, F + "goto", {"lat": 40.001, "lon": 30, "alt": 20})
+    assert r.status_code == 409 and "refused" in r.json()["detail"] and FLIGHT.state(False)["aim_alt"] is None
 
 
 def test_goto_switches_to_guided_first(client, connect):
-    v = connect(mode="LOITER", armed=True)
+    v = connect(mode="LOITER", armed=True, alt=20)
     assert post(client, F + "goto", {"lat": 40.001, "lon": 30, "alt": 20}).status_code == 200
-    assert [m.get_type() for m in v.sent] == ["COMMAND_LONG", "SET_POSITION_TARGET_GLOBAL_INT"] and args(v.sent[0])[:2] == [1, 4]
+    assert [m.get_type() for m in v.sent] == ["COMMAND_LONG", "COMMAND_INT"] and args(v.sent[0])[:2] == [1, 4]
 
 
 @pytest.mark.parametrize("result", [4, None])
@@ -488,13 +555,13 @@ def test_goto_without_guided_mode(client, connect, result):
     v = connect(mode="LOITER", armed=True)
     v.results[176] = result
     assert post(client, F + "goto", {"lat": 40.001, "lon": 30, "alt": 20}).status_code == 409
-    assert v.got("SET_POSITION_TARGET_GLOBAL_INT") == []
+    assert v.got("COMMAND_INT") == []
 
 
 @pytest.mark.parametrize("metres,ask", [(999, False), (1001, True), (8000, True)])
 @pytest.mark.parametrize("direction", ["north", "south", "east", "west"])
 def test_goto_distance(client, connect, metres, ask, direction):
-    v = connect(mode="GUIDED", armed=True)
+    v = connect(mode="GUIDED", armed=True, alt=20)
     d = metres * M_LAT * (1 if direction in ("north", "east") else -1)
     lat, lon = (40 + d, 30) if direction in ("north", "south") else (40, 30 + d / math.cos(math.radians(40)))
     body = {"lat": lat, "lon": lon, "alt": 20}
@@ -608,7 +675,7 @@ def test_flight_state(client, connect):
     assert (st["connected"], st["armed"], st["mode"], st["autopilot"], st["firmware"]) == (True, True, "AUTO", "ArduCopter", "4.6.3")
     assert (st["telemetry"]["lat"], st["telemetry"]["lon"], st["telemetry"]["alt"], st["telemetry"]["home_dist"]) == (*HOME, 30, 0)
     assert st["link_age_s"] == 1.5 and st["params_complete"] is True and st["operator_present"] is True and st["heartbeat_suspended"] is False
-    assert set(st["modes"]) == set(MODES) and v.sent == []
+    assert set(st["modes"]) == set(MODES) - {"POSITION", "OF_LOITER", "RATE_ACRO", "AUTOROTATE"} and v.sent == []       # ArduPilot: "No such mode"
 
 
 def test_flight_state_of_a_silent_vehicle(client, connect):
@@ -633,11 +700,24 @@ def test_no_heartbeat_warning_without_a_vehicle(client, monkeypatch):
 @pytest.mark.parametrize("params,want", [
     ({}, None), ({"FS_GCS_ENABLE": 0.0, "SYSID_MYGCS": 254.0}, (False, 254, True)), ({"FS_GCS_ENABLE": 1.0, "SYSID_MYGCS": 255.0}, (True, 255, False)),
     ({"FS_GCS_ENABLE": 1.0, "SYSID_MYGCS": 254.0}, (True, 254, True)), ({"FS_GCS_ENABLE": 5.0, "MAV_GCS_SYSID": 254.0}, (True, 254, True)),
-    ({"FS_GCS_ENABL": 1.0, "SYSID_MYGCS": 254.0}, (True, 254, True)), ({"FS_GCS_ENABLE": 1.0}, (True, None, False))])
+    ({"FS_GCS_ENABL": 1.0, "SYSID_MYGCS": 254.0}, (True, 254, True)), ({"FS_GCS_ENABLE": 1.0}, (True, None, False)),
+    ({"FS_GCS_ENABLE": 1.0, "MAV_GCS_SYSID": 250.0, "MAV_GCS_SYSID_HI": 255.0}, (True, 250, True, 255)),
+    ({"FS_GCS_ENABLE": 1.0, "MAV_GCS_SYSID": 250.0, "MAV_GCS_SYSID_HI": 254.0}, (True, 250, True, 254)),
+    ({"FS_GCS_ENABLE": 1.0, "MAV_GCS_SYSID": 250.0, "MAV_GCS_SYSID_HI": 253.0}, (True, 250, False, 253)),
+    ({"FS_GCS_ENABLE": 1.0, "MAV_GCS_SYSID": 255.0, "MAV_GCS_SYSID_HI": 254.0}, (True, 255, False)),       # below the first: no range
+    ({"FS_GCS_ENABLE": 1.0, "MAV_GCS_SYSID": 254.0, "MAV_GCS_SYSID_HI": 0.0}, (True, 254, True))])
 def test_gcs_failsafe_watches_this_ground_station(client, connect, params, want):
     connect(params={"X": 1.0, **params})
     got = flight(client)["gcs_failsafe"]
-    assert got == (None if want is None else {"enabled": want[0], "watched_sysid": want[1], "watches_us": want[2], "our_sysid": 254})
+    assert got == (None if want is None else {"enabled": want[0], "watched_sysid": want[1], "watches_us": want[2], "our_sysid": 254,
+                                              "watched_last": want[3] if len(want) > 3 else want[1] or 0})
+
+
+def test_flight_state_names_the_vehicle_and_the_others(client, connect, monkeypatch):
+    connect()
+    monkeypatch.setattr(VEHICLE, "other_vehicles", {3: VEHICLE.last_heartbeat, 2: VEHICLE.last_heartbeat})
+    st = flight(client)
+    assert (st["system_id"], st["other_vehicles"]) == (1, [2, 3])
 
 
 @pytest.mark.parametrize("change", ["loading", "missing", "none"])

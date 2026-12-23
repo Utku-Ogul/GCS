@@ -133,6 +133,16 @@ describe("vehicle state", () => {
   });
 });
 
+describe("disconnecting an armed vehicle", () => {
+  const cut = () => F.server.sent("/api/vehicle/disconnect").length;
+  test("asks first", async () => {
+    await open({ veh: VEH({ armed: true }), routes: { "POST /api/vehicle/disconnect": {} } }); await F.click("#btn-connect");
+    assert.deepEqual([dlg().open, cut()], [true, 0]); assert.match(dlg().text, /ARMED.*Disconnect\?/); await press("Cancel"); assert.equal(cut(), 0);
+    await F.click("#btn-connect"); await press("Disconnect"); assert.equal(cut(), 1);
+  });
+  for (const [name, v] of [["disarmed", {}], ["simulated", { armed: true, simulated: true }], ["a dead link", { armed: true, connected: false }]]) test(`no question: ${name}`, async () => { await open({ veh: VEH(v), routes: { "POST /api/vehicle/disconnect": {} } }); await F.click("#btn-connect"); assert.deepEqual([dlg().open, cut()], [false, 1]); });
+});
+
 describe("writing to the vehicle", () => {
   const start = async () => { await go(8); await F.click("#btn-write"); };
   test("asks, writes exactly the differing parameters, shows the backup", async () => {
@@ -147,6 +157,14 @@ describe("writing to the vehicle", () => {
     assert.match(dlg().text, /ESC too weak/); await press("Go back"); assert.deepEqual([writes(), dlg().open], [[], false]);
     await F.click("#btn-write"); await press("Continue anyway"); assert.equal(dlg().title, "Write to the vehicle?"); assert.deepEqual(writes(), []); await press("Write"); assert.equal(writes().length, 1);
   });
+  const settled = () => new Promise((r) => setImmediate(() => setImmediate(r)));
+  test("each dialog stays open until it is answered", async () => {
+    await open({ result: RESULT({ alerts: [{ level: "critical", step: "esc", msg: "ESC too weak" }] }), routes: { "POST /api/vehicle/write": JOB({ results: [{ name: "A", status: "failed", old: 1, new: null, error: "refused" }] }) } }); await start();
+    await press("Continue anyway"); await settled(); assert.deepEqual([dlg().open, dlg().title], [true, "Write to the vehicle?"]);
+    await press("Write"); await flush(); await settled(); assert.equal(writes().length, 1); assert.deepEqual([dlg().open, dlg().title], [true, "Writing finished"]); assert.match(dlg().text, /refused/);
+    F.$("#dlg").close(); await settled(); await press("Close"); assert.equal(dlg().open, false);
+  });
+  test("Escape answers with nothing", async () => { await open(); await start(); F.$("#dlg").close(); await settled(); await flush(); assert.deepEqual([writes(), dlg().open], [[], false]); await F.click("#btn-write"); assert.equal(dlg().title, "Write to the vehicle?"); });
   test("refused start", async () => { await open({ routes: { "POST /api/vehicle/write": () => refuse(409, "The vehicle is ARMED") } }); await start(); await press("Write"); assert.deepEqual(dlg(), { open: true, title: "Writing could not be started", text: "The vehicle is ARMED" }); });
   test("progress until the end", async () => {
     const steps = [JOB({ state: "running", done: 1 }), JOB()]; await open({ routes: { "POST /api/vehicle/write": JOB({ state: "running", done: 0 }), "GET /api/vehicle/jobs/j": () => steps.shift() } }); await start(); await press("Write");
@@ -185,6 +203,15 @@ describe("builds and export", () => {
   test("a name is needed; the name is encoded", async () => { await F.click("#btn-save"); assert.equal(dlg().title, "A build name is required"); assert.equal(F.server.sent().length, 0); await F.set("#build-name", "X/1 \u00fc", "input"); await F.click("#btn-save"); const c = F.server.sent().find((x) => x.method === "PUT"); assert.equal(c.path, `/api/builds/${encodeURIComponent("X/1 \u00fc")}`); assert.equal(c.body.name, "X/1 \u00fc"); });
   test("names are text", () => { assert.equal(F.$("#build-list b"), null); assert.deepEqual(F.$$("#build-list option").map((o) => o.value), ["", "one", "<b>two</b>"]); });
   test("load: old single-part format, options, firmware", async () => { F.server.routes["GET /api/builds/one"] = { name: "one", firmware: "4.5.7", components: { frame: { size: 77, cls: 1 }, gps: null }, options: { fence: false } }; F.veh = VEH({ connected: false }); await advance(1500); await F.set("#build-list", "one"); await advance(200); const b = F.server.sent("/api/generate").at(-1).body; assert.deepEqual(b, { name: "one", firmware: "4.5.7", components: { frame: [{ size: 77, cls: 1 }], gps: [] }, options: { fence: false } }); });
+  test("delete: asks, deletes, and what is on the screen counts as not saved", async () => {
+    await F.click("#btn-delete"); assert.equal(dlg().title, "Could not delete"); assert.equal(F.server.sent().length, 0);
+    F.server.routes["GET /api/builds/one"] = { name: "one", firmware: null, components: { frame: [{ size: 77, cls: 1 }] }, options: {} };
+    F.server.routes["DELETE /api/builds/one"] = { ok: true };
+    await F.set("#build-list", "one"); F.dialogs.confirm = false; await F.click("#btn-delete"); assert.equal(F.server.sent("/api/builds/one").length, 0);
+    F.dialogs.confirm = true; F.dialogs.asked.length = 0; await F.click("#btn-delete");
+    assert.match(F.dialogs.asked[0], /'one'\? This cannot be undone/); assert.equal(F.server.sent("/api/builds/one").length, 1);
+    F.dialogs.asked.length = 0; await F.click("#btn-new"); assert.equal(F.dialogs.asked.length, 1, "not saved any more");
+  });
   test("load and save errors", async () => { F.server.routes["GET /api/builds/one"] = () => refuse(404, "gone"); await F.set("#build-list", "one"); assert.deepEqual([dlg().title, dlg().text], ["Could not load", "gone"]); F.server.routes["PUT /api/builds/z"] = () => refuse(500, "disk"); await F.set("#build-name", "z", "input"); await F.click("#btn-save"); assert.equal(dlg().title, "Could not save"); });
   test("export: safe file name", async () => { F.server.routes["POST /api/export"] = () => reply("A 1\n", { type: "text/plain" }); await F.set("#build-name", "../X 1/\u00fc", "input"); await F.click("#btn-export"); assert.equal(F.downloads[0].name, ".._X_1_.param"); assert.equal(await F.downloads[0].blob.text(), "A 1\n"); F.server.routes["POST /api/export"] = () => refuse(422, "bad"); await F.click("#btn-export"); assert.equal(dlg().title, "Could not export"); });
   test("new: example build, step 1", async () => { await go(1); await F.set("#f-frame-0-size", "1"); await F.click("#btn-new"); await advance(200); const b = F.server.sent("/api/generate").at(-1).body; assert.deepEqual([b.name, b.components.frame[0].size, b.components.esc[0]._preset, b.components.vtol_frame], ["", 500, "e1", []]); assert.match(F.text("#step-head"), /Step 1/); });

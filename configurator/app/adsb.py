@@ -9,17 +9,12 @@ import math
 import threading
 import time
 
+from .safety import distance_m
 from .settings import SETTINGS
 
 STALE_S, REMOVE_S, MAX_AIRCRAFT = 10.0, 30.0, 200
 WARN_M, CRITICAL_M, VERTICAL_M, HYSTERESIS = 2000.0, 500.0, 300.0, 1.1
 COORDS, ALTITUDE, HEADING, VELOCITY, CALLSIGN, SQUAWK, SIMULATED, VERTICAL = 1, 2, 4, 8, 16, 32, 64, 128
-
-
-def distance(lat1, lon1, lat2, lon2) -> float:
-    p1, p2 = math.radians(lat1), math.radians(lat2)
-    a = math.sin((p2 - p1) / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(math.radians(lon2 - lon1) / 2) ** 2
-    return 2 * 6371000 * math.asin(min(1.0, math.sqrt(a)))
 
 
 class Traffic:
@@ -67,7 +62,7 @@ class Traffic:
 
     @staticmethod
     def _distance(a: dict, lat, lon) -> float:
-        return math.inf if a["lat"] is None or lat is None or lon is None else distance(lat, lon, a["lat"], a["lon"])
+        return math.inf if a["lat"] is None or lat is None or lon is None else distance_m(lat, lon, a["lat"], a["lon"])
 
     @staticmethod
     def _alert(a: dict, d: float, own_alt: float | None, stale: bool) -> str | None:

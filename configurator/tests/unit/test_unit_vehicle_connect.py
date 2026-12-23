@@ -6,6 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from app.link import SOURCE_COMPONENT
 from app import link, safety, vehicle as vmod
 from app.settings import SETTINGS
 from app.vehicle import VehicleError
@@ -18,7 +19,7 @@ class FakeLink:
     """Like a pymavlink connection: a real MAVLink encoder; `feed` puts messages into the receive queue."""
 
     def __init__(self, *msgs, version=(4, 7, 1)):
-        self.out, self.q, self.closed, self.signing = Out(), queue.Queue(), 0, None
+        self.out, self.q, self.closed, self.signing, self.fits = Out(), queue.Queue(), 0, None, True      # fits: the stored key is right
         self.mav = M.MAVLink(self.out, srcSystem=link.SOURCE_SYSTEM, srcComponent=link.SOURCE_COMPONENT)
         self.version = version
         self.feed(*msgs)
@@ -42,6 +43,7 @@ class FakeLink:
 
     def setup_signing(self, key, **kw):
         self.signing = (key, kw)
+        self.mav.signing.goodsig_count += self.fits
 
     def close(self):
         self.closed += 1
@@ -110,7 +112,7 @@ def test_our_identity_on_the_link(rig):
     """FS_GCS reacts to the heartbeat of MAV_GCS_SYSID only: the system ID of our packets matters."""
     c = FakeLink(hb())
     rig(c).connect("x", timeout=3)
-    assert {(m.get_srcSystem(), m.get_srcComponent()) for m in c.sent()} == {(254, 190)}
+    assert {(m.get_srcSystem(), m.get_srcComponent()) for m in c.sent()} == {(254, SOURCE_COMPONENT)}
 
 
 @pytest.mark.parametrize("noise", [
@@ -334,6 +336,31 @@ def test_stored_key_is_used_for_its_own_vehicle(rig, stored, active):
     assert (c.signing[0] == KEY and c.signing[1]["sign_outgoing"] is True) if active else c.signing is None
 
 
+@pytest.mark.parametrize("unsigned", [True, False])
+def test_stored_key_that_does_not_fit_is_named_and_can_be_removed(rig, monkeypatch, unsigned):
+    """Every autopilot has ID 1 at first: a second drone meets the key of the first one. Connecting must not just run into a timeout."""
+    vmod.save_signing_keys({"1": KEY.hex(), "7": KEY.hex()})
+    vmod.set_label(1, "Survey")
+    a, b = FakeLink(hb()), FakeLink(hb())
+    a.fits = False
+    v = rig(a, b)
+    check = v._check_key
+
+    def soon(mine):
+        if unsigned:
+            v._allow_unsigned(a.mav, M.MAVLINK_MSG_ID_HEARTBEAT)
+        check(mine, 0.05)
+    monkeypatch.setattr(v, "_check_key", soon)
+    with pytest.raises(VehicleError, match="does not sign.*Settings > Security" if unsigned else "ID 1 does not fit.*Settings > Security"):
+        v.connect("x", timeout=3)
+    assert v.conn is None and a.closed and vmod.load_signing_keys()["1"], "nothing is removed without being asked"
+    assert v.stored_keys() == [{"system": 1, "label": "Survey"}, {"system": 7, "label": ""}]
+    v.forget_key(1)
+    assert v.stored_keys() == [{"system": 7, "label": ""}]
+    v.connect("x", timeout=3)
+    assert v.connected and not v.signing_active and b.signing is None
+
+
 @pytest.mark.parametrize("key", ["zz" * 32, "abc", "00 11 x"])
 def test_damaged_key_gives_a_clear_error(rig, key):
     vmod.save_signing_keys({"1": key})
@@ -422,7 +449,7 @@ def test_heartbeat_content_and_rate(beat):
     assert pauses == [1.0] * 3 and len(c.sent()) == 3
     m = c.sent()[0]
     assert (m.type, m.autopilot, m.base_mode, m.custom_mode, m.system_status) == (M.MAV_TYPE_GCS, M.MAV_AUTOPILOT_INVALID, 0, 0, 0)
-    assert (m.get_srcSystem(), m.get_srcComponent()) == (254, 190)
+    assert (m.get_srcSystem(), m.get_srcComponent()) == (254, SOURCE_COMPONENT)
 
 
 def test_no_heartbeat_without_an_operator(beat):

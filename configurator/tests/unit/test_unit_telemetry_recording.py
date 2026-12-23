@@ -492,7 +492,8 @@ def test_long_damage_after_a_good_record_is_survived():
 
 @pytest.mark.parametrize("at,want", [
     ([0, 1, 2], [0, 1, 2]), ([0, 0, 0], [0, 0, 0]), ([5, 3, 4, 6], [0, 0, 1, 3]), ([10, 9, 8], [0, 0, 0]),
-    ([0, 0.000001], [0, 0.000001]), ([0, 3600 * 5], [0, 18000])])
+    ([0, 0.000001], [0, 0.000001]), ([0, 60], [0, 60]),
+    ([0, 1, 3600 * 72, 3600 * 72 + 1], [0, 1, 61, 62]), ([0, 1, 10 ** 9, 2, 3], [0, 1, 61, 61, 62])])          # the clock was set; one damaged time stamp
 def test_time_never_runs_backwards(at, want):
     assert times(b"".join(rec(t, hud(i)) for i, t in enumerate(at))) == want
 

@@ -1,5 +1,5 @@
 // Mission editor: stored plan, table, map, toolbar, keyboard, context menu.
-import test from "node:test";
+import test, { describe } from "node:test";
 import assert from "node:assert/strict";
 import { planPage, item, rtl, jump, haversine } from "./leaflet_plan.mjs";
 const tick = async () => { for (let i = 0; i < 4; i++) await new Promise((r) => setImmediate(r)); };
@@ -31,6 +31,25 @@ test("stored point without an altitude is not sent as a point at 0 m", async () 
   const t = await planPage([noAlt], { routes: { "POST /api/flight/mission": { ok: true, result: 1, verified: true, warnings: [] } } });
   const sent = await t.write();
   assert.ok(!sent || sent.every((i) => Number.isFinite(i.alt)), JSON.stringify(sent));
+});
+const other = (t, items) => {          // the other window of this browser stores its plan
+  t.window.localStorage.setItem("gcs-plan", JSON.stringify(items));
+  t.window.dispatchEvent(new t.window.StorageEvent("storage", { key: "gcs-plan" }));
+};
+test("two windows: the selection stays on its point", async () => {
+  const t = await planPage([A, B, C]); t.select(1);
+  other(t, [item(39.9, 32.7), A, B, C]); assert.deepEqual(t.selected(), [2]);
+  other(t, [A, { ...B, alt: 99 }, C]); assert.deepEqual(t.selected(), [], "deleted and changed there: it is not known which one it is");
+  t.select(1); other(t, [A, { ...B, alt: 50 }, C]); assert.deepEqual(t.selected(), [1], "only changed");
+  assert.deepEqual(t.errors(), []);
+});
+test("two windows: what was being typed is lost, and that is said", async () => {
+  const t = await planPage([A, B]); const box = t.cell(0, "alt"); box.focus(); box.value = "77";
+  other(t, [A, B, C]); assert.match(t.errors()[0], /changed in the other window/);
+});
+test("home that moves only in longitude is drawn again", async () => {
+  const t = await planPage([A], { st: st() }), from = () => t.layers("polyline").find((l) => l.at.length && !l.opts.dashArray).at[0];
+  t.plan.onTelemetry(); t.S.st = st({ home: { ...HOME, lon: 32.9 } }); t.plan.onTelemetry(); assert.deepEqual(from(), [HOME.lat, 32.9]);
 });
 test("a full browser storage is reported to the operator", async () => {
   const t = await planPage([]);
@@ -93,7 +112,7 @@ for (const [name, set] of [["not the plan screen", (S) => { S.view = "data"; }],
 }
 
 // ------------------------------------------------------------------ editing in the table
-for (const [k, v] of [["lat", 40.1234567], ["lon", -71.7654321], ["alt", 77.5], ["p1", 5], ["p4", 90]]) {
+for (const [k, v] of [["lat", 40.1234567], ["lon", -71.7654321], ["alt", 77.5], ["p1", 5]]) {
   test(`table: ${k} changes only that field of that row`, async () => {
     const t = await planPage([A, B, C]);
     t.type(t.cell(1, k), String(v));
@@ -217,9 +236,9 @@ test("selection: number cell pans, a field only marks the row", async () => {
   assert.deepEqual([t.selected(), t.map.calls.length], [[2], 1]);
 });
 test("column titles belong to the command of the selected row", async () => {
-  const t = await planPage([A, item(39.9, 32.8, 30, { command: 18 })]);
+  const t = await planPage([A, item(39.9, 32.8, 30, { command: 18 })], { st: { ...st(), connected: true, autopilot: "ArduCopter" } });
   const heads = () => t.$$("#wp-head th").map((h) => h.textContent).slice(2, 6);
-  assert.deepEqual(heads(), ["Hold (s)", "P2", "P3", "Yaw (°)"]);
+  assert.deepEqual(heads(), ["Hold (s)", "P2", "P3", "P4"]);
   t.select(1);
   assert.deepEqual(heads(), ["Turns", "P2", "Radius (m)", "P4"]);
 });
@@ -275,6 +294,29 @@ test("apply altitude to all: flown points only, landing stays at 0", async () =>
   t.type("#def-alt", "60"); t.type("#def-frame", "10");
   t.$("#btn-wp-alt-all").click();
   assert.deepEqual(t.items(), [{ ...take, alt: 60, frame: 10 }, { ...A, alt: 60, frame: 10 }, { ...B, alt: 60, frame: 10 }, land, rtl()]);
+});
+test("apply altitude to all leaves home, camera targets and every kind of landing alone", async () => {
+  // found by flying: home jumped 20 m up in the middle of the mission, and the vehicle waited at the next point for ever
+  const others = [179, 201, 195, 21, 85, 94, 189].map((command) => item(39.9, 32.8, 0, { command }));
+  const t = await planPage([A, ...others, item(39.9, 32.8, 5, { command: 84 })]);
+  t.type("#def-alt", "60");
+  t.$("#btn-wp-alt-all").click();
+  assert.deepEqual(t.items(), [{ ...A, alt: 60 }, ...others, item(39.9, 32.8, 60, { command: 84 })]);
+});
+describe("the ground of a landing in a plan made above sea level", () => {
+  // found by flying: LAND was stored at 0 m above SEA LEVEL, and the plane hit the ground 650 m before the landing point
+  const plan = () => planPage([{ ...A, frame: 0, alt: 960 }, { ...B, frame: 0, alt: 960 }], { prompt: [] }).then((t) => { t.type("#def-frame", "0"); t.type("#def-alt", "960"); return t; });
+  test("+ Land", async () => { const t = await plan(); t.$("#btn-wp-land").click(); assert.deepEqual(t.items()[2], item(B.lat, B.lon, 0, { command: 21, frame: 3 })); });
+  test("Land here", async () => { const t = await plan(); t.menu(39.95, 32.85, "land"); await tick(); assert.deepEqual(t.items()[2], item(39.95, 32.85, 0, { command: 21, frame: 3 })); });
+  for (const command of [21, 179]) test(`a waypoint that becomes ${command} is at home level, and flies again when it is changed back`, async () => {
+    const t = await plan();
+    t.type(t.cell(1, "command"), String(command)); assert.deepEqual([t.items()[1].alt, t.items()[1].frame, t.items()[1].lat], [0, 3, B.lat]);
+    t.type(t.cell(1, "command"), "16"); assert.deepEqual([t.items()[1].alt, t.items()[1].frame], [960, 0]);
+  });
+  test("a height that was typed for the landing stays when something else is changed", async () => {
+    const t = await plan(); t.$("#btn-wp-land").click();
+    t.type(t.cell(2, "alt"), "12"); t.type(t.cell(2, "lat"), "39.91"); assert.equal(t.items()[2].alt, 12);
+  });
 });
 test("apply altitude to all converts feet", async () => {
   const t = await planPage([A, B], { storage: { "gcs-units": { alt: "ft" } } });
@@ -344,7 +386,7 @@ test("jump target stays when items are added or deleted after it", async () => {
 // ------------------------------------------------------------------ context menu
 for (const [a, prompts, want] of [
   ["wp", [], { command: 16 }], ["spline", [], { command: 82 }], ["loiter_unlim", [], { command: 17 }], ["loiter_turns", ["5"], { command: 18, p1: 5 }],
-  ["loiter_time", ["45"], { command: 19, p1: 45 }], ["land", [], { command: 21, alt: 0 }], ["roi", [], { command: 201 }],
+  ["loiter_time", ["45"], { command: 19, p1: 45 }], ["land", [], { command: 21, alt: 0 }], ["roi", [], { command: 201, alt: 0, frame: 3 }],
 ]) test(`menu ${a}`, async () => {
   const t = await planPage([A], { prompt: prompts });
   t.menu(39.95, 32.85, a); await tick();
@@ -492,10 +534,22 @@ test("telemetry does not redraw the table while a field is being edited", async 
   assert.equal(el.value, "77");
 });
 test("list for 'Go to this WP': the value is the number the vehicle uses (home is 0)", async () => {
-  const t = await planPage([item(0, 0, 9, { command: 22 }), A, rtl()]);
-  assert.deepEqual([...t.$("#act-wp").options].map((o) => [o.value, o.textContent]), [["1", "1: TAKEOFF"], ["2", "2: WAYPOINT"], ["3", "3: RETURN_TO_LAUNCH"]]);
+  const vehicle = { total: 3, commands: [22, 16, 20] };
+  const t = await planPage([A], { st: { ...st(), connected: true, mission: { n: 1, total: 3 } }, routes: { "GET /api/flight/mission/known": () => vehicle } });
+  const list = async () => { t.plan.onTelemetry(); await t.settle(); return [...t.$("#act-wp").options].map((o) => [o.value, o.textContent]); };
+  // the mission of the vehicle: the plan on the screen has one item and was not written
+  assert.deepEqual(await list(), [["1", "1: TAKEOFF"], ["2", "2: WAYPOINT"], ["3", "3: RETURN_TO_LAUNCH"]]);
+  t.$("#act-wp").value = "2";
   t.op(0, "del");
-  assert.equal(t.$("#act-wp").options.length, 2);
+  assert.equal((await list()).length, 3);
+  await list();
+  assert.equal(t.sent("GET", "/api/flight/mission/known").length, 1);      // not with every telemetry
+  Object.assign(vehicle, { total: 2, commands: null });                      // written by somebody else: only the length is known
+  t.S.st.mission = { n: 2, total: 2 };
+  assert.deepEqual(await list(), [["1", "1"], ["2", "2"]]);
+  assert.equal(t.$("#act-wp").value, "2");
+  t.S.st.mission = { n: 3, total: 0 };
+  assert.deepEqual(await list(), []);
 });
 test("a command the program does not know is not shown as WAYPOINT", async () => {
   const t = await planPage([item(39.9, 32.8, 0, { command: 85 })]);
@@ -511,8 +565,66 @@ test("names from the server are escaped", async () => {
 test("the page works when the command list cannot be read; nothing without a position is sent", async () => {
   const t = await planPage([A, rtl()], { routes: { "GET /api/flight/commands": () => { throw new TypeError("network"); } } });
   assert.equal(t.$$("#wp-body tr[data-i]").length, 2);
-  assert.equal(await t.write(), undefined);
-  assert.equal(t.errors().length, 1);
+  assert.deepEqual(await t.write(), [A, rtl()]);                 // the way home needs no position; the server knows the commands and checks them
+  t.op(1, "del"); t.type(t.cell(0, "lat"), "0"); t.type(t.cell(0, "lon"), "0");
+  t.calls.length = 0;
+  await t.write();
+  assert.ok(t.sent("POST", "/api/flight/mission").every((c) => c.body.items[0].command === 16));
+});
+test("the command list was refused while another browser had control: it is read again", async () => {
+  let n = 0;
+  const t = await planPage([A], { st: st(), routes: { "GET /api/flight/commands": () => { if (!n++) throw new TypeError("423"); return { 16: { name: "WAYPOINT", params: {}, pos: true } }; } } });
+  assert.match(t.cell(0, "command").textContent, /MAV_CMD 16/);
+  t.plan.onTelemetry(); t.plan.onTelemetry(); await t.settle();
+  assert.equal(n, 1);                                            // not with every telemetry
+  await new Promise((r) => setTimeout(r, 2050));
+  t.plan.onTelemetry(); t.plan.onTelemetry(); await t.settle();
+  assert.equal(n, 2);
+  assert.match(t.cell(0, "command").textContent, /WAYPOINT/);
+});
+for (const [name, state, shown, titles] of [["copter", { connected: true, autopilot: "ArduCopter" }, [true, false], ["Hold (s)", null, null]],
+  ["plane", { connected: true, autopilot: "ArduPlane" }, [false, true], [null, "Reached within (m)", "Fly past at (m)"]],
+  ["no vehicle", {}, [true, true], ["Hold (s)", "Reached within (m)", "Fly past at (m)"]]]) test(`commands and fields for: ${name}`, async () => {
+  const t = await planPage([A], { st: { ...st(), connected: false, ...state } });
+  const ids = [...t.cell(0, "command").options].map((o) => o.value);
+  assert.deepEqual([ids.includes("82"), ids.includes("84")], shown);
+  assert.deepEqual(["p1", "p2", "p3"].map((k) => t.cell(0, k)?.title ?? null), titles);
+  assert.equal(t.cell(0, "p4"), null);                           // the vehicle keeps no heading for a waypoint
+});
+test("a command of the other vehicle that is in the plan stays visible", async () => {
+  const t = await planPage([item(39.9, 32.8, 20, { command: 82 })], { st: { ...st(), connected: true, autopilot: "ArduPlane" } });
+  assert.equal(t.cell(0, "command").selectedOptions[0].textContent, "SPLINE_WAYPOINT");
+});
+test("a new photo command takes a photo, and its number is not a latitude", async () => {
+  const t = await planPage([A, B]);
+  t.type(t.cell(1, "command"), "203");
+  assert.deepEqual([t.items()[1].lat, t.items()[1].lon], [1, 0]);
+  assert.equal(t.cell(1, "lat").value, "1");
+  assert.equal(t.layers("marker", "wp-icon").length, 1);
+  assert.equal((await t.write())[1].lat, 1);
+});
+test("commands without a position are written: here, and those that are not in the list", async () => {
+  const plan = [item(0, 0, 9, { command: 22 }), item(0, 0, 0, { command: 21 }), item(0, 0, 0, { command: 19, p1: 5 }), item(0, 0, 0, { command: 207, p1: 1 }), item(0, 0, 0, { command: 189 })];
+  const t = await planPage(plan, { routes: { "POST /api/flight/mission": { result: 5, verified: true } } });
+  assert.deepEqual(await t.write(), plan);
+  assert.equal(t.cell(1, "lat"), null);
+  assert.deepEqual(t.errors(), []);
+});
+test("altitudes above sea level are compared above home", async () => {
+  const m = 1 / 111194.9266, home = { lat: 0.5, lon: 10, alt: 938 };
+  const t = await planPage([item(0.5 + 100 * m, 10, 30), item(0.5 + 200 * m, 10, 968, { frame: 0 })], { st: st({ home }) });
+  t.type("#alt-warn", "50", "input");
+  assert.deepEqual(t.$$("#wp-body tr.low").map((r) => r.dataset.i), ["0", "1"]);
+  assert.match(t.$("#plan-stats").textContent, /Highest30 m[^]*2 points < 50 m/);
+  assert.equal(t.$$(`#wp-body tr[data-i="1"] td.d`)[0].textContent, "0.0");
+  t.S.st.home = null; t.plan.onTelemetry();
+  assert.deepEqual(t.$$("#wp-body tr.low").map((r) => r.dataset.i), ["0"]);
+  assert.match(t.$("#plan-stats").textContent, /cannot be compared/);
+});
+test("changing a point into a camera target puts it on the ground", async () => {
+  const t = await planPage([{ ...A, alt: 950, frame: 0 }]);
+  t.type(t.cell(0, "command"), "201");
+  assert.deepEqual([t.items()[0].alt, t.items()[0].frame], [0, 3]);
 });
 test("Turkish page: same data, translated texts", async () => {
   const t = await planPage([A], { language: "tr" });
@@ -581,9 +693,16 @@ test("reverse order and the Delete key keep the jump target", async () => {
   const t = await planPage([A, B, C, jump(1, 3)]);
   t.$("#btn-wp-reverse").click();
   const target = () => { const i = t.items(); return i[i.find((x) => x.command === 177).p1 - 1]; };
-  assert.deepEqual(target(), A);
+  assert.deepEqual(t.items(), [C, B, A, jump(1, 3)]);              // the repeated part begins with C now
   t.select(1); t.key("Delete");
-  assert.deepEqual(target(), A);
+  assert.deepEqual(target(), C);
+});
+test("reverse order that would change what is flown is refused, and the plan stays", async () => {
+  const plan = [A, item(0, 0, 0, { command: 112, p1: 5 }), B];
+  const t = await planPage(plan);
+  t.$("#btn-wp-reverse").click();
+  assert.deepEqual(t.items(), plan);
+  assert.match(t.errors()[0], /item 2/);
 });
 test("RTL changed to a waypoint gets the default altitude and reference, not 0 m", async () => {
   const t = await planPage([A, rtl()]);

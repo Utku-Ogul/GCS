@@ -69,6 +69,11 @@ def _vt(v: str) -> tuple[int, ...]:
     return int(m.group(1)), int(m.group(2))
 
 
+def known(v: str) -> bool:
+    """Does it look like a version? What the vehicle sends can be damaged."""
+    return bool(_VER_RE.match(v))
+
+
 def available_versions() -> list[str]:
     return sorted((p.stem.split("-", 1)[1] for p in META_DIR.glob("copter-*.json")), key=_vt)
 

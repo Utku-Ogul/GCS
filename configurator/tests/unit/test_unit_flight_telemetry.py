@@ -7,6 +7,7 @@ import pytest
 
 from flight_rig import GCS, M, WALL, Rig      # before app.flight: selects MAVLink 2
 from app import flight
+from app.flight import SHOWN, STREAMS
 from app.settings import SETTINGS
 
 
@@ -110,11 +111,32 @@ def test_current_waypoint(rig, seq):
     ("voltage_battery", 12_600, "voltage", 12.6), ("voltage_battery", 0, "voltage", 0), ("voltage_battery", 65_534, "voltage", 65.534),
     ("voltage_battery", 65_535, "voltage", None),
     ("current_battery", 1_550, "current", 15.5), ("current_battery", 0, "current", 0), ("current_battery", -1, "current", None),
+    ("current_battery", -500, "current", -5), ("current_battery", -2, "current", -0.02),          # it is being charged; only -1 is unknown
     ("battery_remaining", 100, "battery", 100), ("battery_remaining", 1, "battery", 1), ("battery_remaining", 0, "battery", 0),
     ("battery_remaining", -1, "battery", None)])
 def test_battery_units_and_unknown_values(rig, field, wire, key, shown):
     rig.feed("SYS_STATUS", **{field: wire})
     assert rig.f.t[key] == (None if shown is None else pytest.approx(shown))
+
+
+def test_a_long_text_arrives_in_parts(rig):
+    """GCS_Common.cpp: parts of exactly 50 characters with the same id. Each one was a line of its own and an alarm of its own."""
+    text = "EKF3 lane switch 1 and the yaw was aligned again; " + "the second part of the text"
+    for i in range(2):
+        rig.feed("STATUSTEXT", severity=4, text=text[50 * i:50 * i + 50].encode(), id=9, chunk_seq=i)
+    rig.feed("STATUSTEXT", severity=4, text=b"next", id=10, chunk_seq=0)
+    rig.feed("STATUSTEXT", severity=4, text=b"lost its beginning", id=11, chunk_seq=1)
+    rig.feed("STATUSTEXT", severity=4, text=b"short")
+    assert [m["text"] for m in rig.f.messages] == [text, "next", "lost its beginning", "short"]
+
+
+@pytest.mark.parametrize("params,asked", [({}, False), ({"GPS2_TYPE": 0.0}, False), ({"GPS2_TYPE": 1.0}, True), ({"GPS_TYPE2": 2.0}, True)])
+def test_the_second_receiver_is_asked_for_and_shown(rig, params, asked):
+    rig.v.params.update(params)
+    rig.f.ensure_streams()
+    assert (M.MAVLINK_MSG_ID_GPS2_RAW in [int(m.param1) for m in rig.of("COMMAND_LONG")]) is asked
+    rig.feed("GPS2_RAW", fix_type=6, satellites_visible=10)
+    assert (rig.f.t["fix2"], rig.f.t["sats2"]) == (6, 10) and "fix" not in rig.f.t
 
 
 def test_battery_carries_its_time_of_arrival(rig):
@@ -156,8 +178,8 @@ def test_home_position_units(rig):
     ((40, 30), (40, 30), 0), ((40, 30), (41, 30), 111_195), ((0, 30), (0, 31), 111_195), ((60, 30), (60, 31), 55_597),
     ((0, 179.5), (0, -179.5), 111_195), ((-10, 5), (10, 5), 2_223_901), ((90, 0), (-90, 0), 20_015_087), ((0, 0), (0, 180), 20_015_087)])
 def test_distance(a, b, metres):
-    assert flight._distance(*a, *b) == pytest.approx(metres, rel=1e-4, abs=1e-6)
-    assert flight._distance(*b, *a) == pytest.approx(metres, rel=1e-4, abs=1e-6)
+    assert flight.distance_m(*a, *b) == pytest.approx(metres, rel=1e-4, abs=1e-6)
+    assert flight.distance_m(*b, *a) == pytest.approx(metres, rel=1e-4, abs=1e-6)
 
 
 def test_home_distance_needs_both_positions(rig):
@@ -179,6 +201,13 @@ def test_home_distance_needs_both_positions(rig):
     (16, math.nan, 0, False), (16, 0, math.nan, False), (16, math.inf, 0, False)])
 def test_ekf_is_good_only_with_absolute_position_and_small_variances(rig, flags, vel, pos, ok):
     rig.feed("EKF_STATUS_REPORT", flags=flags, velocity_variance=vel, pos_horiz_variance=pos)
+    assert rig.f.t["ekf_ok"] is ok
+
+
+@pytest.mark.parametrize("field", ["compass_variance", "pos_vert_variance"])
+@pytest.mark.parametrize("value,ok", [(0.99, True), (1.0, False), (1.8, False), (math.nan, False)])
+def test_ekf_is_not_good_when_compass_or_height_is_rejected(rig, field, value, ok):
+    rig.feed("EKF_STATUS_REPORT", flags=0x33F, **{field: value})
     assert rig.f.t["ekf_ok"] is ok
 
 
@@ -383,14 +412,87 @@ def test_request_is_repeated_until_the_attitude_arrives(rig):
     assert _asked(rig) and not _asked(rig)
 
 
-def test_no_new_request_while_the_attitude_flows(rig):
+def test_no_new_request_while_everything_flows(rig):
     assert _asked(rig)
     for i in range(20):
         rig.now += 2.9
-        rig.feed("ATTITUDE", time_boot_ms=i * 2900)
+        for name in STREAMS:
+            rig.feed(name, **({"time_boot_ms": i * 2900} if name == "ATTITUDE" else {}))
         assert not _asked(rig)
     rig.now += 3
     assert _asked(rig)
+
+
+def _flow(rig, seconds, *without, step=0.5):
+    """Everything arrives except the named messages. -> what is asked for in that time: [(second, message id)]"""
+    asked, start = [], rig.now
+    while rig.now - start < seconds:
+        rig.now += step
+        for name in STREAMS:
+            if name not in without:
+                rig.feed(name, **({"time_boot_ms": int((rig.now - 900) * 1000)} if name == "ATTITUDE" else {}))
+        rig.sent.clear()
+        rig.f.ensure_streams()
+        asked += [(round(rig.now - start, 1), int(m.param1)) for m in rig.sent]
+    return asked
+
+
+@pytest.mark.parametrize("name", [n for n in STREAMS if n != "ATTITUDE"])          # without that one everything is asked for again
+def test_a_request_that_got_lost_is_repeated(rig, name):
+    """Found over a link that loses packets: no GPS and no EKF state for the whole flight, and so no GPS or EKF alarm either."""
+    assert _asked(rig)
+    asked = _flow(rig, 120, name)
+    assert {i for _s, i in asked} == {getattr(M, f"MAVLINK_MSG_ID_{name}")}
+    at = [s for s, _i in asked]
+    assert at[0] <= max(3, 6 / STREAMS[name]) and 3 <= len(at) <= 8 and max(b - a for a, b in zip(at, at[1:])) <= 31      # more and more rarely
+    assert _flow(rig, 60) == []                          # it came: nothing more is asked
+
+
+def test_a_message_that_stops_later_is_asked_for_again(rig):
+    assert _asked(rig) and _flow(rig, 30) == []
+    assert _flow(rig, 5, "GPS_RAW_INT")[0] == (3.0, M.MAVLINK_MSG_ID_GPS_RAW_INT)
+
+
+# ------------------------------------------------------------------ old values
+def test_values_that_stop_are_named_with_their_age(rig):
+    """Found with a vehicle that only sent heartbeats: the horizon and the altitude stood still and looked live."""
+    _asked(rig)
+    _flow(rig, 20)
+    assert rig.f.state()["silent"] == {}
+    _flow(rig, 4.5, "ATTITUDE", "GLOBAL_POSITION_INT")
+    assert rig.f.state()["silent"] == {}
+    _flow(rig, 5.5, "ATTITUDE", "GLOBAL_POSITION_INT")
+    assert rig.f.state()["silent"] == {"attitude": 10.0, "position": 10.0}
+    _flow(rig, 1)
+    assert rig.f.state()["silent"] == {}
+
+
+@pytest.mark.parametrize("key,name", SHOWN.items())
+def test_each_shown_value_is_watched(rig, key, name):
+    _asked(rig)
+    _flow(rig, 5)
+    _flow(rig, 12, name)
+    assert rig.f.silent() == {key: 12.0}
+
+
+def test_value_that_never_came_is_named_after_a_while(rig):
+    _asked(rig)
+    _flow(rig, 9.5, "GPS_RAW_INT", "EKF_STATUS_REPORT")
+    assert rig.f.silent() == {}
+    _flow(rig, 2, "GPS_RAW_INT", "EKF_STATUS_REPORT")
+    assert rig.f.silent() == {"gps": None, "ekf": None}
+
+
+def test_nothing_is_called_old_without_a_vehicle_or_after_its_restart(rig):
+    _asked(rig)
+    _flow(rig, 20)
+    rig.now += 30
+    assert set(rig.f.silent()) == set(SHOWN)
+    rig.v.last_heartbeat = rig.now - 6                   # link lost: that is said already
+    assert rig.f.silent() == {}
+    rig.v.last_heartbeat = rig.now + 1e6
+    rig.f.forget_boot()
+    assert rig.f.silent() == {}
 
 
 @pytest.mark.parametrize("attr,value", [("url", "other:"), ("target_system", 2)])
@@ -437,3 +539,33 @@ def test_wall_clock_jump_does_not_disturb_the_streams(rig):
     rig.wall_offset -= 1e6
     assert not _asked(rig)
     assert time.time() < WALL
+
+
+# ------------------------------------------------------------------ a mode nobody asked for here
+def test_a_mode_change_that_was_not_asked_for_is_reported(rig):
+    rig.heartbeat(5, armed=True)
+    assert rig.f.state()["foreign_mode"] is None                 # the first heartbeat is no change
+    rig.heartbeat(6, armed=True)
+    assert rig.f.state()["foreign_mode"] == {"n": 1, "from": "LOITER", "to": "RTL"}
+    rig.heartbeat(6, armed=True)
+    assert rig.f.state()["foreign_mode"]["n"] == 1
+    rig.heartbeat(9, armed=True)
+    assert rig.f.state()["foreign_mode"] == {"n": 2, "from": "RTL", "to": "LAND"}
+
+
+def test_a_mode_change_of_our_own_or_on_the_ground_is_not_reported(rig):
+    rig.heartbeat(5, armed=True)
+    rig.on_send = lambda m: (rig.heartbeat(6, armed=True), rig.ack(m.command))
+    rig.f.set_mode("RTL")
+    assert rig.f.mode == "RTL" and rig.f.foreign_mode is None
+    rig.heartbeat(5)
+    assert rig.f.foreign_mode is None
+
+
+def test_the_same_mode_long_after_our_command_is_somebody_else(rig):
+    rig.heartbeat(5, armed=True)
+    rig.on_send = lambda m: (rig.heartbeat(6, armed=True), rig.ack(m.command))
+    rig.f.set_mode("RTL")
+    rig.now += 60
+    rig.heartbeat(5, armed=True); rig.heartbeat(6, armed=True)
+    assert rig.f.foreign_mode == {"n": 2, "from": "LOITER", "to": "RTL"}

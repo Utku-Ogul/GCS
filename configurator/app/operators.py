@@ -74,12 +74,6 @@ class Operators:
                 self._grant(cid)
             return True
 
-    def touch(self, cid: str | None, armed: bool) -> bool:
-        return self.permit(cid, armed)
-
-    def allowed(self, cid: str | None, armed: bool = False) -> bool:
-        return self.permit(cid, armed)
-
     def take(self, cid: str | None, armed: bool, confirm: bool = False) -> None:
         if cid is None:
             raise SafetyError(_("This browser did not identify itself — reload the page"), 422)
@@ -97,9 +91,12 @@ class Operators:
         if cid is None or cid != self.holder:
             raise SafetyError(_("Only the operator in control can do this"), 423)
 
-    def release(self, cid: str | None) -> None:
+    def release(self, cid: str | None, armed: bool = False, confirm: bool = False) -> None:
         with self._lock:
             self._require(cid)
+            if armed and not confirm:                   # the heartbeat of this station ends together with the control
+                raise SafetyError(_("The vehicle is ARMED. If nobody takes over at once, nobody can command it, no warnings are shown and its GCS "
+                                    "failsafe may act (RTL or landing). Release control?"), need_confirm=True)
             self._yielded.add(cid)
             self.holder = None
 

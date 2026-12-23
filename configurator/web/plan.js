@@ -1,8 +1,10 @@
 // Mission planning (counterpart of Mission Planner's "Flight Plan"): add/select/drag/insert WPs, all commands,
 // altitude reference, survey grid, .waypoints files, read/write from/to the vehicle, target WP in flight.
 import { tt } from "./i18n.js";
-import { $, ask, askText, esc, loadJSON, saveJSON } from "./util.js";
-import { U, label as uLabel, fmtU, fmtDist, readSI, toDisp, toSI } from "./units.js";
+import { $, ask, askText, esc, fileTime, loadJSON, saveJSON } from "./util.js";
+import { label as uLabel, fmtU, fmtDist, readSI, toDisp, toSI } from "./units.js";
+import { reverseRoute } from "./planroute.js";
+import { missionTime } from "./plantime.js";
 
 const FRAME_NAME = { 3: tt("Relative"), 10: tt("Terrain"), 0: "MSL" };
 
@@ -22,7 +24,15 @@ const FRAMES = { 5: 0, 6: 3, 11: 10 };
 const withFrame = (it) => ({ ...it, frame: it.frame === 2 && !it.lat && !it.lon ? 3 : FRAMES[it.frame] ?? it.frame });
 const ROI = [201, 195];               // looked at, not flown to
 const ON_GROUND = [21, 85, 94];       // LAND, VTOL_LAND, PAYLOAD_PLACE: their altitude is not a flying altitude
+const HERE = [17, 18, 19, 21, 22, 31, 84, 85, 94, 188, 189];      // without a position: where the vehicle is at that moment
+const PHOTO = 203;
 const isGround = (it) => ON_GROUND.includes(Number(it.command));
+const FLOWN = [16, 17, 18, 19, 22, 31, 82, 84];      // points with a flying altitude: waypoints, loiter, takeoff
+// The ground at a landing point or the new home. Always relative to home: 0 m above SEA LEVEL would be far below the field, and a plane
+// that lands there flies into the ground.
+const GROUND = { alt: 0, frame: 3 };
+// DO_SET_HOME: with 30 m the home altitude would jump up by 30 m. Camera target: 30 m above the spot the camera looked at the horizon.
+const hasGround = (it) => isGround(it) || Number(it.command) === 179 || ROI.includes(Number(it.command));
 /** SI value of a data-u box; NaN if it is empty (an empty box must not count as 0) */
 const boxSI = (el) => (el.value.trim() === "" ? NaN : readSI(el));
 
@@ -34,7 +44,7 @@ export function initPlan(C) {
     sel: -1,
     commands: {},
     survey: null,          // {pts: [[lat,lon]...]}
-    wpSpeed: null,
+    v: {},                 // speeds and radius of the vehicle, see VALUES
     lastCur: null,
   };
   const lost = Array.isArray(stored) ? stored.length - P.items.length : 0;
@@ -43,7 +53,19 @@ export function initPlan(C) {
   const pathLine = L.polyline([], { color: "#f2b84b", weight: 3 }).addTo(map);
   const svLayer = L.layerGroup().addTo(map);
 
-  const hasPos = (it) => P.commands[it.command]?.pos ?? true;
+  // A command that is not in the list stays as it was read; the usual waypoints need a position also before the list has arrived
+  const hasPos = (it) => P.commands[it.command]?.pos ?? (Boolean(it.lat || it.lon) || [16, 17, 18, 19, 21, 22, 82].includes(Number(it.command)));
+  const isPlane = () => S.st?.autopilot === "ArduPlane";
+  /** Names of the fields that the vehicle uses; both kinds while none is connected. */
+  function fields(cmd) {
+    const c = P.commands[cmd]; if (!c) return {};
+    if (!S.st?.connected) return { ...c.plane, ...c.params };
+    return (isPlane() && c.plane) || c.params || {};
+  }
+  const offered = (c) => !c.only || !S.st?.connected || (c.only === "plane") === isPlane();
+  /** Height above home; NaN for an altitude above sea level while home is not known. */
+  const height = (it) => (Number(it.frame) === 0 ? Number(it.alt) - Number(S.st?.home?.alt ?? NaN) : Number(it.alt));
+  const isLow = (it, warn) => warn > 0 && FLOWN.includes(Number(it.command)) && height(it) < warn;
   const posItems = () => P.items.map((it, i) => [it, i]).filter(([it]) => hasPos(it) && (it.lat || it.lon));
   const store = () => { if (!saveJSON("gcs-plan", P.items)) C.toast?.(tt("The plan could NOT BE SAVED in the browser (storage full?) — save it to a file"), "err"); };
   // Undo: the plan before each change
@@ -91,10 +113,16 @@ export function initPlan(C) {
   // The same plan is shown in another window of this browser (separate map window)
   window.addEventListener("storage", (e) => {
     if (e.key !== "gcs-plan") return;
+    const was = P.items, sel = JSON.stringify(was[P.sel]), box = document.activeElement?.closest?.("#wp-body") ? document.activeElement : null;
+    const lost = P.dragging || (box && box.value !== box.defaultValue && box.tagName === "INPUT");
     P.items = cleanPlan(loadJSON("gcs-plan", []));
     current = JSON.stringify(P.items); undo.length = 0;       // the steps belong to the other window
-    P.sel = Math.min(P.sel, P.items.length - 1);
+    // The selection stays on its point: by its number, Delete removed the one that was inserted before it
+    const same = P.items.map((it, i) => (JSON.stringify(it) === sel ? i : -1)).filter((i) => i >= 0).sort((a, b) => Math.abs(a - P.sel) - Math.abs(b - P.sel));
+    P.sel = P.sel < 0 ? -1 : same[0] ?? (P.items.length === was.length ? P.sel : -1);
+    P.dragging = false;
     render();
+    if (lost) toast(tt("The plan was changed in the other window: what you were just changing here was not taken over"), "err");
   });
 
   function addAt(ll, command, patch = {}) {
@@ -182,10 +210,11 @@ export function initPlan(C) {
         const ll = [it.lat, it.lon];
         if (prev) {
           const d = map.distance(prev.ll, ll);
-          out.push({ d, az: bearing(prev.ll, ll), grad: d > 0.5 ? (Number(it.alt) - prev.alt) / d * 100 : null });
+          const grad = (height(it) - prev.alt) / d * 100;
+          out.push({ d, az: bearing(prev.ll, ll), grad: d > 0.5 && Number.isFinite(grad) ? grad : null });
           total += d;
         } else out.push({ d: 0, az: null, grad: null });
-        prev = { ll, alt: Number(it.alt) || 0 };
+        prev = { ll, alt: height(it) };
       } else out.push(null);
     }
     return { out, total };
@@ -194,26 +223,27 @@ export function initPlan(C) {
   const PCOLS = ["p1", "p2", "p3", "p4"];
   function render() {
     drawMap();
-    const cmdOpts = (sel) => (P.commands[sel] ? "" : `<option value="${esc(sel)}" selected>MAV_CMD ${esc(sel)}</option>`) + Object.entries(P.commands).map(([id, c]) =>
+    const cmdOpts = (sel) => (P.commands[sel] ? "" : `<option value="${esc(sel)}" selected>MAV_CMD ${esc(sel)}</option>`) + Object.entries(P.commands).filter(([id, c]) => offered(c) || Number(id) === Number(sel)).map(([id, c]) =>
       `<option value="${id}" ${Number(id) === Number(sel) ? "selected" : ""}>${esc(c.name)}</option>`).join("");
     const { out: lg, total } = legs();
     const cur = S.st?.telemetry?.wp_current;
     const warnAlt = readSI($("#alt-warn")) || 0;
     // like MP: the P1–P4 column headers are named after the command of the selected row
-    const hdef = P.commands[P.items[P.sel]?.command ?? 16]?.params || {};
+    const hdef = fields(P.items[P.sel]?.command ?? 16);
     $("#wp-head").innerHTML = `<tr><th>#</th><th>${tt("Command")}</th>${PCOLS.map((k, n) => `<th title="${esc(hdef[k] || "")}">${esc(hdef[k] || `P${n + 1}`)}</th>`).join("")}
       <th>${tt("Latitude")}</th><th>${tt("Longitude")}</th><th>${tt("Altitude ({unit})", { unit: uLabel("alt") })}</th><th>${tt("Ref")}</th><th>${tt("Grad %")}</th><th>${tt("Distance")}</th><th>${tt("Bearing")}</th><th></th></tr>`;
     $("#wp-body").innerHTML = P.items.map((it, i) => {
-      const pdef = P.commands[it.command]?.params || {};
+      const pdef = fields(it.command);
       const pos = hasPos(it);
-      const showLL = pos && !(it.command == 22 && !it.lat && !it.lon);   // takeoff without a position: from the current location
+      const showLL = pos && !(HERE.includes(Number(it.command)) && !it.lat && !it.lon);   // without a position: where the vehicle is
+      const p5 = pdef.p5 ? `<label class="inline">${esc(pdef.p5)} <input type="number" step="1" data-k="lat" value="${esc(it.lat)}"></label>` : "";
       const L_ = lg[i];
       const pc = PCOLS.map((k) => `<td class="p">${pdef[k] ? `<input type="number" step="any" data-k="${k}" value="${esc(it[k] ?? 0)}" title="${esc(pdef[k])}">` : ""}</td>`).join("");
-      const low = pos && warnAlt > 0 && it.command != 21 && Number(it.alt) < warnAlt;
+      const low = isLow(it, warnAlt);
       return `<tr data-i="${i}" class="${P.sel === i ? "sel" : ""} ${cur === i + 1 ? "cur" : ""} ${low ? "low" : ""}">
         <td class="n" title="${tt("Select and show on map")}">${i + 1}</td>
         <td class="cmd"><select data-k="command">${cmdOpts(it.command)}</select></td>${pc}
-        <td class="ll">${showLL ? `<input type="number" step="any" data-k="lat" value="${Number(it.lat).toFixed(7)}">` : ""}</td>
+        <td class="ll">${showLL ? `<input type="number" step="any" data-k="lat" value="${Number(it.lat).toFixed(7)}">` : p5}</td>
         <td class="ll">${showLL ? `<input type="number" step="any" data-k="lon" value="${Number(it.lon).toFixed(7)}">` : ""}</td>
         <td class="alt"><input type="number" step="any" data-k="alt" value="${esc(+fmtU("alt", it.alt, 2))}" ${pos || it.command == 22 ? "" : "disabled"}></td>
         <td class="fr"><select data-k="frame" ${pos ? "" : "disabled"}>${[3, 10, 0].map((f) => `<option value="${f}" ${Number(it.frame) === f ? "selected" : ""}>${FRAME_NAME[f]}</option>`).join("")}${FRAME_NAME[it.frame] ? "" : `<option value="${esc(it.frame)}" selected>MAV_FRAME ${esc(it.frame)}</option>`}</select></td>
@@ -227,19 +257,28 @@ export function initPlan(C) {
     $("#plan-home").innerHTML = h && h.lat
       ? `<span>${tt("Latitude")}</span><span>${h.lat.toFixed(7)}</span><span>${tt("Longitude")}</span><span>${h.lon.toFixed(7)}</span><span>${tt("Altitude (MSL)")}</span><span>${fmt(h.alt, 1)} m</span>`
       : `<span>—</span><span>${tt("vehicle not connected / no home")}</span>`;
-    const spd = P.wpSpeed || 10;
+    const spd = P.v.speed || 10;
     const nWp = P.items.filter((x) => hasPos(x)).length;
-    const maxAlt = Math.max(0, ...P.items.filter(hasPos).map((x) => Number(x.alt) || 0));
-    const nLow = warnAlt > 0 ? P.items.filter((x) => hasPos(x) && x.command != 21 && Number(x.alt) < warnAlt).length : 0;
+    const maxAlt = Math.max(0, ...P.items.filter((x) => FLOWN.includes(Number(x.command))).map((x) => height(x) || 0));
+    const nLow = P.items.filter((x) => isLow(x, warnAlt)).length;
+    const noHome = P.items.some((x) => hasPos(x) && Number.isNaN(height(x)));
     $("#plan-stats").innerHTML = `<span>${tt("Items")}</span><span>${tt("{items} ({n} with a position)", { items: P.items.length, n: nWp })}</span>
       <span>${tt("Route")}</span><span>${fmtDist(total)}</span>
-      <span>${tt("Time")}</span><span>~${(total / spd / 60).toFixed(1)} ${tt("min")}</span>
-      <span>${tt("WP speed")}</span><span>${fmtU("speed", spd)} ${uLabel("speed")}${P.wpSpeed ? "" : ` ${tt("(default)")}`}</span>
+      <span>${tt("Time")}</span><span>${flightTime()}</span>
+      <span>${tt("WP speed")}</span><span>${fmtU("speed", spd)} ${uLabel("speed")}${P.v.speed ? "" : ` ${tt("(default)")}`}</span>
       <span>${tt("Highest")}</span><span>${fmtU("alt", maxAlt, 0)} ${uLabel("alt")}</span>` +
+      (noHome ? `<span></span><span style="color:var(--err)">${tt("Altitudes above sea level cannot be compared: the altitude of home is not known")}</span>` : "") +
       (warnAlt > 0 ? `<span>${tt("Below warning")}</span><span style="color:${nLow ? "var(--err)" : "inherit"}">${tt("{n} points", { n: nLow })} &lt; ${fmtU("alt", warnAlt, 0)} ${uLabel("alt")}</span>` : "");
     $("#btn-wp-undo").disabled = !undo.length;
     drawProfile(lg);
-    updateWpSelect();
+  }
+  function flightTime() {
+    const v = P.v, plane = isPlane();
+    const s = missionTime(P.items, { home: S.st?.home?.lat ? S.st.home : null, dist: (a, b) => map.distance(a, b), hasPos, plane, speed: v.speed || 10,
+      height: (it) => (isGround(it) ? 0 : height(it) || 0), up: v.up || 2.5, down: v.down || 1.5, land: v.land || 0.5, landFrom: v.landFrom ?? 10,
+      accel: v.accel || 2.5, radius: Math.abs(v.radius) || (plane ? 60 : 10), rtlAlt: v.rtlAlt });
+    if (s === Infinity) return tt("no end (repeats or circles for ever)");
+    return Number.isFinite(s) ? `~${(s / 60).toFixed(1)} ${tt("min")}` : "—";
   }
   const fmt = (v, d) => (Number.isFinite(Number(v)) ? Number(v).toFixed(d) : "—");
 
@@ -250,7 +289,7 @@ export function initPlan(C) {
     cv.width = W * dpr; cv.height = H * dpr;
     const g = cv.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
     const pts = [[0, 0]]; let dist = 0;
-    P.items.forEach((it, i) => { if (lg[i]) { dist += lg[i].d; pts.push([dist, Number(it.alt) || 0]); } });
+    P.items.forEach((it, i) => { if (lg[i]) { dist += lg[i].d; if (Number.isFinite(height(it))) pts.push([dist, height(it)]); } });
     g.font = "10px system-ui"; g.fillStyle = "#8a93a0";
     if (pts.length < 2) { g.fillText(tt("No route"), 8, H / 2); return; }
     const maxD = Math.max(dist, 1), maxA = Math.max(...pts.map((p) => p[1]), 10) * 1.15;
@@ -269,28 +308,39 @@ export function initPlan(C) {
   function markSel() {
     for (const tr of document.querySelectorAll("#wp-body tr")) tr.classList.toggle("sel", Number(tr.dataset.i) === P.sel);
   }
-  function updateWpSelect() {
-    const sel = $("#act-wp");
-    const key = P.items.map((x) => x.command).join(",");
-    if (sel.dataset.key === key) return;
-    sel.dataset.key = key;
-    sel.innerHTML = P.items.map((it, i) => `<option value="${i + 1}">${i + 1}: ${esc(P.commands[it.command]?.name || it.command)}</option>`).join("");
+  // "Go to this WP": the items of the mission on the vehicle. The plan in the table can be another one, not written yet.
+  async function updateWpSelect() {
+    const m = S.st?.connected ? S.st.mission : null;
+    const key = m && m.total !== 0 ? `${m.n}|${m.total}|${Object.keys(P.commands).length}` : "";
+    if (key === P.wpKey) return;
+    P.wpKey = key;
+    const known = key ? await api("/api/flight/mission/known").catch(() => null) : null;        // without the commands the numbers are still right
+    if (key !== P.wpKey) return;
+    const sel = $("#act-wp"), was = sel.value;
+    sel.innerHTML = Array.from({ length: key ? m.total ?? known?.commands?.length ?? 0 : 0 }, (_, i) => {
+      const cmd = known?.commands?.[i];
+      return `<option value="${i + 1}">${i + 1}${cmd == null ? "" : `: ${esc(P.commands[cmd]?.name || cmd)}`}</option>`;
+    }).join("");
+    if (Number(was) <= sel.options.length) sel.value = was;
   }
 
   $("#wp-body").addEventListener("change", (e) => {
     const tr = e.target.closest("tr"); if (!tr) return;
     const it = P.items[+tr.dataset.i]; const k = e.target.dataset.k; if (!k) return;
     if (e.target.value.trim() === "") { toast(tt("{name}: enter a valid number", { name: `#${+tr.dataset.i + 1}` }), "err"); return render(); }
+    const was = hasGround(it);
     it[k] = k === "alt" ? toSI("alt", e.target.value) : Number(e.target.value);
     if (k === "command") {
-      for (const p of ["p1", "p2", "p3", "p4"]) if (!P.commands[it.command]?.params?.[p]) it[p] = 0;
+      if (hasGround(it) && !was) Object.assign(it, GROUND);
+      else if (was && !hasGround(it) && hasPos(it) && !it.alt) { const d = newItem(null); it.alt = d.alt; it.frame = d.frame; }
+      for (const p of ["p1", "p2", "p3", "p4"]) if (!fields(it.command)[p]) it[p] = 0;
       if (hasPos(it) && !it.lat) {
         const prev = [...P.items.slice(0, +tr.dataset.i)].reverse().find((x) => x.lat && !ROI.includes(Number(x.command)));
         const c = map.getCenter();
         it.lat = prev?.lat ?? S.st?.telemetry?.lat ?? c.lat; it.lon = prev?.lon ?? S.st?.telemetry?.lon ?? c.lng;
-        if (!it.alt && !isGround(it) && !ROI.includes(it.command)) { const d = newItem(null); it.alt = d.alt; it.frame = d.frame; }      // RTL has altitude 0
+        if (!it.alt && !hasGround(it)) { const d = newItem(null); it.alt = d.alt; it.frame = d.frame; }      // RTL has altitude 0
       }
-      if (!hasPos(it)) { it.lat = 0; it.lon = 0; }
+      if (!hasPos(it)) { it.lat = it.command === PHOTO ? 1 : 0; it.lon = 0; }      // 1: takes a photo; the field has the place of the latitude
     }
     save(); render();
   });
@@ -333,20 +383,22 @@ export function initPlan(C) {
   $("#btn-wp-rtl").onclick = () => { P.items.push({ ...newItem(null, 20), alt: 0 }); save(); render(); };
   $("#btn-wp-land").onclick = () => {
     const last = [...P.items].reverse().find((x) => hasPos(x) && (x.lat || x.lon) && ![...ROI, 179].includes(Number(x.command)));      // 179: DO_SET_HOME
-    P.items.push({ ...newItem(last ? { lat: last.lat, lng: last.lon } : null, 21), alt: 0 }); save(); render();
+    P.items.push({ ...newItem(last ? { lat: last.lat, lng: last.lon } : null, 21), ...GROUND }); save(); render();
   };
   $("#btn-wp-alt-all").onclick = () => {
     const alt = boxSI($("#def-alt")), frame = Number($("#def-frame").value);
     if (!(alt > 0 || (frame === 0 && Number.isFinite(alt)))) return toast(tt("Enter a positive value"), "err");
-    for (const it of P.items) if (hasPos(it) && ![21].includes(Number(it.command))) { it.alt = alt; it.frame = frame; }
+    for (const it of P.items) if (FLOWN.includes(Number(it.command))) { it.alt = alt; it.frame = frame; }
     save(); render(); toast(tt("All points {alt} {unit} ({frame})", { alt: $("#def-alt").value, unit: uLabel("alt"), frame: FRAME_NAME[frame] }), "ok");
   };
   $("#btn-wp-reverse").onclick = () => {
-    reorder(() => {
-      const keepFirst = P.items[0]?.command == 22 ? [P.items.shift()] : [];
-      const keepLast = [20, 21].includes(Number(P.items[P.items.length - 1]?.command)) ? [P.items.pop()] : [];
-      P.items = [...keepFirst, ...P.items.reverse(), ...keepLast];
-    });
+    const it = (command, p) => ({ ...newItem(null, command), alt: 0, frame: 3, ...p });
+    const r = reverseRoute(P.items, (kind) => (kind === "photos" ? it(206) : kind === "target" ? it(197) : P.v.speed ? it(178, { p1: isPlane() ? 0 : 1, p2: P.v.speed }) : null));
+    if (r.bad !== undefined) {
+      const c = P.items[r.bad].command;
+      return toast(tt("The order was not changed: item {n} ({name}) would act in the wrong place — remove it first", { n: r.bad + 1, name: P.commands[c]?.name || c }), "err");
+    }
+    P.items = r.items; P.sel = -1;
     save(); render();
   };
   $("#btn-wp-undo").onclick = undoLast;
@@ -359,7 +411,7 @@ export function initPlan(C) {
   });
   $("#btn-wp-write").onclick = () => act(async () => {
     if (!P.items.length) throw new Error(tt("The plan is empty"));
-    const bad = P.items.findIndex((it) => hasPos(it) && it.command != 22 && it.command != 21 && !it.lat && !it.lon);
+    const bad = P.items.findIndex((it) => hasPos(it) && !HERE.includes(Number(it.command)) && !it.lat && !it.lon);
     if (bad >= 0) throw new Error(tt("Item {bad} has no position", { bad: bad + 1 }));
     const jump = P.items.findIndex((it) => Number(it.command) === 177 && !(Number.isInteger(it.p1) && it.p1 >= 1 && it.p1 <= P.items.length));
     if (jump >= 0) throw new Error(tt("Item {n}: the target of the jump does not exist", { n: jump + 1 }));
@@ -367,7 +419,7 @@ export function initPlan(C) {
     // show the read-back verification and the server warnings (#2); add the takeoff warning to the message (#3)
     if (r.verified === false) throw new Error(tt("Mission written, but the mission read back from the vehicle is DIFFERENT — write it again and check"));
     const notes = [...(r.warnings || [])];
-    if (P.items[0].command != 22) notes.push(tt("the mission does not start with TAKEOFF (needed for AUTO from the ground)"));
+    if (![22, 84].includes(Number(P.items[0].command))) notes.push(tt("the mission does not start with TAKEOFF (needed for AUTO from the ground)"));
     return `${tt("{result} mission items written to the vehicle and verified", { result: r.result })}${notes.length ? ` ${tt("— Warning:")} ${notes.join(" · ")}` : ""}`;
   });
   $("#btn-wp-clear-veh").onclick = async () => {
@@ -382,7 +434,7 @@ export function initPlan(C) {
     const text = "QGC WPL 110\n" + rows.map((r) => r.map((v, k) => (k >= 8 && k <= 9 ? Number(v).toFixed(8) : v)).join("\t")).join("\n") + "\n";
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([text], { type: "text/plain" }));
-    a.download = `mission_${new Date().toISOString().slice(0, 16).replace(/[:T]/g, "")}.waypoints`; a.click();
+    a.download = `mission_${fileTime()}.waypoints`; a.click();
   };
   $("#wp-file").onchange = async (e) => {
     const f = e.target.files[0]; e.target.value = ""; if (!f) return;
@@ -400,7 +452,16 @@ export function initPlan(C) {
   };
 
   // ---------------------------------------------------------------- point radii (vehicle parameters)
-  const RADII = { wp: [["WP_RADIUS_M", 1], ["WPNAV_RADIUS", 100]], loiter: [["CIRCLE_RADIUS_M", 1], ["CIRCLE_RADIUS", 100]] };
+  // [parameter, how many of its units make one metre (per second)]; newer names first, then those of ArduPlane
+  const RADII = { wp: [["WP_RADIUS_M", 1], ["WPNAV_RADIUS", 100], ["WP_RADIUS", 1]], loiter: [["CIRCLE_RADIUS_M", 1], ["CIRCLE_RADIUS", 100], ["WP_LOITER_RAD", 1]] };
+  const VALUES = { speed: [["WP_SPD", 1], ["WPNAV_SPEED", 100], ["AIRSPEED_CRUISE", 1], ["TRIM_ARSPD_CM", 100]], up: [["WP_SPD_UP", 1], ["WPNAV_SPEED_UP", 100], ["TECS_CLMB_MAX", 1]],
+    down: [["WP_SPD_DN", 1], ["WPNAV_SPEED_DN", 100], ["TECS_SINK_MIN", 1]], accel: [["WP_ACC", 1], ["WPNAV_ACCEL", 100]], land: [["LAND_SPD_MS", 1], ["LAND_SPEED", 100]],
+    landFrom: [["LAND_ALT_LOW_M", 1], ["LAND_ALT_LOW", 100]], rtlAlt: [["RTL_ALT_M", 1], ["RTL_ALT", 100], ["RTL_ALTITUDE", 1], ["ALT_HOLD_RTL", 100]], radius: RADII.loiter };
+  function loadValues(ps) {
+    const have = new Map(ps.map((p) => [p.name, p.value])), plane = isPlane();
+    const own = ([n]) => have.has(n) && !(plane && n.startsWith("WP_SPD"));
+    P.v = Object.fromEntries(Object.entries(VALUES).map(([k, list]) => [k, list.find(own)]).filter(([, hit]) => hit).map(([k, [n, scale]]) => [k, have.get(n) / scale]));
+  }
   let radiusParams = null;   // {wp: [name, scale], loiter: [...]}
   function loadRadii(ps) {
     const have = new Map(ps.map((p) => [p.name, p.value]));
@@ -415,7 +476,7 @@ export function initPlan(C) {
   }
   $("#btn-radius-write").onclick = () => act(async () => {
     const out = [], todo = [["wp", "#wp-radius"], ["loiter", "#loiter-radius"]].filter(([k]) => radiusParams?.[k]).map(([k, id]) => [radiusParams[k], boxSI($(id))]);
-    if (!todo.every(([, v]) => v >= 0)) throw new Error(tt("Invalid radius"));
+    if (!todo.every(([[name], v]) => v >= 0 || (name === "WP_LOITER_RAD" && Number.isFinite(v)))) throw new Error(tt("Invalid radius"));
     for (const [rp, v] of todo) {
       await api("/api/vehicle/param", { method: "POST", body: { name: rp[0], value: v * rp[1] } });
       out.push(`${rp[0]}=${v * rp[1]}`);
@@ -440,8 +501,8 @@ export function initPlan(C) {
       if (a === "loiter_unlim") at(17);
       if (a === "loiter_turns") { const n = Number(await askText(tt("How many turns?"), "3")); if (n > 0) at(18, { p1: n }); }
       if (a === "loiter_time") { const n = Number(await askText(tt("How many seconds?"), "30")); if (n > 0) at(19, { p1: n }); }
-      if (a === "land") at(21, { alt: 0 });
-      if (a === "roi") at(201);
+      if (a === "land") at(21, GROUND);
+      if (a === "roi") at(201, GROUND);
       if (a === "takeoff") $("#btn-wp-takeoff").click();
       if (a === "rtl") $("#btn-wp-rtl").click();
       if (a === "jump") {
@@ -504,7 +565,7 @@ export function initPlan(C) {
 
   function surveyLines() {
     const pts = P.survey?.pts || [];
-    const spacing = Number($("#sv-spacing").value), ang = Number($("#sv-angle").value) * Math.PI / 180;
+    const spacing = Number($("#sv-spacing").value), ang = (90 - Number($("#sv-angle").value)) * Math.PI / 180;       // compass direction -> from east, against the clock
     if (pts.length < 3 || !(spacing > 0)) return [];
     const lat0 = pts.reduce((a, p) => a + p[0], 0) / pts.length, lon0 = pts.reduce((a, p) => a + p[1], 0) / pts.length;
     const mLat = 111320, mLon = 111320 * Math.cos(lat0 * Math.PI / 180);
@@ -514,9 +575,11 @@ export function initPlan(C) {
       return [lat0 + yy / mLat, lon0 + xx / mLon]; };
     const poly = pts.map(toXY);
     const ys = poly.map((p) => p[1]);
-    const out = [];
-    let flip = false;
-    for (let y = Math.min(...ys) + spacing / 2; y < Math.max(...ys); y += spacing) {
+    // As many lines as the width needs, in its middle: no edge is farther from a line than half the spacing
+    const low = Math.min(...ys), width = Math.max(...ys) - low, n = Math.max(1, Math.ceil(width / spacing - 0.05));
+    const parts = [];                      // a line of an area with a bay has several pieces; the pieces of one arm are flown together
+    for (let i = 0; i < n; i++) {
+      const y = low + width / 2 + (i - (n - 1) / 2) * spacing;
       const xs = [];
       for (let k = 0; k < poly.length; k++) {
         const [a, b] = [poly[k], poly[(k + 1) % poly.length]];
@@ -524,10 +587,29 @@ export function initPlan(C) {
       }
       if (xs.length < 2) continue;
       xs.sort((p, q) => p - q);
-      let seg = [[xs[0], y], [xs[xs.length - 1], y]];
-      if (flip) seg = seg.reverse();
-      flip = !flip;
-      out.push(seg.map(toLL));
+      const pieces = [];
+      for (let k = 0; k + 1 < xs.length; k += 2) if (xs[k + 1] - xs[k] > 0.5) pieces.push([xs[k], xs[k + 1]]);
+      const meets = (p) => parts.filter((q) => q.at === i - 1 && q.x[0] < p[1] && p[0] < q.x[1]);
+      const next = pieces.map((p) => [p, meets(p)]);
+      for (const [p, before] of next) {
+        const own = before.length === 1 && next.filter(([, b]) => b.includes(before[0])).length === 1 ? before[0] : null;
+        const part = own ?? { lines: [] };
+        if (!own) parts.push(part);
+        part.lines.push([[p[0], y], [p[1], y]]); part.at = i; part.x = p;
+      }
+    }
+    const out = [];
+    let at = null;
+    for (const part of parts) {
+      const ends = part.lines[0];
+      let flip = at && Math.hypot(ends[1][0] - at[0], ends[1][1] - at[1]) < Math.hypot(ends[0][0] - at[0], ends[0][1] - at[1]);
+      for (const [k, l] of part.lines.entries()) {
+        const line = flip ? [l[1], l[0]] : l;
+        flip = !flip; at = line[1];
+        const ll = line.map(toLL);
+        ll.first = k === 0;
+        out.push(ll);
+      }
     }
     return out;
   }
@@ -537,39 +619,53 @@ export function initPlan(C) {
     if (!lines.length) return toast(tt("The area must have at least 3 corners"), "err");
     const trig = Number($("#sv-trig").value);
     const add = [];
-    if (trig > 0) add.push({ ...newItem(null, 206), lat: 0, lon: 0, p1: trig });
-    for (const l of lines) for (const p of l) add.push(newItem({ lat: p[0], lng: p[1] }));
-    if (trig > 0) add.push({ ...newItem(null, 206), lat: 0, lon: 0, p1: 0 });
+    const trigger = (p1) => ({ ...newItem(null, 206), lat: 0, lon: 0, p1 });
+    if (trig > 0) add.push(trigger(trig));
+    lines.forEach((l, k) => {
+      if (trig > 0 && k && l.first) add.push(trigger(0));                      // no photos on the way to the other arm of the area
+      add.push(newItem({ lat: l[0][0], lng: l[0][1] }));
+      if (trig > 0 && k && l.first) add.push(trigger(trig));
+      add.push(newItem({ lat: l[1][0], lng: l[1][1] }));
+    });
+    if (trig > 0) add.push(trigger(0));
     P.items.push(...add);
     P.survey = null; svLayer.clearLayers(); $("#survey").classList.add("hidden");
     save(); render();
     toast(tt("Survey: {lines} lines, {lines2} points added", { lines: lines.length, lines2: lines.length * 2 }), "ok");
   };
 
+  // Refused while another browser has control: without the list no command can be chosen, so it is asked for again.
+  let askedAt = -Infinity;
+  async function loadCommands() {
+    if (Object.keys(P.commands).length || performance.now() - askedAt < 2000) return;
+    askedAt = performance.now();
+    try { P.commands = await api("/api/flight/commands"); render(); } catch {}
+  }
+
   // ---------------------------------------------------------------- external interface
   return {
     async init() {
-      try { P.commands = await api("/api/flight/commands"); } catch {}
+      await loadCommands();
       render();
     },
     render,
     addAt: (ll) => addAt(ll),
     ctxMenu,
     onTelemetry() {
-      const cur = `${S.st?.telemetry?.wp_current}|${S.st?.mode}|${S.st?.home?.lat}`;
+      updateWpSelect();
+      const cur = `${S.st?.telemetry?.wp_current}|${S.st?.mode}|${S.st?.home?.lat}|${S.st?.home?.lon}|${S.st?.home?.alt}|${S.st?.connected}|${S.st?.autopilot}`;
       if (cur !== P.lastCur) {
         P.lastCur = cur;
         if (!document.activeElement?.closest?.("#wp-body")) render();
       }
       // vehicle parameters (WP speed, radii): once, when the list is COMPLETE; again when the link/vehicle changes (#7)
       const pkey = S.st?.connected && S.st?.params_complete ? `${S.st.firmware}|${S.st.params_complete}` : null;
-      if (!pkey && P.paramKey) { P.paramKey = null; P.wpSpeed = null; loadRadii([]); render(); }
+      if (!pkey && P.paramKey) { P.paramKey = null; P.v = {}; loadRadii([]); render(); }
+      loadCommands();
       if (pkey && P.paramKey !== pkey) {
         P.paramKey = pkey;
         api("/api/vehicle/params", { timeout: 20000 }).then((ps) => {
-          const v47 = ps.find((p) => p.name === "WP_SPD");            // 4.7+: m/s
-          const old = ps.find((p) => p.name === "WPNAV_SPEED");      // ≤4.6: cm/s
-          P.wpSpeed = v47 ? v47.value : old ? old.value / 100 : null;
+          loadValues(ps);
           loadRadii(ps);
           render();
         }).catch(() => { P.paramKey = null; });

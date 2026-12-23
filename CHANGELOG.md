@@ -12,6 +12,95 @@ Add every change under **Unreleased** as you work; `make release-patch|minor|maj
 
 ## [Unreleased]
 
+### Added
+- Alarms for an ARMED vehicle, on every tab: a strip below the toolbar, a tone and a voice (Turkish or English, if the browser has one).
+  They report a lost link, a dead or restarted ground station, failsafes, geofence, GPS, EKF, battery, critical messages and mode changes
+  that did not come from this screen. They sound until they are acknowledged or over. Limits and sound: Settings > Alarms.
+- `tests/test_hostile_vehicle.py`: the real server against a vehicle that sends nonsense, loses 15 % of all packets, falls silent in
+  flight or is replaced by another one.
+- The flight screen says so when one "yes" covers several concerns: all questions about a mission or a parameter are in one message.
+- "OLD DATA" on the horizon, in the banner and as an alarm when the vehicle is connected but attitude, position, GPS, EKF or battery stop
+  arriving; values that never came are named as well.
+- `POST /api/flight/altitude`: another altitude in GUIDED without a new target.
+- Compass calibration shows progress and result of every compass; the accelerometer calibration marks the position the vehicle asks for.
+- PARAMETERS: bit masks are shown bit by bit, and "takes effect after a reboot" for every parameter that needs it.
+- Radio failsafe of ArduPlane, free servo outputs 9-16, WP and loiter radius of a plane, fix and satellites of a second GPS.
+- Flight plan: more mission commands (`DO_FENCE_ENABLE`, `DO_LAND_START`, `DO_VTOL_TRANSITION` ...), plane parameters of the points,
+  and a flight time that counts climbing, holding, loitering and speed changes.
+- A saved build can be deleted in the Parts Configurator.
+- A browser on another computer asks for `GCS_TOKEN` as the password (any user name). Before, the pages could not be opened there at all.
+
+### Changed
+- The newest order of the operator wins: a takeoff, target or mission start that is still waiting for the vehicle ends as soon as
+  there is a newer order. An order that armed the vehicle and is then refused disarms it again.
+- "Fly here" with a QuadPlane asks first below 15 m, because it sinks by several metres when it changes to forward flight.
+- Mode changes, arming and disarming are repeated until the vehicle answers; the newest command wins over an older one that is still
+  being repeated. DISARM and the emergency stop count only when the vehicle really reports "disarmed".
+- RTL, LAND and the other safe modes, DISARM and the emergency stop are also sent when no heartbeat arrives.
+- The map library is loaded by the page itself. Without internet the flight screen starts without a map; everything else works.
+- A mission with terrain altitudes asks first if the vehicle has no distance sensor: this ground station sends no ground heights.
+- Disconnecting from an armed vehicle asks first. "No PreArm errors" is only ticked when the vehicle itself reports it.
+- The emergency buttons stay at the top of the Actions panel in every ready-made layout, on small screens and when it is scrolled.
+- Arming with an incomplete parameter list asks first: the limits and failsafes of the vehicle are not known then.
+- The survey angle is a compass direction (0 = north).
+
+### Fixed
+- `FENCE_ALT_MAX` that is not a usable number let a takeoff to any height through without a question.
+- NaN, infinity or an unknown firmware version from the vehicle made the server answer with an error, and the screen froze.
+- The horizon stopped for good after one drawing error, and one failing panel stopped the map and the warnings.
+- In a background tab the browser slows timers down after five minutes: the ground station heartbeat stopped.
+- On a radio link that loses packets the parameter list stayed incomplete, missions were refused, and every lost piece of a log cost
+  more than a second.
+- A USB radio that is unplugged and plugged in again is found under its new name (Linux).
+- Takeoff was still sent after the operator had changed the mode; a mission transfer could go on with another vehicle.
+- Another vehicle with the same system ID on the same link kept the parameters and limits of the first one.
+- A mission or a target outside the circle fence of the vehicle, where it breaks off the flight, was accepted without a question.
+- A waypoint below home (altitude above sea level), a forbidden zone around home, and a mission far away while home is not known yet
+  were accepted without a question.
+- "EKF healthy" ignored the compass and the height. Position and attitude are no longer taken from a gimbal or companion computer.
+- An emergency stop during a takeoff that was still waiting for GUIDED: the vehicle was armed and took off after it.
+- A lost request for GPS, EKF or battery data was never repeated: the values stayed empty for the whole flight.
+- Two vehicles on one UDP port: after a silence of 5 s commands went to the other vehicle, also when ours came back.
+- "Apply altitude to all points" also changed DO_SET_HOME, camera targets and landings; home moved in flight.
+- In a plan above sea level a landing was written at 0 m above the sea, far below the ground: a plane flew into the ground before it.
+- "Start mission" after a mission that ended with a landing left a plane armed at the last item, and a QuadPlane refused to arm.
+- A fence type that was added while the fence was on was not watched by the vehicle, although the screen said "written".
+- "Change altitude" made a hovering QuadPlane fly away like an aeroplane. "Fly here" during a climb took the height of that moment
+  as the target; now it is the altitude that was ordered.
+- A QuadPlane that reports itself as a multicopter (`Q_MAV_TYPE`) got the mode numbers of ArduCopter: "RTL" switched it to FBWB.
+- Two GPS receivers whose cards are not in the order of their serial ports were swapped: a moving baseline had its heading wrong by 180°.
+- "Change altitude" ended "Fly here". Another ground station on the link hid the warning that the GCS failsafe is off.
+- Parts Configurator: after "Continue anyway" the question to write, and after writing the result, closed by themselves.
+- Half a mission after a lost link: the vehicle holds a mixture of the old and the new one. AUTO is refused until a whole one is written,
+  also after reconnecting.
+- A shorter mission written in flight, "Go to this WP" with a plan that is not on the vehicle, rally points outside the fence or with an
+  altitude above sea level, and a fence type the vehicle does not watch were accepted without a word.
+- Items at the present position (0, 0), photos (`DO_DIGICAM_CONTROL`) and unknown commands made a mission impossible to write or did nothing.
+- "Reverse order" and the survey: jumps, speed changes and the camera trigger keep their place, the lines reach the edge of the area and stay
+  inside a U-shaped one.
+- "Speed" was forgotten after a takeoff or a mode change; on a plane it only raised the lowest ground speed.
+- "Set home to current position" in flight says that the altitudes are then counted from there.
+- A refusal is shown with its own reason, not with an older message.
+- A signing key that does not fit is named and can be removed. A second copy of this program and other vehicles on the link are reported.
+- An open Parts Configurator tab kept the heartbeat alive after the flight screen was closed: the GCS failsafe did not act.
+- The warning about the station that the GCS failsafe watches ignored a range of IDs (`MAV_GCS_SYSID_HI`).
+- Writing parameters that switch a group on (`BATT2_MONITOR`, `GRIP_ENABLE`) wrote only a part. `FORMAT_VERSION` is refused: it erases all.
+- Changing the system ID of the vehicle is followed, instead of "no confirmation" and a lost link.
+- Log download: disconnecting left the vehicle sending, and it refused to arm. An empty log delayed the list by 12 s, "time left" was the
+  average since the start, and logging while disarmed looked like a failed erase.
+- Log summary: two batteries, highest altitude of planes, names of the errors, "resolved" is no error, and the last messages instead of the first.
+- Playback: a lost link is shown as lost, and a jump of the clock no longer fills the whole time line.
+- Generated builds: DroneCAN moving baseline without node IDs, receivers with two antennas, `Q_TAILSIT_ENABLE`, failsafe of the second battery,
+  too few outputs, overloaded power module, and layouts, PWM limits and spin values with which ArduPilot does not arm are found.
+- `.param` files are exported for the real vehicle also while the simulator runs; Y6 and X8 layouts fly in the simulator.
+- Long messages of the vehicle arrive in parts and were shown (and alarmed) as separate ones. Charging current was shown as unknown.
+- GPS and EKF alarms also when the page is opened after the loss; more than four critical alarms do not push each other out.
+- After **Disconnect** the last values are grey. The warning about bad signatures ends when they do.
+- Radio calibration took a stick at its end for the centre when the signal was lost.
+- Two windows: the selection in the plan stays on its point, and a change that was lost is reported.
+- Smaller things: the Panels menu lies over the warning strip, the servo panel goes on while a box is used, copied coordinates are confirmed,
+  a camera address that does not work is reported, saved files carry the local time, build names may contain "/", a full disk is named.
+
 ## [0.2.0] - 2026-12-22
 
 ### Added

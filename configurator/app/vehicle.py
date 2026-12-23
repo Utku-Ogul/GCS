@@ -18,6 +18,7 @@ import struct
 import threading
 import time
 import uuid
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -153,7 +154,15 @@ def same_value(a: float, b: float) -> bool:
     return abs(a - b) <= max(1e-6, abs(b) * 1e-6)
 
 
+LINK_LOST_S = 5              # without a heartbeat
+SYSTEM_ID = ("MAV_SYSID", "SYSID_THISMAV")          # from 4.7 on; before
 INT_TYPES = frozenset(range(mavutil.mavlink.MAV_PARAM_TYPE_UINT8, mavutil.mavlink.MAV_PARAM_TYPE_INT64 + 1))
+
+
+PARAM_BATCH = 40             # ArduPilot remembers 20 single requests at a time (GCS_Param.cpp) and answers them while more arrive
+PLANE_TYPES = (1, 19, 20, 21, 22, 23, 24, 25)          # fixed wing and VTOL
+PLANE_PARAM = "Q_ENABLE"                               # ArduPlane has it on every vehicle, ArduCopter never
+PARAM_TRIES = 5              # rounds without anything new
 
 
 class VehicleError(RuntimeError):
@@ -187,10 +196,12 @@ class Vehicle:
         self._cv = threading.Condition()
         self._op_lock = threading.Lock()      # one parameter operation at a time
         self._connect_lock = threading.RLock()     # one connection attempt at a time
+        self._growing = False                 # _read_grown is at work
         self._attempt = 0                     # number of the latest connect/disconnect: an older attempt gives up
         self.reset_state()
         self.jobs: dict[str, WriteJob] = {}
         self.hooks: list = []
+        self.before_close: list = []          # called without arguments while the link still works, before it is closed on purpose
         self.reboot_hooks: list = []          # called without arguments when we reboot the vehicle: forget what a restart makes untrue
         self.recorder = Recorder()
         self.always_heartbeat = False         # for scripts/tests without an operator (off by default)
@@ -203,6 +214,11 @@ class Vehicle:
         self.armed = False
         self.armed_since = 0.0
         self.vehicle_type = None
+        self._plane = False               # it is ArduPlane, whatever its heartbeat says
+        self._who = False                 # the link was interrupted: ask again which vehicle this is
+        self._params_at = 0.0             # when the parameter list was complete
+        self.params_known = False         # it was complete once: only parameters that became visible since then may be missing
+        self._written_at = 0.0
         self.fw_version: str | None = None
         self.params: dict[str, float] = {}
         self.param_types: dict[str, int] = {}
@@ -213,14 +229,25 @@ class Vehicle:
         self._seq = 0
         self.statustext: list[str] = []
         self.other_gcs: dict[int, float] = {}      # other GCSs seen on the link (sysid -> last seen)
+        self.other_vehicles: dict[int, float] = {}
         self.signing_active = False                  # we sign outgoing packets and reject unsigned ones
         self.vehicle_signed = False                  # was the vehicle's last heartbeat signed
         self.signing_key_stored = False
         self.signing_label = ""
+        self._unsigned_at = self._bad_at = float("-inf")      # when a heartbeat was refused because it was not signed / the wrong key
+        self._bad_count = 0
 
     @property
     def connected(self) -> bool:
-        return self.conn is not None and time.monotonic() - self.last_heartbeat < 5
+        return self.conn is not None and time.monotonic() - self.last_heartbeat < LINK_LOST_S
+
+    @property
+    def mav(self):
+        """For sending. The link can be closed at any moment by another request."""
+        conn = self.conn
+        if conn is None:
+            raise VehicleError(_("Vehicle not connected"))
+        return conn.mav
 
     def link_age(self) -> float | None:
         """Time since the last heartbeat from the vehicle (monotonic clock; not affected by system clock jumps)."""
@@ -229,6 +256,11 @@ class Vehicle:
     def other_gcs_ids(self) -> list[int]:
         now = time.monotonic()
         return sorted(k for k, t in self.other_gcs.items() if now - t < 10)
+
+    def other_vehicle_ids(self) -> list[int]:
+        """More autopilots on this link (radio network, router): only the one that answered first is controlled."""
+        now = time.monotonic()
+        return sorted(k for k, t in self.other_vehicles.items() if now - t < 10)
 
     def status(self) -> dict:
         return {
@@ -257,7 +289,14 @@ class Vehicle:
             "vehicle_signed": self.vehicle_signed,
             "rejected": getattr(sig, "reject_count", 0) if self.signing_active else 0,
             "bad_signatures": getattr(sig, "badsig_count", 0) if self.signing_active else 0,
+            "mismatch": self._mismatch(),
         }
+
+    def _mismatch(self) -> str | None:
+        """Nothing valid arrives, but something does: not signed, or signed with another key."""
+        if not self.signing_active or self.connected or time.monotonic() - max(self._unsigned_at, self._bad_at) >= 3:
+            return None
+        return "unsigned" if self._unsigned_at > self._bad_at else "key"
 
     def link_stats(self) -> dict | None:
         """Counters of the UDP protection (None on serial/TCP links)."""
@@ -265,6 +304,11 @@ class Vehicle:
         return stats() if stats else None
 
     def _allow_unsigned(self, mav, msg_id: int) -> bool:
+        """Asked for every packet without a valid signature: with none at all, or (counted before) with a wrong one."""
+        if mav.signing.badsig_count != self._bad_count:
+            self._bad_count, self._bad_at = mav.signing.badsig_count, time.monotonic()
+        elif msg_id == mavutil.mavlink.MAVLINK_MSG_ID_HEARTBEAT:
+            self._unsigned_at = time.monotonic()
         return msg_id in UNSIGNED_OK
 
     def _setup_signing(self, key: bytes, **kw) -> None:
@@ -286,6 +330,42 @@ class Vehicle:
             self.signing_active = True
             if not self.vehicle_signed and hasattr(self.conn, "release_lock"):
                 self.conn.release_lock()         # the sender we locked onto did not sign: let the real vehicle take the lock
+
+    def _check_key(self, mine: int, timeout: float = 4.0) -> None:
+        """The stored key belongs to a system ID, and every autopilot has ID 1 at first. If this is another vehicle, everything it
+        sends is refused: say so instead of waiting for parameters that cannot arrive."""
+        sig = getattr(self.conn.mav, "signing", None)
+        if sig is None or self._wait(lambda: sig.goodsig_count > 0 or self._attempt != mine, timeout) or not self.signing_active:
+            return
+        system, unsigned = self.target_system, self._unsigned_at > self._bad_at
+        self._close()
+        raise VehicleError(
+            _("A signing key is stored for the vehicle ID {n}, but this vehicle does not sign. If it is another vehicle or signing was turned "
+              "off on it, remove the stored key under Settings > Security. If not, somebody may be imitating your vehicle", n=system) if unsigned else
+            _("The signing key stored for the vehicle ID {n} does not fit this vehicle. Remove it under Settings > Security, connect again and "
+              "enter the right key", n=system))
+
+    def stored_keys(self) -> list[dict]:
+        labels = load_labels()
+        return [{"system": int(k), "label": labels.get(k, "")} for k in sorted(load_signing_keys(), key=lambda k: k.zfill(3)) if k.isdigit()]
+
+    def forget_key(self, system: int) -> None:
+        """Deletes the key on this computer only."""
+        mine = self.conn is not None and system == self.target_system
+        if mine and self.signing_active and self.connected:
+            raise VehicleError(_("The connected vehicle uses this key: turn signing off instead"))
+        keys, pending, labels = load_signing_keys(), load_pending(), load_labels()
+        for d in (keys, pending, labels):
+            d.pop(str(system), None)
+        try:
+            _write_signing_file(keys, _pending=pending, _labels=labels)
+        except OSError as e:
+            raise VehicleError(_("The signing key could not be deleted: {e}", e=e)) from None
+        if mine:
+            if self.signing_active:
+                self.conn.disable_signing()
+            self.signing_active = self.signing_key_stored = False
+            self.signing_label = ""
 
     def _store_key(self, key: bytes) -> None:
         """The vehicle uses this key."""
@@ -437,6 +517,8 @@ class Vehicle:
             raise VehicleError(_("{url}: no autopilot heartbeat within {timeout:.0f} s", url=url, timeout=timeout))
         if not self._adopt_pending():
             self._apply_signing()
+            if self.signing_active:
+                self._check_key(mine)
         self._request_version()
         if self._attempt != mine:
             self._close()
@@ -455,6 +537,9 @@ class Vehicle:
             self._close()
 
     def _close(self) -> None:
+        if self.conn is not None:
+            for hook in self.before_close:
+                hook()
         self._stop.set()
         if self._reader and self._reader is not threading.current_thread():
             self._reader.join(timeout=2)
@@ -490,6 +575,8 @@ class Vehicle:
             if PRESENCE.active() or self.always_heartbeat:
                 try:
                     conn.mav.heartbeat_send(mavutil.mavlink.MAV_TYPE_GCS, mavutil.mavlink.MAV_AUTOPILOT_INVALID, 0, 0, 0)
+                    if self._who:
+                        self._ask_version(conn)
                 except Exception:      # noqa: BLE001,S110 — a broken link is reported by the reader
                     pass
                 pause = 1.0
@@ -520,11 +607,12 @@ class Vehicle:
         radio = t == "RADIO_STATUS" and self.target_system and (src, comp) == SIK_RADIO
         with self._cv:
             if t == "HEARTBEAT":
-                if msg.type == mavutil.mavlink.MAV_TYPE_GCS and src != SOURCE_SYSTEM:
+                if msg.type == mavutil.mavlink.MAV_TYPE_GCS and (src, comp) != (SOURCE_SYSTEM, SOURCE_COMPONENT):
                     self.other_gcs[src] = time.monotonic()
                 if not link.from_autopilot(msg) or (src == self.target_system and not autopilot):
                     return
                 if self.target_system in (0, src):
+                    self._who |= bool(self.last_heartbeat) and time.monotonic() - self.last_heartbeat > 5
                     self.target_system = src
                     self.target_component = comp
                     self.last_heartbeat = time.monotonic()
@@ -533,7 +621,11 @@ class Vehicle:
                     self.armed = bool(msg.base_mode & mavutil.mavlink.MAV_MODE_FLAG_SAFETY_ARMED)
                     if self.armed and not was:
                         self.armed_since = time.monotonic()
+                    if self.vehicle_type not in (None, msg.type):          # perhaps another vehicle
+                        self._plane = False
                     self.vehicle_type = msg.type
+                else:
+                    self.other_vehicles[src] = time.monotonic()
             elif src != self.target_system and not radio:
                 return
             elif t in ("PARAM_VALUE", "AUTOPILOT_VERSION") and not autopilot:
@@ -542,20 +634,26 @@ class Vehicle:
                 name = msg.param_id.rstrip("\x00") if isinstance(msg.param_id, str) else msg.param_id
                 self.params[name] = float(msg.param_value)
                 self.param_types[name] = msg.param_type
+                self._plane |= name == PLANE_PARAM
                 self.param_count = msg.param_count
                 if msg.param_index != 65535:
                     self.param_indexes.add(msg.param_index)
                 self._seq += 1
                 self.param_seq[name] = self._seq
+                if self.params_known and not self.params_loading and not self._growing and self.param_count > len(self.params):
+                    self._growing = True
+                    start_thread(self._read_grown, self.conn)
             elif t == "AUTOPILOT_VERSION":
+                self._who = False
                 v = msg.flight_sw_version
-                self.fw_version = f"{(v >> 24) & 0xFF}.{(v >> 16) & 0xFF}.{(v >> 8) & 0xFF}"
+                self._set_version(f"{(v >> 24) & 0xFF}.{(v >> 16) & 0xFF}.{(v >> 8) & 0xFF}")
             elif t == "STATUSTEXT":
                 text = clean_text(msg.text)
                 self.statustext.append(text)
                 del self.statustext[:-100]
+                self._plane |= text.startswith("ArduPlane V")
                 if not self.fw_version and text.startswith(("ArduCopter V", "ArduPlane V")):
-                    self.fw_version = text.split()[1].lstrip("V")
+                    self._set_version(text.split()[1].lstrip("V"))
             if src == self.target_system or radio:
                 for hook in self.hooks:
                     try:
@@ -564,11 +662,19 @@ class Vehicle:
                         pass
             self._cv.notify_all()
 
-    def _request_version(self) -> None:
-        self.conn.mav.command_long_send(
+    def _set_version(self, text: str) -> None:
+        if versions.known(text):
+            self.fw_version = text
+
+    def _ask_version(self, conn) -> None:
+        conn.mav.command_long_send(
             self.target_system, self.target_component,
             mavutil.mavlink.MAV_CMD_REQUEST_MESSAGE, 0,
             mavutil.mavlink.MAVLINK_MSG_ID_AUTOPILOT_VERSION, 0, 0, 0, 0, 0, 0)
+
+    def _request_version(self) -> None:
+        self._ask_version(self.conn)
+        self.conn.mav.param_request_read_send(self.target_system, self.target_component, PLANE_PARAM.encode(), -1)      # the whole list takes a while
         mine = self._attempt
         self._wait(lambda: self.fw_version is not None or self._attempt != mine, 3)
 
@@ -577,6 +683,19 @@ class Vehicle:
         if conn is None or self.conn is not conn:
             raise VehicleError(_("The connection was closed or changed meanwhile, stopped"))
 
+    @contextmanager
+    def exclusive(self, timeout: float = 10.0):
+        """One transfer (parameters, mission) at a time, all of it on one connection. Requests do not pile up behind a slow one: they
+        would use up the threads of the server, and then RTL has to wait as well."""
+        conn = self.conn
+        if not self._op_lock.acquire(timeout=timeout):
+            raise VehicleError(_("Another transfer with the vehicle is still running, try again in a moment"))
+        try:
+            self._same_link(conn)
+            yield conn
+        finally:
+            self._op_lock.release()
+
     def _require(self, allow_armed: bool = False) -> None:
         if not self.connected:
             raise VehicleError(_("Vehicle not connected"))
@@ -584,46 +703,57 @@ class Vehicle:
             raise VehicleError(_("The vehicle is ARMED: writing parameters and rebooting are blocked"))
 
     # ------------------------------------------------------------ parameters
-    def fetch_params(self, timeout: float = 60.0) -> int:
+    def _all_params(self) -> bool:
+        return self.param_count > 0 and self.param_indexes.issuperset(range(self.param_count))
+
+    def fetch_params(self, timeout: float = 300.0, keep: bool = False) -> int:
+        """Reads the whole list. What a bad radio link lost is asked for again as long as anything new arrives: arming waits for it.
+        keep: the known values stay in use meanwhile."""
         self._require(allow_armed=True)
-        conn = self.conn
-        with self._op_lock:
+        with self.exclusive() as conn:
             with self._cv:
-                self._same_link(conn)
-                self.params.clear()
-                self.param_types.clear()
+                before_all = self._seq
+                if not keep:
+                    self.params_known = False
+                    self.params.clear()
+                    self.param_types.clear()
                 self.param_indexes.clear()
                 self.param_count = 0
                 self.params_loading = True
             try:
                 conn.mav.param_request_list_send(self.target_system, self.target_component)
-                end = time.monotonic() + timeout
-                for _attempt in range(4):
-                    # Wait until the stream stops (no new message for 1.5 s)
-                    while time.monotonic() < end:
+                end, idle, have = time.monotonic() + timeout, 0, 0
+                while True:
+                    # Wait until the stream stops (no new message for 1.5 s). Not longer than needed: another ground station that
+                    # reads parameters on the same link keeps it going, and arming waits for the end
+                    while time.monotonic() < end and not self._all_params():
                         before = self._seq
-                        self._wait(lambda b=before: self._seq != b, 1.5)
-                        if self._seq == before:
+                        if not self._wait(lambda b=before: self._seq != b or self.conn is not conn, 1.5):
                             break
+                        self._same_link(conn)
                     self._same_link(conn)
+                    if self._all_params():
+                        for n in [n for n in self.params if self.param_seq.get(n, 0) <= before_all]:       # a group was switched off
+                            del self.params[n]
+                        self._params_at, self._plane, self.params_known = time.monotonic(), PLANE_PARAM in self.params, True
+                        return len(self.params)
+                    idle = 0 if len(self.param_indexes) > have else idle + 1
+                    have = len(self.param_indexes)
+                    if idle >= PARAM_TRIES or time.monotonic() >= end:
+                        raise VehicleError(_("The parameter list arrived incomplete ({params}/{param_count})", params=len(self.params), param_count=self.param_count))
                     if not self.param_count:
                         conn.mav.param_request_list_send(self.target_system, self.target_component)
-                        continue
-                    missing = [i for i in range(self.param_count) if i not in self.param_indexes]
-                    if not missing:
-                        break
-                    for i in missing[:200]:
-                        conn.mav.param_request_read_send(
-                            self.target_system, self.target_component, b"", i)
-                if not self.param_count or not self.param_indexes.issuperset(range(self.param_count)):
-                    raise VehicleError(_("The parameter list arrived incomplete ({params}/{param_count})", params=len(self.params), param_count=self.param_count))
-                return len(self.params)
+                    for i in [i for i in range(self.param_count) if i not in self.param_indexes][:PARAM_BATCH]:
+                        conn.mav.param_request_read_send(self.target_system, self.target_component, b"", i)
             finally:
                 self.params_loading = False
 
     def _check_exact(self, name: str, value: float) -> None:
         """Parameters travel as float32. A value that would arrive as another one is refused before anything is sent."""
-        whole = self.param_types.get(name) in INT_TYPES and float(value).is_integer()
+        integer = self.param_types.get(name) in INT_TYPES
+        if integer and math.isfinite(value) and not float(value).is_integer():
+            raise VehicleError(_("{name}: only whole numbers are possible, nothing was sent", name=name))
+        whole = integer and float(value).is_integer()
         if not math.isfinite(_f32(value)) or (whole and _f32(value) != value):
             raise VehicleError(_("{name}: the value {v} cannot be transferred exactly, nothing was sent", name=name, v=value))
 
@@ -632,11 +762,18 @@ class Vehicle:
         ptype = self.param_types.get(name, mavutil.mavlink.MAV_PARAM_TYPE_REAL32)
         self._check_exact(name, value)
         conn = self.conn
+        if name in SYSTEM_ID and int(value) in self.other_vehicle_ids():
+            raise VehicleError(_("Another vehicle on this link has the ID {n} already", n=int(value)))
         for _i in range(retries):
             self._same_link(conn)
             seq0 = self.param_seq.get(name, 0)
+            self._written_at = time.monotonic()
             conn.mav.param_set_send(self.target_system, self.target_component,
                                          name.encode(), float(value), ptype)
+            if name in SYSTEM_ID and int(value) != self.target_system:
+                if self._wait(lambda: int(value) in self.other_vehicle_ids(), 2 * timeout):          # it answers with the new ID already
+                    return self._renumbered(name, int(value))
+                continue
             if self._wait(lambda: self.param_seq.get(name, 0) != seq0, timeout):
                 self._same_link(conn)
                 got = self.params[name]
@@ -646,14 +783,33 @@ class Vehicle:
                 raise VehicleError(_("{name}: wrote {v:g}, the vehicle returned {got:g}", name=name, v=value, got=got))
         raise VehicleError(_("{name}: no confirmation from the vehicle", name=name))
 
-    def reboot(self) -> None:
+    def _renumbered(self, name: str, system: int) -> float:
+        """The connected vehicle has a new system ID: follow it, with its signing key."""
+        keys, old = load_signing_keys(), str(self.target_system)
+        if self.signing_active and old in keys:
+            save_signing_keys({**keys, str(system): keys[old]})
+            set_label(system, load_labels().get(old, ""))
+        with self._cv:
+            self.other_vehicles.pop(system, None)
+            self.target_system, self.last_heartbeat = system, time.monotonic()
+            self.params[name] = float(system)
+            if hasattr(self.conn, "_system"):
+                self.conn._system = system
+        return float(system)
+
+    def reboot(self, send=None) -> None:
+        """send(): sends the command and raises if the vehicle does not accept it."""
         self._require()
-        self.conn.mav.command_long_send(
-            self.target_system, self.target_component,
-            mavutil.mavlink.MAV_CMD_PREFLIGHT_REBOOT_SHUTDOWN, 0, 1, 0, 0, 0, 0, 0, 0)
+        if send:
+            send()
+        else:
+            self.conn.mav.command_long_send(
+                self.target_system, self.target_component,
+                mavutil.mavlink.MAV_CMD_PREFLIGHT_REBOOT_SHUTDOWN, 0, 1, 0, 0, 0, 0, 0, 0)
         with self._cv:
             self.params.clear()
             self.param_count = 0
+            self.params_known = False
             self.last_heartbeat = 0  # "not connected" until the heartbeat returns
             for hook in self.reboot_hooks:
                 try:
@@ -661,6 +817,31 @@ class Vehicle:
                 except Exception:      # noqa: BLE001,S110 - the reboot command is already on its way
                     pass
         start_thread(self._read_after_reboot, self.conn)
+
+    def read_again(self, booted: float = math.inf) -> None:
+        """The vehicle restarted by itself, or another one with the same ID took its place: limits and failsafes may be different now.
+        Called by the reader. booted: list read after this moment are good."""
+        if self.conn is None or self.armed or self.params_loading or self._params_at > booted:
+            return
+        self.params.clear()
+        self.param_count = 0
+        self.params_known = False
+        start_thread(self._read_after_reboot, self.conn)
+
+    def _read_grown(self, conn, settle: float = 2.0) -> None:
+        """Switching on a group (BATT2_MONITOR, RNGFND1_TYPE...) makes the vehicle show more parameters. They are read once the writing
+        is over, and not in flight: commands wait while a list is being read."""
+        try:
+            while self.conn is conn and self.params_known and self.param_count > len(self.params):
+                if self.armed or not self.connected or time.monotonic() - self._written_at < settle:
+                    time.sleep(0.5)
+                    continue
+                try:
+                    self.fetch_params(keep=True)
+                except (VehicleError, OSError, AttributeError):
+                    time.sleep(settle)
+        finally:
+            self._growing = False
 
     def _read_after_reboot(self, conn, settle: float = 3.0, timeout: float = 90.0) -> None:
         """Arming and takeoff wait for the complete parameter list, so read it again whichever screen asked for the reboot."""
@@ -689,8 +870,19 @@ class Vehicle:
     # ------------------------------------------------------------ bulk write
     @property
     def kind(self) -> str:
-        """"plane" for ArduPlane (fixed wing and VTOL types), else "copter"."""
-        return "plane" if self.vehicle_type in (1, 19, 20, 21, 22, 23, 24, 25) else "copter"
+        """"plane" for ArduPlane (fixed wing and VTOL types), else "copter". With Q_MAV_TYPE a QuadPlane reports itself as a multicopter:
+        its modes have other numbers, and "RTL" switched it to FBWB."""
+        return "plane" if self._plane or self.vehicle_type in PLANE_TYPES else "copter"
+
+    @property
+    def vtol(self) -> bool:
+        """It hovers and flies like an aeroplane."""
+        return self.kind == "plane" and (self.vehicle_type not in (None, 1) or self.params.get("Q_ENABLE", 0) >= 1)
+
+    @property
+    def mode_type(self) -> int:
+        """MAV_TYPE whose mode numbers this vehicle uses."""
+        return 1 if self.kind == "plane" else self.vehicle_type or 2
 
     def start_write(self, wanted: list[dict], kept: list[dict] | None = None) -> WriteJob:
         """wanted: [{"name", "value", "bits"?}]  -> starts a write job in the background."""
@@ -728,7 +920,7 @@ class Vehicle:
                     old = self.params[name]
                     value = float(p["value"])
                     if p.get("bits") is not None:
-                        value = float(int(old) | int(p["bits"]))
+                        value = float((int(old) if math.isfinite(old) else 0) | int(p["bits"]))
                     try:
                         self._check_exact(name, value)
                         if same_value(old, value):
@@ -736,7 +928,7 @@ class Vehicle:
                         else:
                             got = self.set_param(name, value)
                             reboot = versions.describe(name, meta_ver, self.kind)["reboot"]
-                            job.reboot_needed |= reboot
+                            job.reboot_needed |= reboot or name == "FENCE_TYPE"          # with the fence on, ArduPilot watches a new type only then
                             results[name] = {"name": name, "status": "written", "old": old, "new": got,
                                              "reboot": reboot}
                     except VehicleError as e:

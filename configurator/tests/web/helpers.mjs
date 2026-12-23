@@ -54,10 +54,14 @@ export function loadPage({ html = "", storage = {}, language = "en-US", globals 
 
 /** Answer of a test that leaves the question open; the test clicks its buttons itself. */
 export const HOLD = Symbol("hold");
+const later = setImmediate;       // the real one, also while a test controls the clock
 /** jsdom has no modal dialogs. The questions of util.js are answered by the global confirm, prompt and alert of the test, at once. */
 export function modalDialogs(window) {
   const D = window.HTMLDialogElement.prototype, define = (k, value) => Object.defineProperty(D, k, { value, configurable: true, writable: true });
-  define("close", function (v) { if (!this.open) return; if (v !== undefined) this.returnValue = v; this.open = false; this.dispatchEvent(new window.Event("close")); });
+  define("close", function (v) { if (!this.open) return; if (v !== undefined) this.returnValue = v; this.open = false;
+    const tell = () => this.dispatchEvent(new window.Event("close"));
+    if (this.classList.contains("ask")) tell(); else later(tell);        // a browser sends it as a task of its own, when the next dialog may be open
+  });
   window.addEventListener("submit", (e) => { if (e.target.getAttribute("method") === "dialog") { e.preventDefault(); e.target.closest("dialog").close(e.submitter?.value ?? ""); } });
   define("showModal", function () {
     this.open = true;

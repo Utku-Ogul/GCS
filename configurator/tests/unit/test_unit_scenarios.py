@@ -30,14 +30,14 @@ NOT_APPLICABLE = {
     "battery_hud_overlap": "layout of another program; needs a real browser",
     "log_download_no_feedback": "no destination dialog: the server stores the file and reports a job",
     "plane_asymmetric_link": "RADIO_STATUS is only listed on the Status page, no link quality is derived from it",
-    "duplicate_ground_station_identity": "two stations with one identity cannot be told apart; other identities are listed (other_gcs)",
+    "duplicate_ground_station_identity": "two copies of this program differ in the component ID: test_second_copy_of_this_program_is_noticed",
     "packet_sequence_wrap": "no packet loss is calculated",
     "heartbeat_service_health": "the heartbeat depends on the operator screen: tests/test_gcs_safety.py",
     "quadplane_transition_display": "the transition state is not shown, only the mode reported by the vehicle",
     "local_target_frame_conflict": "no local targets are sent",
     "local_target_down_axis": "no local targets are sent",
     "guided_altitude_reference_missing": "guided targets have no import; the altitude is always relative to home and sent as such",
-    "command_int_reposition_encoding": "DO_REPOSITION is not used; the guided target is tested in mission_integer_coordinate_encoding",
+    "command_int_reposition_encoding": "the guided target (DO_REPOSITION) is tested in mission_integer_coordinate_encoding",
     "ekf_origin_altitude_millimetres": "the EKF origin is never set",
     "command_long_retry_confirmation": "commands are never repeated automatically: the operator sees the missing answer",
     "parameter_partial_ftp_count": "parameters are not read by FTP; the incomplete list is tested in test_unit_vehicle_*",
@@ -196,10 +196,11 @@ def mission_integer_coordinate_encoding(client, monkeypatch):
         a = mav.items[1]
         assert a[:5] == (1, 0, 1, 3, 16) and a[11:] == (-353621474, 1491651746, 80.25, 0)
     with fake_vehicle(mode="GUIDED") as mav:
+        monkeypatch.setattr(VEHICLE, "armed", True)
+        FLIGHT.t["alt"] = 65
         FLIGHT.goto(LAT, LON, 65)
         name, a = mav.sent[-1]
-        assert name == "set_position_target_global_int_send"
-        assert a[1:8] == (1, 0, 6, 0b110111111000, -353621474, 1491651746, 65)
+        assert name == "command_int_send" and a[:4] == (1, 0, 6, 192) and a[-3:] == (-353621474, 1491651746, 65)
 
 
 def mission_upload_repeated_request(client, monkeypatch):

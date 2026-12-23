@@ -9,7 +9,7 @@ async function open({ st = {}, tel = {}, status = {}, hidden = [], ...o } = {}) 
   S = { st: state(st, tel), status };
   const { api } = await F.mod("util.js");
   const toast = (t, c) => toasts.push([t, c]);
-  const C = { S, api, toast, command: (...a) => cmds.push(a), hooks: { resize: {} }, fmtN: (v, d = 1) => (v === null || v === undefined ? "—" : Number(v).toFixed(d)),
+  const C = { S, api, toast, command: (...a) => { cmds.push(a); return o.refuse ? undefined : "accepted"; }, hooks: { resize: {} }, fmtN: (v, d = 1) => (v === null || v === undefined ? "—" : Number(v).toFixed(d)),
     act: async (fn, ok) => { try { const r = await fn(); toast(ok, "ok"); return r; } catch (e) { toast(e.message, "err"); } },
     ws: { isVisible: (id) => visible.has(id), setVisible: (id, on) => { shown.push([id, on]); on ? visible.add(id) : visible.delete(id); } } };
   p = (await F.mod("panels.js")).initPanels(C);
@@ -32,11 +32,11 @@ describe("pre-flight checklist", () => {
     ["EKF healthy", "ok", {}, { ekf_ok: true }], ["EKF healthy", "bad", {}, { ekf_ok: false }], ["EKF healthy", "bad", {}, { ekf_ok: undefined }],
     ["Home position", "ok"], ["Home position", "bad", { home: null }],
     ["Battery ≥ 50%", "ok", {}, { battery: 50 }], ["Battery ≥ 50%", "bad", {}, { battery: 49 }], ["Battery ≥ 50%", "bad", {}, { battery: 0 }], ["Battery ≥ 50%", "warn", {}, { battery: null }],
-    ["No PreArm errors", "ok"],
-    ["No PreArm errors", "bad", { messages: [{ t: T0 / 1000 - 29, sev: "critical", text: "PreArm: Compass not calibrated" }] }],
-    ["No PreArm errors", "bad", { messages: [{ t: T0 / 1000 - 1, sev: "critical", text: "Arm: Throttle too high" }] }],
-    ["No PreArm errors", "ok", { messages: [{ t: T0 / 1000 - 31, sev: "critical", text: "PreArm: Compass not calibrated" }] }],
-    ["No PreArm errors", "ok", { messages: [{ t: T0 / 1000 - 1, sev: "info", text: "EKF3 IMU0 is using GPS" }] }],
+    ["No PreArm errors", "warn"], ["No PreArm errors", "ok", {}, {}, { "SYS_STATUS.onboard_control_sensors_present": 0x10000000, "SYS_STATUS.onboard_control_sensors_health": 0x1000ffff }], ["No PreArm errors", "bad", {}, {}, { "SYS_STATUS.onboard_control_sensors_present": 0x10000000, "SYS_STATUS.onboard_control_sensors_health": 0xffff }],
+    ["No PreArm errors", "bad", { messages: [{ t: T0 / 1000 - 29, sev: "CRIT", text: "PreArm: Compass not calibrated" }] }],
+    ["No PreArm errors", "bad", { messages: [{ t: T0 / 1000 - 1, sev: "CRIT", text: "Arm: Throttle too high" }] }],
+    ["No PreArm errors", "warn", { messages: [{ t: T0 / 1000 - 31, sev: "CRIT", text: "PreArm: Compass not calibrated" }] }],
+    ["No PreArm errors", "warn", { messages: [{ t: T0 / 1000 - 1, sev: "INFO", text: "EKF3 IMU0 is using GPS" }] }],
     ["Vibration", "ok", {}, {}, { "VIBRATION.vibration_z": 29.9 }], ["Vibration", "bad", {}, {}, { "VIBRATION.vibration_z": 30 }],
     ["Vibration", "bad", {}, {}, { "VIBRATION.vibration_x": 31 }], ["Vibration", "bad", {}, {}, { "VIBRATION.vibration_y": 60 }],
   ]) {
@@ -52,7 +52,7 @@ describe("pre-flight checklist", () => {
     assert.equal(await check("Battery ≥ 50%", {}, { ...t, battery: 30 }), "bad");
   });
   test("the newest PreArm text is shown, as text", async () => {
-    await open({ st: { messages: [{ t: T0 / 1000 - 5, sev: "critical", text: "PreArm: old" }, { t: T0 / 1000 - 1, sev: "critical", text: "PreArm: <img src=x>" }] } });
+    await open({ st: { messages: [{ t: T0 / 1000 - 5, sev: "CRIT", text: "PreArm: old" }, { t: T0 / 1000 - 1, sev: "CRIT", text: "PreArm: <img src=x>" }] } });
     assert.match(F.text("#checklist"), /PreArm: <img src=x>/);
     assert.equal(F.$("#checklist img"), null);
   });
@@ -70,11 +70,21 @@ describe("pre-flight checklist", () => {
 });
 
 describe("servo and relay", () => {
-  test("outputs: value, hidden unused ones, inputs", async () => {
+  test("outputs: value, also those without a signal so far (AUX), inputs", async () => {
     await open({ status: { "SERVO_OUTPUT_RAW.servo1_raw": 1500, "SERVO_OUTPUT_RAW.servo2_raw": 0, "SERVO_OUTPUT_RAW.servo9_raw": 0, "SERVO_OUTPUT_RAW.servo10_raw": 1100, "RC_CHANNELS.chan1_raw": 2200, "RC_CHANNELS.chan9_raw": 1500 } });
-    assert.deepEqual(F.$$("[data-servo]").map((e) => [e.dataset.servo, e.value]), [["1", "1500"], ["2", "0"], ["10", "1100"]]);
-    assert.deepEqual(F.$$("#servo-table .bar > div").map((e) => Math.round(parseFloat(e.style.width))), [50, 0, 21, 100]);
+    assert.deepEqual(F.$$("[data-servo]").map((e) => [e.dataset.servo, e.value]), [["1", "1500"], ["2", ""], ["9", ""], ["10", "1100"]]);
+    assert.deepEqual(F.$$("#servo-table .bar > div").map((e) => Math.round(parseFloat(e.style.width))), [50, 0, 0, 21, 100]);
+    assert.equal(F.$('[data-servo="9"]').placeholder, "off");
+    await F.set('[data-servo="9"]', "1750");
+    assert.deepEqual(cmds, [[183, [9, 1750], "OUT9 = 1750"]]);
     assert.match(F.text("#servo-table"), /RC12200$/);
+  });
+  test("while a box is in use the others go on; what was refused does not stay", async () => {
+    const at = (a, b) => ({ "SERVO_OUTPUT_RAW.servo1_raw": a, "SERVO_OUTPUT_RAW.servo2_raw": b }), box = (n) => F.$(`[data-servo="${n}"]`);
+    await open({ status: at(1500, 1500), refuse: true });
+    box(1).focus(); box(1).value = "1234"; S.status = at(1600, 1700); p.onStatus();
+    assert.deepEqual([box(1).value, box(2).value, F.document.activeElement === box(1)], ["1234", "1700", true]);
+    F.fire(box(1), "change"); await flush(); assert.equal(box(1).value, "1600");
   });
   test("no data says so", async () => { await open(); assert.match(F.text("#servo-table"), /No data/); });
   test("a typed value is DO_SET_SERVO for this output, and not overwritten while typing", async () => {
@@ -120,7 +130,7 @@ describe("gimbal and camera commands", () => {
 
 describe("calibration", () => {
   const CAL = { gyro: [241, [1, 0, 0, 0, 0, 0, 0]], baro: [241, [0, 0, 1, 0, 0, 0, 0]], level: [241, [0, 0, 0, 0, 2, 0, 0]], accel: [241, [0, 0, 0, 0, 1, 0, 0]],
-    compass: [42424, [0, 1, 1, 0, 0]], "compass-cancel": [42426, [0]], "compass-accept": [42425, [0]] };
+    compass: [42424, [0, 1, 1, 0, 0]], "compass-cancel": [42426, [0]] };
   for (const [k, want] of Object.entries(CAL)) {
     test(`${k}: the MAVLink command, and nothing while armed`, async () => {
       await open();
@@ -142,13 +152,40 @@ describe("calibration", () => {
       assert.deepEqual(cmds.map((c) => [c[0], c[1]]), [[42429, [n]]]);
     });
   }
-  for (const [n, text] of [[0, "Not started"], [1, "Waiting"], [2, "Step 1"], [3, "Step 2"], [4, "SUCCESS"], [5, "FAILED"], [6, "Bad orientation"], [7, "Bad radius"], [9, "9"]]) {
-    test(`compass result ${n} is ${text}`, async () => {
-      await open({ status: { "MAG_CAL_REPORT.cal_status": n, "MAG_CAL_REPORT.fitness": 7.123 } });
-      assert.equal(F.text("#calib-status"), `Compass result: ${text} · fitness 7.12`);
+  const cal = (accel = {}, compass = [], compass_started = false) => ({ st: { calibration: { accel: { position: null, result: null, ...accel }, compass, compass_started } } });
+  test("no button that ends a running compass calibration by 'accepting' it", async () => { await open(); assert.equal(F.$('[data-cal="compass-accept"]'), null); });
+  for (const [n, name] of [[1, "Level"], [3, "Right side"], [6, "Upside down"]]) {
+    test(`the vehicle asks for ${name}: it is named and only its button works, also after a reload`, async () => {
+      await open(cal({ position: n }));
+      assert.equal(F.$("#accel-pos").classList.contains("hidden"), false);
+      assert.match(F.text("#calib-status"), new RegExp(`next position: ${name}\\.`));
+      assert.deepEqual(F.$$("[data-apos]").filter((b) => !b.disabled).map((b) => b.textContent), [name]);
+      assert.deepEqual(F.$$("[data-apos].next").map((b) => b.textContent), [name]);
     });
   }
-  test("compass progress", async () => { await open({ status: { "MAG_CAL_PROGRESS.completion_pct": 42 } }); assert.match(F.text("#calib-status"), /42%/); assert.equal(F.$("#calib-status .bar div").style.width, "42%"); });
+  test("positions stay visible from the start to the first question, and go away with the result", async () => {
+    await open(cal()); await F.click('[data-cal="accel"]'); p.onStatus();
+    assert.equal(F.$("#accel-pos").classList.contains("hidden"), false);
+    for (const [result, text] of [["success", "SUCCESS"], ["failed", "FAILED"]]) {
+      S.st = state(cal({ result }).st); p.onStatus();
+      assert.equal(F.$("#accel-pos").classList.contains("hidden"), true); assert.equal(F.text("#calib-status"), `Accelerometer result: ${text}`);
+    }
+  });
+  test("each compass has its own line; a good one does not hide a failing one", async () => {
+    await open(cal({}, [{ id: 0, pct: 100, attempt: 1, result: 4, fitness: 5.123, saved: true }, { id: 1, pct: 41, attempt: 3, result: null }]));
+    assert.match(F.text("#calib-status"), /^Compass 1 result: SUCCESS · fitness 5\.12 · stored.*Compass 2: 41% · attempt 3, the one before failed$/);
+    assert.equal(F.$("#calib-status .bar div").style.width, "41%");
+    S.st = state(cal({}, [{ id: 0, pct: 100, result: 4, fitness: 5, saved: true }, { id: 1, pct: 100, result: 5, fitness: 90, saved: false }]).st); p.onStatus();
+    assert.match(F.text("#calib-status"), /Compass 2 result: FAILED · fitness 90\.00.*Reboot the autopilot/);
+  });
+  test("started, nothing reported yet", async () => { await open(cal({}, [], true)); assert.match(F.text("#calib-status"), /waiting for the first progress report/); });
+  for (const [n, text] of [[0, "Not started"], [1, "Waiting"], [2, "Step 1"], [3, "Step 2"], [4, "SUCCESS"], [5, "FAILED"], [6, "Bad orientation"], [7, "Bad radius"], [9, "9"]]) {
+    test(`compass result ${n} is ${text}`, async () => {
+      await open(cal({}, [{ id: 0, pct: 100, result: n, fitness: 7.123, saved: false }, { id: 1, pct: 5, result: null }]));
+      assert.ok(F.text("#calib-status").startsWith(`Compass 1 result: ${text} · fitness 7.12${n === 4 ? " · NOT stored" : ""}Compass 2: 5%`), F.text("#calib-status"));
+    });
+  }
+  test("compass progress", async () => { await open(cal({}, [{ id: 0, pct: 42, attempt: 1, result: null }])); assert.match(F.text("#calib-status"), /42%/); assert.equal(F.$("#calib-status .bar div").style.width, "42%"); });
 });
 
 describe("parameter panel", () => {
@@ -168,11 +205,14 @@ describe("parameter panel", () => {
   });
   test("no: the old value comes back", async () => { await openP(); F.dialogs.confirm = false; await F.set(box(), "2000"); assert.deepEqual([box().value, F.server.log], ["1500", []]); });
   for (const v of ["", " "]) test(`"${v}" is not written as 0`, async () => { await openP(); await F.set(box(), v); assert.deepEqual([box().value, F.server.log, F.dialogs.asked], ["1500", [], []]); });
-  test("a refusal is shown and the box stays marked as not written", async () => {
+  test("a bit mask is shown with all its digits", async () => {
+    await openP({ "GET /api/vehicle/params": [{ name: "SERVO_GPIO_MASK", value: 268435456, h: "" }, { name: "X", value: 0.10000000149, h: "" }] });
+    assert.deepEqual(F.$$("[data-p]").map((e) => e.value), ["268435456", "0.1"]);
+  });
+  test("a refusal is shown and the box has the value of the vehicle again", async () => {
     await openP({ "POST /api/vehicle/param": () => refuse(409, "refused") });
-    F.fire(box(), "input"); await F.set(box(), "2000");
-    assert.deepEqual(toasts.at(-1), ["refused", "err"]);
-    assert.ok(box().classList.contains("dirty"));
+    const was = box().value; F.fire(box(), "input"); await F.set(box(), "2000");
+    assert.deepEqual([toasts.at(-1), box().value, box().classList.contains("dirty")], [["refused", "err"], was, false]);
   });
   test("search by name or description", async () => {
     await openP(); await F.set("#param-q", "altit", "input"); assert.equal(F.$$("[data-p]").length, 1);
@@ -217,6 +257,10 @@ describe("status and graph", () => {
     S.st.telemetry.roll = 1; for (let i = 0; i < 40; i++) draw(1000);
     assert.ok(F.ctx("#graph").texts.every((t) => Number(t.text) < 10), JSON.stringify(F.ctx("#graph").texts.map((t) => t.text)));
   });
+  test("values are shown in the chosen units", async () => {
+    await open({ storage: { "gcs-graph": ["alt", "roll"], "gcs-units": { alt: "ft" } }, tel: { alt: 100, roll: 5 } }); draw(200);
+    assert.deepEqual([F.text("#gl-0"), F.text("#gl-1")], ["328.084 ft", "5.000"]);
+  });
   test("a missing value leaves a gap, it is not drawn as 0", async () => {
     await open({ storage: { "gcs-graph": ["voltage"] }, tel: { voltage: null } }); draw(200);
     assert.equal(F.text("#gl-0"), "");
@@ -248,6 +292,12 @@ describe("camera", () => {
   test("WebRTC page in a frame, but never a page of this server", async () => {
     await go("video", "http://10.0.0.5:8889/cam/"); assert.equal(F.$(".cam-view iframe").src, "http://10.0.0.5:8889/cam/");
     await go("video", "http://127.0.0.1:8080/webrtc"); assert.equal(F.$(".cam-view iframe"), null); assert.match(toasts.at(-1)[0], /page of this server/);
+  });
+  test("a video that cannot be opened says so", async () => {
+    F.$("#cam-video").play = async () => { throw Object.assign(new Error("x"), { name: "NotSupportedError" }); };
+    await go("video", "https://h/none.mp4"); assert.deepEqual(toasts.at(-1), ["Camera: The video could not be opened", "err"]);
+    F.$("#cam-video").play = async () => { throw Object.assign(new Error("x"), { name: "NotAllowedError" }); }; toasts.length = 0;          // the browser wants a click first
+    await go("video", "https://h/v.mp4"); assert.deepEqual(toasts, []);
   });
   test("plain video file", async () => { await go("video", "https://h/v.mp4"); assert.equal(F.$("#cam-video").getAttribute("src"), "https://h/v.mp4"); });
   test("HLS: the library is loaded from a pinned version with a checksum", async () => {

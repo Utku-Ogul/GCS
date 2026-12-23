@@ -56,6 +56,7 @@ def test_normal_flight(summary):
                 (5, "VIBE", 0, 1.0, 2.0, 3.0, 0), (6, "MODE", 5, 5, 1), (7, "BAT", 0, 14.236, 31.26, 812.6), (8, "CTUN", 0.5, 7.0),
                 (9, "GPS", 0, 3, 2000, 2300, 17), (10, "GPS", 0, 3, 3000, 2300, 9), (61.5, "MODE", 9, 9, 1))
     assert s == {"duration_s": 61.5, "max_alt_m": 12.3, "min_voltage": 14.24, "max_current": 31.3, "used_mah": 813,
+                 "batteries": [{"n": 1, "min_voltage": 14.24, "max_current": 31.3, "used_mah": 813}],
                  "modes": ["STABILIZE", "LOITER", "LAND"], "errors": [], "messages": [], "vibe_max": [1.0, 2.0, 3.0], "clip": 0, "max_sats": 17,
                  "vehicle": "ArduCopter V4.6.0 (3fc7011a)", "records": 12, "notes": []}
 
@@ -111,6 +112,12 @@ def test_vehicle_text(summary, texts, want):
 
 @pytest.mark.parametrize("text,kept", [
     ("PreArm: bad compass", True), ("Crash: Disarming", True), ("EKF3 lane switch 1", True), ("Radio Failsafe", True), ("GPS Glitch or lost", True),
+    # ArduCopter/crash_check.cpp, AP_BattMonitor.cpp, AP_NavEKF3, ArduCopter/events.cpp, AP_Arming.cpp
+    ("Potential Thrust Loss (1)", True), ("Battery 1 is low 10.40V used 142 mAh", True), ("Battery 2 is critical 10.10V used 900 mAh", True),
+    ("Yaw Imbalance 80%", True), ("SmartRTL Unavailable, Trying RTL Mode", True), ("EKF3 IMU0 stopped aiding", True), ("GPS 1: not healthy", True),
+    ("Parachute: Released", True), ("Hard landing detected", True), ("Vibration compensation ON", True), ("No RC Receiver", True),
+    ("EKF3 IMU0 initialised", False), ("EKF3 IMU0 tilt alignment complete", False), ("EKF3 IMU0 is using GPS", False), ("EKF3 IMU0 origin set", False),
+    ("GPS 1: detected u-blox", False), ("RCOut: PWM:1-14", False), ("Barometer 1 calibration complete", False), ("Glow plug allowed", False),
     ("EMERGENCY stop", True), ("Warning: low", True), ("Internal ERROR 0x1", True), ("Mission: 3 WP", False), ("Frame: QUAD/X", False)])
 def test_important_messages(summary, text, kept):
     assert summary((0, "MSG", text))["messages"] == ([text] if kept else [])
@@ -118,13 +125,40 @@ def test_important_messages(summary, text, kept):
 
 def test_errors_are_listed_and_counted(summary):
     s = summary(COPTER, *[(i, "ERR", 6, i) for i in range(45)])
-    assert len(s["errors"]) == 40 and s["errors"][1] == "Subsystem 6 code 1"
-    assert any("45" in n for n in s["notes"])
+    assert len(s["errors"]) == 40 and s["errors"][-1] == "Battery failsafe (subsystem 6, code 44)"          # the crash is at the end
+    assert any(n.startswith("44 error records") for n in s["notes"]) and any(n.startswith("4 earlier error") for n in s["notes"])
+
+
+@pytest.mark.parametrize("subsys,code,shown", [
+    (3, 0, []), (16, 0, []), (12, 1, ["Crash check (subsystem 12, code 1)"]), (25, 1, ["Loss of thrust (subsystem 25, code 1)"]),
+    (10, 0, ["Flight mode refused (subsystem 10, code 0)"]), (99, 2, ["Subsystem 99 code 2"])])
+def test_errors_have_names_and_resolved_is_none(summary, subsys, code, shown):
+    assert summary(COPTER, (1, "ERR", subsys, code))["errors"] == shown
+
+
+def test_highest_altitude_of_a_plane(summary):
+    """CTUN of ArduPlane has no altitude."""
+    types = {**TYPES, "CTUN": (134, "Qff", "TimeUS,NavRoll,Roll"), "POS": (139, "Qff", "TimeUS,Alt,RelHomeAlt")}
+    assert summary((1, "CTUN", 1.0, 2.0), (2, "POS", 938.0, 40.04), (3, "POS", 930.0, 12.0), types=types)["max_alt_m"] == 40.0
+    assert summary((1, "CTUN", 0.5, 12.0), (2, "POS", 938.0, 40.0), types={**TYPES, "POS": types["POS"]})["max_alt_m"] == 12.0
 
 
 def test_lists_are_limited(summary):
-    s = summary(COPTER, *[(i, "MSG", f"error {i}") for i in range(60)], *[(100 + i, "MODE", i % 2, i % 2, 1) for i in range(60)])
-    assert len(s["messages"]) == 40 and len(s["modes"]) == 40 and s["messages"][0] == "error 0"
+    s = summary(COPTER, *[(i, "MSG", f"error {i}") for i in range(70)], *[(100 + i, "MODE", i % 2, i % 2, 1) for i in range(60)])
+    assert len(s["messages"]) == 60 and len(s["modes"]) == 40 and s["messages"][-1] == "error 69" and any("10 earlier" in n for n in s["notes"])
+
+
+def test_repeated_message_takes_one_line(summary):
+    """The same PreArm text every 30 s must not push out what happened later in the flight."""
+    s = summary(COPTER, *[(i, "MSG", "PreArm: bad compass") for i in range(200)], (300, "MSG", "Crash: Disarming"))
+    assert s["messages"] == ["PreArm: bad compass (\u00d7 200)", "Crash: Disarming"]
+
+
+def test_batteries_are_not_mixed(summary):
+    """BAT.Inst: battery 1 was emptied to 10.4 V, the second monitor watches a 5 V supply."""
+    s = summary(COPTER, (1, "BAT", 0, 12.6, 5.0, 10), (2, "BAT", 1, 5.0, 1.0, 5), (3, "BAT", 0, 10.4, 20.0, 753), (4, "BAT", 1, 4.12, 1.5, 55))
+    assert (s["min_voltage"], s["max_current"], s["used_mah"]) == (10.4, 20.0, 753)
+    assert s["batteries"] == [{"n": 1, "min_voltage": 10.4, "max_current": 20.0, "used_mah": 753}, {"n": 2, "min_voltage": 4.12, "max_current": 1.5, "used_mah": 55}]
 
 
 @pytest.mark.parametrize("x,y,z,clip,notes", [(30, 0, 0, 0, 0), (30.1, 0, 0, 0, 1), (0, 31, 0, 0, 1), (0, 0, 31, 0, 1), (1, 1, 1, 1, 1), (60, 60, 60, 9, 2)])

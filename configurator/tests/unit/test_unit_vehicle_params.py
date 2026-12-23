@@ -6,6 +6,7 @@ import threading
 
 import pytest
 
+from app.link import SOURCE_COMPONENT
 from app import vehicle as vmod
 from app.vehicle import VehicleError
 from test_unit_vehicle_rig import F32, I8, I16, I32, M, bench, hb, pv, text  # noqa: F401
@@ -143,7 +144,7 @@ def test_link_lost_half_way(bench):  # noqa: F811
 
 
 @pytest.mark.parametrize("missing", [200, 201, 450])
-def test_at_most_200_requests_per_round(bench, missing):  # noqa: F811
+def test_requests_go_out_in_small_batches(bench, missing):  # noqa: F811
     params = {f"L{i:04d}": i for i in range(500)}
     v, ap = bench.vehicle(params, loaded=False)
     names = list(params)
@@ -160,7 +161,7 @@ def test_at_most_200_requests_per_round(bench, missing):  # noqa: F811
         ap.queue(ap.pv(names[i]))
     ap.on_read, bench.before_wait = on_read, before
     assert v.fetch_params() == 500
-    assert max(bursts) == 200 and sum(bursts) == missing
+    assert max(bursts) == vmod.PARAM_BATCH and sum(bursts) == missing
 
 
 def test_time_limit_is_respected(bench):  # noqa: F811
@@ -268,12 +269,46 @@ def test_write_uses_float_for_an_unknown_type(bench):  # noqa: F811
     assert ap.names("param_set_send")[0][4] == F32
 
 
-@pytest.mark.parametrize("ptype,value,stored", [(I8, 2.5, 2), (I8, 300.0, 127), (I8, -200.0, -128), (I16, 40000.0, 32767), (I32, 0.4, 0)])
+@pytest.mark.parametrize("ptype,value,stored", [(I8, 300.0, 127), (I8, -200.0, -128), (I16, 40000.0, 32767)])
 def test_integer_parameter_that_cannot_hold_the_value(bench, ptype, value, stored):  # noqa: F811
     v, ap = bench.vehicle({"X": (1, ptype)})
     with pytest.raises(VehicleError, match=f"returned {stored}"):
         v.set_param("X", value)
     assert v.params["X"] == stored and len(ap.writes()) == 1
+
+
+@pytest.mark.parametrize("ptype,value", [(I8, 2.5), (I16, 100.6), (I32, 0.4)])
+def test_a_fraction_for_a_whole_number_is_not_sent(bench, ptype, value):  # noqa: F811
+    """RC_SPEED 100.6: the vehicle stored 100, the screen said "failed" and showed the old value."""
+    v, ap = bench.vehicle({"X": (1, ptype)})
+    with pytest.raises(VehicleError, match="only whole numbers"):
+        v.set_param("X", value)
+    assert v.params["X"] == 1 and ap.writes() == []
+
+
+def _renumbers(bench, v, ap, to):  # noqa: F811
+    def on_set(name, value):
+        ap.sysid = to
+        ap.queue(hb(sysid=to))
+    ap.on_set = on_set
+
+
+@pytest.mark.parametrize("name", ["MAV_SYSID", "SYSID_THISMAV"])
+def test_the_link_follows_a_new_system_id(bench, monkeypatch, name):  # noqa: F811
+    """The vehicle answers with the new ID at once: "no confirmation" was shown, and the link was lost until the next Connect."""
+    v, ap = bench.vehicle({name: 1, "X": 5})
+    _renumbers(bench, v, ap, 7)
+    assert v.set_param(name, 7) == 7 and (v.target_system, v.params[name], v.other_vehicle_ids()) == (7, 7, [])
+    v._handle(hb(sysid=1))
+    assert v.target_system == 7
+
+
+def test_a_system_id_that_another_vehicle_has_is_refused(bench):  # noqa: F811
+    v, ap = bench.vehicle({"MAV_SYSID": 1})
+    v._handle(hb(sysid=7))
+    with pytest.raises(VehicleError, match="has the ID 7 already"):
+        v.set_param("MAV_SYSID", 7)
+    assert ap.writes() == [] and v.target_system == 1
 
 
 @pytest.mark.parametrize("answer", [0.0, -7.0, 6.99, 7.01, 70.0, math.nan, math.inf])
@@ -296,7 +331,7 @@ def test_nan_is_never_confirmed(bench, value):  # noqa: F811
 def test_value_outside_float32_is_not_sent_as_something_else(bench):  # noqa: F811
     """1e39 does not fit: the real encoder refuses it, no packet leaves."""
     out = []
-    mav = M.MAVLink(type("F", (), {"write": lambda self, b: out.append(b)})(), 254, 190)
+    mav = M.MAVLink(type("F", (), {"write": lambda self, b: out.append(b)})(), 254, SOURCE_COMPONENT)
     v, _ap = bench.vehicle({"X": 1})
     v.conn.mav = mav
     with pytest.raises((OverflowError, struct.error, VehicleError)):
@@ -383,3 +418,58 @@ def test_unknown_name_gets_no_confirmation(bench):  # noqa: F811
     with pytest.raises(VehicleError, match="NOPE: no confirmation"):
         v.set_param("NOPE", 1)
     assert "NOPE" not in v.params
+
+
+# ------------------------------------------------------------------ a group is switched on: the vehicle shows more parameters
+def grown(bench, **kw):  # noqa: F811
+    v, ap = bench.vehicle({"A": 1, "BATT2_MONITOR": 0, "RTL_ALT_M": 15}, loaded=False, **kw)
+    v.fetch_params()
+    ap.reveal["BATT2_MONITOR"] = {"BATT2_CAPACITY": 3300}
+    v.set_param("BATT2_MONITOR", 4)
+    return v, ap
+
+
+def test_new_parameters_are_read_by_themselves(bench):  # noqa: F811
+    v, ap = grown(bench)
+    assert v.param_count == 4 and "BATT2_CAPACITY" not in v.params and v.params_known
+    assert [(f.__name__, a) for f, a in bench.started] == [("_read_grown", (v.conn,))]
+    v.set_param("RTL_ALT_M", 33)                             # the other values can still be written, and no second reader starts
+    assert len(bench.started) == 1
+    t = bench.now
+    v._read_grown(v.conn)
+    assert v.params == {"A": 1, "BATT2_MONITOR": 4, "RTL_ALT_M": 33, "BATT2_CAPACITY": 3300} and bench.now - t >= 1.5
+    assert v.params_known and not v.params_loading and not v._growing
+    ap.table.pop("BATT2_CAPACITY")
+    v.fetch_params(keep=True)
+    assert "BATT2_CAPACITY" not in v.params, "a group that was switched off"
+
+
+def test_known_values_stay_in_use_while_the_new_ones_are_read(bench):  # noqa: F811
+    v, ap = grown(bench)
+    seen = []
+    ap.on_list = lambda: (seen.append((dict(v.params), v.params_known, v.params_loading)), ap.queue(*[ap.pv(n) for n in ap.table]))
+    v._read_grown(v.conn)
+    assert seen == [({"A": 1, "BATT2_MONITOR": 4, "RTL_ALT_M": 15}, True, True)]
+
+
+def test_nothing_is_read_in_flight(bench):  # noqa: F811
+    """While a list is being read, commands wait."""
+    v, ap = grown(bench)
+    v.armed = True
+    n, naps = len(ap.names("param_request_list_send")), []
+
+    def nap(dt):
+        bench.advance(dt)
+        naps.append(len(ap.names("param_request_list_send")))
+        v.armed = len(naps) < 20
+    bench.time.sleep = nap
+    v._read_grown(v.conn)
+    assert set(naps) == {n} and len(naps) == 20 and "BATT2_CAPACITY" in v.params
+
+
+def test_no_reader_for_the_first_list_or_an_unchanged_one(bench):  # noqa: F811
+    v, _ap = bench.vehicle({"A": 1, "B": 2}, loaded=False)
+    v._handle(pv("A", 1, count=2))                           # answer to a single question before the list was read
+    v.fetch_params()
+    v.set_param("A", 5)
+    assert bench.started == []

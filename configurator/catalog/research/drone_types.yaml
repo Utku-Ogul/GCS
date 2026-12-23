@@ -198,7 +198,7 @@ presets:
       motor: tmotor_mn4014_kv330
       esc: hobbywing_xrotor_pro_40a
       battery: lipo_6s_10000
-    notes: "X650: empty 2000 g, recommended max takeoff 6300 g, ~30 min hover without payload on 6S 10000 mAh. T-Motor motors -> tmotor_curve. INS_GYRO_FILTER wiki recommendation is between 10\"=40 Hz and 20\"=20 Hz. For 18\": tmotor_mn5008_kv340 + tmotor_cf_18x6.1."
+    notes: "X650: empty 2000 g, recommended max takeoff 6300 g, ~30 min hover without payload on 6S 10000 mAh. With T-Motor Flame/Alpha ESCs -> tmotor_curve (ESC). INS_GYRO_FILTER wiki recommendation is between 10\"=40 Hz and 20\"=20 Hz. For 18\": tmotor_mn5008_kv340 + tmotor_cf_18x6.1."
     sources:
       - https://docs.holybro.com/drone-development-kit/x650-development-kit/overview
       - https://holybro.com/products/x650-development-kit

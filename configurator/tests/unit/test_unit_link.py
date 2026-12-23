@@ -6,6 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from app.link import SOURCE_COMPONENT
 from app import link
 from app.settings import SETTINGS
 from app.vehicle import signing_timestamp
@@ -111,7 +112,7 @@ def test_listening_only_on_this_computer(sockets, other, url, bound):
     c = link.open_link(url, 57600)
     assert isinstance(c, link.GuardedUdp) and c.udp_server is True
     assert [s.bound for s in sockets] == [bound] and other == []
-    assert (c.mav.srcSystem, c.mav.srcComponent) == (254, 190)
+    assert (c.mav.srcSystem, c.mav.srcComponent) == (254, SOURCE_COMPONENT)
 
 
 @pytest.mark.parametrize("url", [
@@ -144,9 +145,10 @@ def test_udpout(sockets, other, local):
 
 
 @pytest.mark.parametrize("url,baud", [("/dev/ttyACM0", 115200), ("/dev/serial/by-id/usb-Hex_Cube-if00", 57600), ("COM3", 921600)])
-def test_serial_ports_are_passed_on(sockets, other, url, baud):
-    assert link.open_link(url, baud) == "other link"
-    assert other == [(url, {"baud": baud, "source_system": 254, "source_component": 190, "autoreconnect": True})] and sockets == []
+def test_serial_ports_are_opened_as_they_are(sockets, other, monkeypatch, url, baud):
+    monkeypatch.setattr(link, "SteadySerial", lambda *a, **kw: (a, kw))
+    assert link.open_link(url, baud) == ((url, baud), {"source_system": 254, "source_component": SOURCE_COMPONENT})
+    assert other == [] and sockets == []
 
 
 # ------------------------------------------------------------------ TCP client
@@ -324,6 +326,34 @@ def test_lock_expires_after_five_seconds(udp, silence, takes):
     assert udp.locked == (B if takes else A)
 
 
+@pytest.mark.parametrize("back", [A, C], ids=["same address", "new port after a reboot"])
+@pytest.mark.parametrize("silence", [5.1, 60, 3600])
+def test_another_vehicle_on_the_port_never_takes_over(udp, silence, back):
+    """Found with two vehicles on one port: ours was silent for 7 s, the lock went to the other one and stayed there. RTL then went to
+    the wrong address, and ours was refused when it was back."""
+    rx(udp, (raw(hb(sysid=1)), A))
+    udp.clock.t += silence
+    assert rx(udp, (raw(hb(sysid=2)), B), (raw(hb(sysid=2)), B)) == []
+    udp.write(b"RTL")
+    assert [to for _b, to in udp.port.tx] == [A]                              # the way there may still work
+    assert len(rx(udp, (raw(hb(sysid=2)), B), (raw(hb(sysid=1)), back))) == 1 and udp.locked == back
+    udp.write(b"RTL")
+    assert [to for _b, to in udp.port.tx] == [A, back]
+
+
+def test_two_vehicles_behind_one_address_do_not_lose_ours(udp):
+    rx(udp, (raw(hb(sysid=1)), A))
+    udp.clock.t += 6
+    assert rx(udp, (raw(hb(sysid=2)) + raw(hb(sysid=1)), B)) and udp.locked == B
+
+
+def test_the_vehicle_stays_the_same_when_the_lock_is_released(udp):
+    """An unsigned sender loses the lock; the key belongs to this system ID."""
+    rx(udp, (raw(hb(sysid=1)), A))
+    udp.release_lock()
+    assert rx(udp, (raw(hb(sysid=2)), B)) == [] and rx(udp, (raw(hb(sysid=1)), C)) and udp.locked == C
+
+
 def test_every_packet_of_the_owner_keeps_the_lock(udp):
     rx(udp, (raw(hb()), A))
     for _i in range(5):
@@ -361,13 +391,13 @@ def test_checking_a_stranger_leaves_the_parser_alone(udp):
 
 @pytest.mark.parametrize("data", [b"", b"\xfd", b"\xfe\x09", bytes(300), b"\xfd" * 300, raw(hb())[:20]])
 def test_unparsable_bytes_are_not_a_heartbeat(udp, data):
-    assert udp._has_autopilot_heartbeat(data) is False
+    assert udp._autopilots(data) == []
 
 
 def test_parser_error_is_not_a_heartbeat(udp, monkeypatch):
     packet = raw(hb())
     monkeypatch.setattr(link.M.MAVLink, "parse_buffer", lambda *_a: 1 / 0)
-    assert udp._has_autopilot_heartbeat(packet) is False
+    assert udp._autopilots(packet) == []
 
 
 # ------------------------------------------------------------------ socket errors
@@ -454,7 +484,7 @@ def test_client_mode_without_source_lock():
 
 
 def test_stats(udp):
-    assert udp.stats() == {"locked": None, "foreign_dropped": 0, "flood_dropped": 0, "flooding": False}
+    assert udp.stats() == {"locked": None, "foreign_dropped": 0, "flood_dropped": 0, "flooding": False, "listening": True}
     assert udp.port_number == 14550
     rx(udp, (raw(hb()), A))
     udp.clock.t += 5.1

@@ -18,14 +18,15 @@ class Mav:
 @pytest.fixture
 def fl():
     v = SimpleNamespace(connected=True, url="udp", target_system=1, target_component=1, armed=False, armed_since=0.0, conn=SimpleNamespace(mav=Mav()),
-                        hooks=[], vehicle_type=2)
+                        hooks=[], vehicle_type=2, params={}, _same_link=lambda conn: None, read_again=lambda **kw: None)
+    v.mav = v.conn.mav
     f = flight.Flight(v)
     f.mav = v.conn.mav
     return f
 
 
 def attitude(boot_ms):
-    return SimpleNamespace(get_type=lambda: "ATTITUDE", to_dict=dict, roll=0.0, pitch=0.0, yaw=0.0, time_boot_ms=boot_ms)
+    return SimpleNamespace(get_type=lambda: "ATTITUDE", get_srcComponent=lambda: 1, to_dict=dict, roll=0.0, pitch=0.0, yaw=0.0, time_boot_ms=boot_ms)
 
 
 def asked(f):

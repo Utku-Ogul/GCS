@@ -17,6 +17,8 @@ for (const k of Object.keys(DEF)) if (saved && Object.hasOwn(UNIT_OPTS[k].opts, 
 const f = (kind) => UNIT_OPTS[kind].opts[U[kind]][1];
 export const label = (kind) => UNIT_OPTS[kind].opts[U[kind]][0];
 export const toDisp = (kind, si) => (si === null || si === undefined || !Number.isFinite(Number(si)) ? null : Number(si) * f(kind));
+/** Telemetry values that are shown in the chosen units */
+export const KIND = { alt: "alt", alt_amsl: "alt", groundspeed: "speed", airspeed: "speed", climb: "vs", home_dist: "dist", wp_dist: "dist" };
 export const toSI = (kind, v) => Number(v) / f(kind);
 /** Number without unit: "12.3" ("—" if there is no value) */
 export const fmtU = (kind, si, d = 1) => { const v = toDisp(kind, si); return v === null ? "—" : v.toFixed(d); };

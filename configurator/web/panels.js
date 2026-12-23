@@ -1,6 +1,7 @@
 // Extra panels: camera, status, live graph, servo/relay, gimbal, pre-flight checklist, parameters, calibration
 import { tt } from "./i18n.js";
 import { $, ask, esc, loadJSON, patch } from "./util.js";
+import { KIND, label as uLabel, toDisp } from "./units.js";
 
 const COLORS = ["#3aa0ff", "#3ecf8e", "#f2b84b", "#ff6b6b", "#c792ff", "#4dd0e1", "#ff9e64", "#e0e0e0"];
 
@@ -74,12 +75,14 @@ export function initPanels(C) {
             s.integrity = "sha384-OYXwUsBNRex9vwWB4Qxhv5BJQXmysScivKT6Q/AC3xiCOcczxtUcVMrTZ4DbM7M2"; s.crossOrigin = "anonymous";   // pinned version + SRI (RT-04)
             s.onload = res; s.onerror = () => rej(new Error(tt("hls.js could not be loaded"))); document.head.appendChild(s);
           });
-          hls = new window.Hls({ lowLatencyMode: true }); hls.loadSource(cam.url); hls.attachMedia(video);
+          hls = new window.Hls({ lowLatencyMode: true });
+          hls.on?.("hlsError", (_e, d) => { if (d?.fatal) toast(tt("Camera: {message}", { message: tt("The video could not be opened") }), "err"); });
+          hls.loadSource(cam.url); hls.attachMedia(video);
         } else if (/:8889\//.test(cam.url) || /\/(webrtc|whep)\/?$/.test(cam.url)) {
           const f = document.createElement("iframe");     // MediaMTX WebRTC page
           f.src = mediaUrl(cam.url, true); f.allow = "autoplay"; f.referrerPolicy = "no-referrer"; f.style.cssText = "position:absolute;inset:0;width:100%;height:100%;border:0";
           $(".cam-view").appendChild(f);
-        } else { video.src = cam.url; await video.play().catch(() => {}); }
+        } else { video.src = cam.url; await video.play().catch((e) => { if (e.name === "NotSupportedError") throw new Error(tt("The video could not be opened")); }); }
       }
       $("#cam-empty").classList.add("hidden");
     } catch (e) { toast(tt("Camera: {message}", { message: e.message }), "err"); }
@@ -147,7 +150,8 @@ export function initPanels(C) {
     if (!W || !H) return;
     if (gc.width !== Math.round(W * dpr) || gc.height !== Math.round(H * dpr)) { gc.width = W * dpr; gc.height = H * dpr; }
     gx.setTransform(dpr, 0, 0, dpr, 0, 0); gx.clearRect(0, 0, W, H);
-    const all = G.fields.flatMap((f) => (G.data[f] || []).map((p) => p[1]));
+    const data = G.fields.map((f) => (KIND[f] ? (G.data[f] || []).map(([t, v]) => [t, toDisp(KIND[f], v)]) : G.data[f] || []));          // recorded in metres
+    const all = data.flatMap((d) => d.map((p) => p[1]));
     if (!all.length) return;
     let lo = Math.min(...all), hi = Math.max(...all);
     if (hi - lo < 1e-6) { hi += 1; lo -= 1; }
@@ -157,10 +161,10 @@ export function initPanels(C) {
     gx.strokeStyle = "#2a313b"; gx.lineWidth = 1; gx.fillStyle = "#8a94a3"; gx.font = "10px system-ui";
     for (let k = 0; k <= 4; k++) { const v = lo + (hi - lo) * k / 4, y = Y(v); gx.beginPath(); gx.moveTo(0, y); gx.lineTo(W, y); gx.stroke(); gx.fillText(v.toFixed(2), 4, y - 2); }
     G.fields.forEach((f, i) => {
-      const d = G.data[f] || []; if (!d.length) return;
+      const d = data[i]; if (!d.length) return;
       gx.strokeStyle = COLORS[i % COLORS.length]; gx.lineWidth = 1.5; gx.beginPath();
       d.forEach(([t, v], k) => (k ? gx.lineTo(X(t), Y(v)) : gx.moveTo(X(t), Y(v)))); gx.stroke();
-      const el = document.getElementById(`gl-${i}`); if (el) el.textContent = d[d.length - 1][1].toFixed(3);
+      const el = document.getElementById(`gl-${i}`); if (el) el.textContent = `${d[d.length - 1][1].toFixed(3)}${KIND[f] ? ` ${uLabel(KIND[f])}` : ""}`;
     });
   }
 
@@ -170,26 +174,25 @@ export function initPanels(C) {
     const out = [];
     for (let n = 1; n <= 16; n++) {
       const v = S.status[`SERVO_OUTPUT_RAW.servo${n}_raw`];
-      if (v === undefined || (n > 8 && !v)) continue;
+      if (v === undefined) continue;                    // 0: no signal so far (free outputs, AUX), it starts with the first value sent
       out.push(`<span>OUT${n}</span><div class="bar"><div style="width:${Math.max(0, Math.min(100, (v - 800) / 14))}%"></div></div>
-        <span><input type="number" min="800" max="2200" value="${v}" data-servo="${n}" title="${tt("Type a new PWM and press Enter (DO_SET_SERVO)")}" style="width:54px;padding:1px 3px;font-size:11px"></span>`);
+        <span><input type="number" min="800" max="2200" value="${v || ""}" placeholder="${tt("off")}" data-servo="${n}" title="${tt("Type a new PWM and press Enter (DO_SET_SERVO)")}" style="width:54px;padding:1px 3px;font-size:11px"></span>`);
     }
     for (let n = 1; n <= 8; n++) {
       const v = S.status[`RC_CHANNELS.chan${n}_raw`];
       if (v === undefined) continue;
       out.push(`<span>RC${n}</span><div class="bar"><div style="width:${Math.max(0, Math.min(100, (v - 800) / 14))}%;background:var(--ok)"></div></div><span>${v}</span>`);
     }
-    if (document.activeElement?.dataset?.servo) return;
     patch($("#servo-table"), out.join("") || `<span class="help" style="grid-column:1/-1">${tt("No data")}</span>`);
   }
-  $("#servo-table").addEventListener("change", (e) => {
+  $("#servo-table").addEventListener("change", async (e) => {
     const n = e.target.dataset.servo; if (!n) return;
     const pwm = Number(e.target.value);
     if (!(pwm >= 800 && pwm <= 2200)) {          // an empty box is 0: the output would switch off
       e.target.value = S.status[`SERVO_OUTPUT_RAW.servo${n}_raw`] ?? "";
       return toast(tt("The PWM must be between 800 and 2200"), "err");
     }
-    command(183, [Number(n), pwm], `OUT${n} = ${e.target.value}`);
+    if (await command(183, [Number(n), pwm], `OUT${n} = ${pwm}`) === undefined) e.target.value = S.status[`SERVO_OUTPUT_RAW.servo${n}_raw`] || "";          // refused
   });
   const relay = () => { const v = $("#relay-n").value.trim(); return /^\d{1,2}$/.test(v) && Number(v) <= 15 ? Number(v) : null; };      // an empty box is not relay 0
   document.querySelectorAll("[data-relay]").forEach((b) => {
@@ -208,6 +211,7 @@ export function initPanels(C) {
   $("#cam-rec-stop").onclick = () => command(2501, [0], tt("Video recording stopped"));
 
   // ================================================================ pre-flight checklist
+  const PREARM_BIT = 0x10000000;          // MAV_SYS_STATUS_PREARM_CHECK
   const MANUAL = [tt("Propellers tight and in the right direction"), tt("Battery secured, cables connected"), tt("Radio on, failsafe tested"),
     tt("Flying area safe / permissions in place"), tt("Weather (wind, rain) suitable"), tt("Mission and RTL altitude checked")];
   let manual = {};
@@ -218,17 +222,20 @@ export function initPanels(C) {
     const st = S.st || {}, t = st.telemetry || {};
     const recent = (st.messages || []).filter((m) => Date.now() / 1000 - m.t < 30);
     const prearm = recent.filter((m) => /PreArm|Arm:/i.test(m.text));
+    const health = S.status["SYS_STATUS.onboard_control_sensors_health"], known = S.status["SYS_STATUS.onboard_control_sensors_present"] & PREARM_BIT;
+    const ready = prearm.length ? false : known ? !!(health & PREARM_BIT) : null;          // no message alone proves nothing
     const vibs = ["x", "y", "z"].map((a) => S.status[`VIBRATION.vibration_${a}`]).filter((v) => v != null);
     const vib = vibs.length ? Math.max(...vibs) : null, old = battAge(t);
     const bat = t.voltage != null ? `${fmtN(t.voltage, 2)} V · ${t.battery ?? "?"}%` : tt("no data");
     const auto = [
       [tt("Link"), st.connected, st.connected ? `${st.autopilot || ""} ${st.firmware}` : tt("none")],
-      [tt("GPS 3D fix"), (t.fix ?? 0) >= 3, tt("{n} sats", { n: t.sats ?? 0 })],
+      [tt("GPS 3D fix"), (t.fix ?? 0) >= 3, tt("{n} sats", { n: t.sats ?? "?" })],
+      ...(t.fix2 == null ? [] : [[tt("GPS 2: 3D fix"), t.fix2 >= 3, tt("{n} sats", { n: t.sats2 ?? "?" })]]),
       ["HDOP < 2", t.hdop != null && t.hdop < 2, fmtN(t.hdop, 2)],
       [tt("EKF healthy"), t.ekf_ok === true, t.ekf_ok ? tt("good") : tt("waiting")],
       [tt("Home position"), !!st.home?.lat, st.home?.lat ? tt("set") : tt("none")],
       [tt("Battery ≥ 50%"), t.battery == null || (old && t.battery >= 50) ? null : t.battery >= 50, old ? tt("{value} · {age} s old", { value: bat, age: old.toFixed(0) }) : bat],
-      [tt("No PreArm errors"), prearm.length === 0, prearm.length ? prearm[prearm.length - 1].text : tt("none")],
+      [tt("No PreArm errors"), ready, prearm.length ? prearm[prearm.length - 1].text : ready === null ? tt("no data") : ready ? tt("none") : tt("the vehicle is not ready to arm")],
       [tt("Vibration < 30 m/s²"), vib === null ? null : vib < 30, vib === null ? tt("no data") : fmtN(vib, 1)],
     ].map((c, i) => (i && !st.connected ? [c[0], null, tt("no data")] : c));        // without a link the last values prove nothing
     patch($("#checklist"), `<div class="help">${tt("Automatic checks")}</div>` + auto.map(([l, ok, d]) =>
@@ -249,6 +256,7 @@ export function initPanels(C) {
 
   // ================================================================ parameters
   let params = [];
+  const shown = (v) => (Number.isInteger(v) ? v : +Number(v).toPrecision(7));          // a bit mask has more than 7 digits
   async function loadParams() {
     try { params = await api("/api/vehicle/params"); renderParams(); } catch (e) { toast(e.message, "err"); }
   }
@@ -257,7 +265,7 @@ export function initPanels(C) {
     const rows = params.filter((p) => !q || p.name.includes(q) || (p.h || "").toUpperCase().includes(q)).slice(0, 400);
     $("#param-list").innerHTML = (params.length ? "" : `<div class="help">${tt("Vehicle not connected or parameters not read.")}</div>`) + rows.map((p) =>
       `<div class="pr"><span title="${esc(p.h || "")}">${esc(p.name)}</span>
-        <input type="number" step="any" value="${+Number(p.value).toPrecision(7)}" data-p="${esc(p.name)}" title="${esc([p.u, p.r ? tt("range {r}", { r: p.r }) : ""].filter(Boolean).join(" · "))}">
+        <input type="number" step="any" value="${shown(p.value)}" data-p="${esc(p.name)}" title="${esc([p.u, p.r ? tt("range {r}", { r: p.r }) : ""].filter(Boolean).join(" · "))}">
         <span class="h">${esc(p.h || "")}${p.u ? ` (${esc(p.u)})` : ""}</span></div>`).join("") +
       (rows.length === 400 ? `<div class="help">${tt("Showing the first 400 results — narrow the search.")}</div>` : "");
   }
@@ -269,14 +277,14 @@ export function initPanels(C) {
   $("#param-list").addEventListener("input", (e) => e.target.dataset.p && e.target.classList.add("dirty"));
   $("#param-list").addEventListener("change", async (e) => {
     const name = e.target.dataset.p; if (!name) return;
-    const old = params.find((x) => x.name === name)?.value;
+    const old = params.find((x) => x.name === name)?.value, back = () => { e.target.value = shown(old); e.target.classList.remove("dirty"); };
     const raw = e.target.value;
-    if (raw.trim() === "" || !Number.isFinite(Number(raw))) { toast(tt("{name}: enter a valid number", { name }), "err"); e.target.value = old; return; }
+    if (raw.trim() === "" || !Number.isFinite(Number(raw))) { toast(tt("{name}: enter a valid number", { name }), "err"); back(); return; }
     if (!await ask(tt("{name}: {old} → {target}\nWrite to the vehicle?\n(For bulk editing use the PARAMETERS tab at the top.)", { name, old, target: e.target.value }))) {
-      e.target.value = old; e.target.classList.remove("dirty"); return;
+      return back();
     }
     const r = await act(() => api("/api/vehicle/param", { method: "POST", body: { name, value: Number(e.target.value) } }), tt("{name} written", { name }));
-    if (r) { e.target.classList.remove("dirty"); const p = params.find((x) => x.name === name); if (p) p.value = r.value; }
+    if (r) { e.target.classList.remove("dirty"); const p = params.find((x) => x.name === name); if (p) p.value = r.value; if (r.warning) toast(r.warning, "err"); } else back();
   });
   let paramsLoadedFor = null;
 
@@ -288,16 +296,18 @@ export function initPanels(C) {
     accel: [241, [0, 0, 0, 0, 1, 0, 0], tt("Accelerometer calibration started")],
     compass: [42424, [0, 1, 1, 0, 0], tt("Compass calibration started — rotate the vehicle in all directions")],
     "compass-cancel": [42426, [0], tt("Compass calibration cancelled")],
-    "compass-accept": [42425, [0], tt("Compass calibration accepted")],
   };
+  let accelAsked = false;                // the positions stay visible between the start and the first question of the vehicle
   document.querySelectorAll("[data-cal]").forEach((b) => {
     b.onclick = () => {
       const k = b.dataset.cal;
-      if (k === "esc") return toast(tt("Radio/ESC calibration is done through the Parts Configurator and the radio (MOT_PWM_*, RCn_MIN/MAX)."), "ok");
+      if (k === "esc") return toast(tt("Radio: calibrate it in the RADIO tab. ESC: DShot needs no calibration. With PWM, remove the propellers, set ESC_CALIBRATION to 3 under PARAMETERS and restart the vehicle with the battery connected."), "ok");
       if (S.st?.armed) return toast(tt("DISARM to calibrate"), "err");
       const [cmd, p, txt] = CAL[k];
-      command(cmd, p, txt);
-      if (k === "accel") $("#accel-pos").classList.remove("hidden");
+      if (cmd === 241 && k !== "accel") toast(tt("Calibrating: do not move the vehicle…"));
+      command(cmd, p, txt, 40000);
+      if (k === "accel") accelAsked = true;
+      renderCalib();
       if (!ws.isVisible("msgs")) ws.setVisible("msgs", true);
     };
   });
@@ -306,15 +316,25 @@ export function initPanels(C) {
   });
   function renderCalib() {
     if (!ws.isVisible("calib")) return;
-    const out = [];
-    for (let i = 0; i < 3; i++) {
-      const pct = S.status[`MAG_CAL_PROGRESS.completion_pct`];
-      if (i === 0 && pct !== undefined) out.push(`${tt("Compass: {pct}%", { pct })}<div class="bar"><div style="width:${pct}%"></div></div>`);
+    const { accel, compass = [], compass_started: started } = S.st?.calibration || {}, out = [], next = accel?.position;
+    if (next || accel?.result || !S.st?.connected) accelAsked = false;
+    $("#accel-pos").classList.toggle("hidden", !next && !accelAsked);
+    for (const b of document.querySelectorAll("[data-apos]")) {
+      const mine = Number(b.dataset.apos) === next;
+      b.classList.toggle("next", mine); b.disabled = !!next && !mine;          // the vehicle refuses any other one
+      if (mine) out.push(tt("Accelerometer: next position: {name}. Hold the vehicle still and press the marked button", { name: `<b>${esc(b.textContent)}</b>` }));
     }
-    const rep = S.status["MAG_CAL_REPORT.cal_status"];
-    if (rep !== undefined) out.push(`${tt("Compass result:")} ${[tt("Not started"), tt("Waiting"), tt("Step 1"), tt("Step 2"), tt("SUCCESS"), tt("FAILED"), tt("Bad orientation"), tt("Bad radius")][rep] ?? rep}` +
-      ` · fitness ${fmtN(S.status["MAG_CAL_REPORT.fitness"], 2)}`);
-    $("#calib-status").innerHTML = out.join("<br>");
+    if (accel?.result) out.push(`${tt("Accelerometer result:")} ${accel.result === "success" ? tt("SUCCESS") : `<b class="bad">${tt("FAILED")}</b>`}`);
+    for (const c of compass) {
+      const n = c.id + 1, ok = c.result === 4;
+      if (c.result == null) out.push(tt("Compass {n}: {pct}%", { n, pct: c.pct }) + (c.attempt > 1 ? ` · <b class="bad">${tt("attempt {k}, the one before failed", { k: c.attempt })}</b>` : "") +
+        `<div class="bar"><div style="width:${c.pct}%"></div></div>`);
+      else out.push(`${tt("Compass {n} result:", { n })} <b class="${ok ? "ok" : "bad"}">${[tt("Not started"), tt("Waiting"), tt("Step 1"), tt("Step 2"), tt("SUCCESS"), tt("FAILED"), tt("Bad orientation"), tt("Bad radius")][c.result] ?? c.result}</b>` +
+        ` · fitness ${fmtN(c.fitness, 2)}${ok ? ` · ${c.saved ? tt("stored") : tt("NOT stored")}` : ""}`);
+    }
+    if (started && !compass.length) out.push(tt("Compass: waiting for the first progress report of the vehicle…"));
+    if (compass.length && compass.every((c) => c.result != null)) out.push(tt("The compass calibration has ended. Reboot the autopilot before flying"));
+    patch($("#calib-status"), out.join("<br>"));
   }
 
   // ================================================================ loops

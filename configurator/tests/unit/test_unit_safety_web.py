@@ -60,6 +60,8 @@ def test_extra_hosts_from_the_environment(monkeypatch):
     (None, {}, 403), ("", {}, 403), ("", {"x_gcs_token": ""}, 403), (None, {"authorization": "Bearer None"}, 403),
     ("s3cret", {}, 401), ("s3cret", {"x_gcs_token": "wrong"}, 401), ("s3cret", {"x_gcs_token": ""}, 401), ("s3cret", {"x_gcs_token": "S3CRET"}, 401),
     ("s3cret", {"authorization": "s3cret"}, 401), ("s3cret", {"authorization": "Basic s3cret"}, 401), ("s3cret", {"authorization": "Bearer "}, 401),
+    ("s3cret", {"authorization": "Basic czNjcmV0Og=="}, 401), ("s3cret", {"authorization": "Basic \u00fc"}, 401), ("s3cret", {"authorization": "Basic /w=="}, 401),
+    ("s3cret", {"authorization": "Basic OnMzY3JldA=="}, None), ("s3cret", {"authorization": "Digest s3cret"}, 401),
     ("s3cret", {"x_gcs_token": "s3cret"}, None), ("s3cret", {"authorization": "Bearer s3cret"}, None)])
 def test_other_computers_need_the_token(monkeypatch, ip, token, headers, expected):
     if token is not None:

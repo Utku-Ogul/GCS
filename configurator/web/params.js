@@ -2,7 +2,7 @@
 // Changes are not written at once: they first go to a pending list (yellow), are reviewed old → new with
 // "Write changes" and written in one go. Values loaded from a file also only become pending changes.
 import { tt } from "./i18n.js";
-import { $, ask, esc, loadJSON, saveJSON } from "./util.js";
+import { $, ask, esc, fileTime, loadJSON, saveJSON } from "./util.js";
 
 export function initParams(C) {
   const { S, api, toast } = C;
@@ -13,11 +13,12 @@ export function initParams(C) {
     favs: new Set((() => { const f = loadJSON("gcs-param-favs", []); return Array.isArray(f) ? f.filter((x) => typeof x === "string") : []; })()),
     writing: false,
     group: "",
+    bits: "",                 // bit mask that is shown bit by bit
     loadedKey: null,
     vehicle: null,            // connected vehicle seen last
   };
   const fmt = (v) => String(Number.isInteger(Number(v)) ? Number(v) : +Number(v).toPrecision(7));       // whole numbers exactly (bit masks, ids)
-  const same = (a, b) => (Number.isInteger(a) && Number.isInteger(b) ? a === b : Math.abs(a - b) < 1e-7 * Math.max(1, Math.abs(b)));
+  const same = (a, b) => (Number.isInteger(a) && Number.isInteger(b) ? a === b : Math.abs(a - b) <= 1e-6 * Math.max(Math.abs(b), 1e-3));       // a file has 7 digits, as the vehicle itself
   const range = (p) => (Array.isArray(p.r) && p.r.length >= 2 ? [Number(p.r[0]), Number(p.r[1])] : null);
   const outOfRange = (p, v) => { const r = range(p); return r && (v < r[0] || v > r[1]); };
   const groupOf = (n) => n.split("_")[0].replace(/\d+$/, "") || n;
@@ -28,7 +29,7 @@ export function initParams(C) {
       P.list = await api("/api/vehicle/params");
       P.byName = new Map(P.list.map((p) => [p.name, p]));
       if (!P.list.some((p) => groupOf(p.name) === P.group)) P.group = "";       // not on this vehicle: the list would be empty
-      for (const n of [...P.pending.keys()]) if (!P.byName.has(n)) P.pending.delete(n);
+      if (S.st?.params_complete) for (const n of [...P.pending.keys()]) if (!P.byName.has(n)) P.pending.delete(n);      // not while the list is still arriving
       render();
       if (force) toast(tt("{list} parameters read", { list: P.list.length }), "ok");
     } catch (e) { toast(e.message, "err"); }
@@ -53,8 +54,19 @@ export function initParams(C) {
         `<button data-g="${esc(g)}" class="${P.group === g ? "on" : ""} ${pend.has(g) ? "pend" : ""}">${esc(g)} <span>${n}</span></button>`).join("");
   }
 
+  // Bit masks: the number, the names of the bits that are set, and one box per bit on request
+  const bitSet = (v, k) => (BigInt(Math.trunc(v)) >> BigInt(k)) & 1n;
+  function bitsCell(p, v) {
+    const keys = Object.keys(p.b).sort((a, b) => Number(a) - Number(b)), whole = Number.isInteger(v);
+    const on = whole ? keys.filter((k) => bitSet(v, k)).map((k) => p.b[k]) : [];
+    return `<input type="number" step="1" data-p="${esc(p.name)}" value="${esc(fmt(v))}"> <button class="ghost small" data-bits="${esc(p.name)}">${tt("Bits")}</button>
+      <div class="pv-bits">${P.bits === p.name && whole ? keys.map((k) => `<label><input type="checkbox" data-bit="${esc(k)}" data-of="${esc(p.name)}" ${bitSet(v, k) ? "checked" : ""}> ${esc(k)}: ${esc(p.b[k])}</label>`).join("")
+        : esc(on.length ? on.join(" + ") : tt("nothing set"))}</div>`;
+  }
+
   function valueCell(p) {
     const v = P.pending.has(p.name) ? P.pending.get(p.name) : p.value;
+    if (p.b && typeof p.b === "object" && Object.keys(p.b).length) return bitsCell(p, v);
     if (p.v && typeof p.v === "object" && Object.keys(p.v).length) {
       const keys = Object.keys(p.v).sort((a, b) => Number(a) - Number(b));
       const known = keys.some((k) => Number(k) === Number(v));
@@ -74,7 +86,8 @@ export function initParams(C) {
     const LIMIT = 500;
     const armed = !!S.st?.armed;
     $("#pv-info").innerHTML = !S.st?.connected ? tt("Vehicle not connected.")
-      : !S.st?.params_complete ? tt("Reading the parameter list from the vehicle… (writing is enabled when it is complete)")
+      : !S.st?.params_complete ? (S.st.params_loading === false ? tt("The parameter list is not complete: new parameters are read as soon as nothing is being written. If nothing happens, press 'Re-read from vehicle'")
+        : tt("Reading the parameter list from the vehicle… (writing is enabled when it is complete)"))
       : armed ? `<span class="warn">${tt("The vehicle is ARMED: frame/motor/sensor parameters cannot be written, others need confirmation.")}</span>`
       : tt("{n} / {total} parameters", { n: rows.length, total: P.list.length });
     $("#pv-body").innerHTML = rows.slice(0, LIMIT).map((p) => {
@@ -88,7 +101,7 @@ export function initParams(C) {
         <td class="val">${valueCell(p)}${pend ? `<div class="old">${tt("old")}: ${esc(fmt(p.value))}</div>` : ""}</td>
         <td class="un">${esc(p.u || "")}</td>
         <td class="rg">${r ? `${fmt(r[0])} … ${fmt(r[1])}` : ""}</td>
-        <td class="ds">${esc(p.h || "")}${bad ? ` <b class="warn">${tt("· out of range")}</b>` : ""}</td></tr>`;
+        <td class="ds" title="${esc(p.d || "")}">${esc(p.h || "")}${p.rb ? ` <small>${tt("· after a reboot")}</small>` : ""}${bad ? ` <b class="warn">${tt("· out of range")}</b>` : ""}</td></tr>`;
     }).join("") + (rows.length > LIMIT ? `<tr><td colspan="6" class="help">${tt("First {LIMIT} results — select a group or search.", { LIMIT })}</td></tr>` : "")
       + (!rows.length ? `<tr><td colspan="6" class="help">${P.list.length ? tt("No matching parameters.") : tt("No parameters — connect to a vehicle.")}</td></tr>` : "");
     const n = P.pending.size;
@@ -125,9 +138,18 @@ export function initParams(C) {
     const b = e.target.closest("button"); if (!b) return;
     P.group = b.dataset.g; render();
   });
-  $("#pv-body").addEventListener("change", (e) => { const n = e.target.dataset.p; if (n) setPending(n, e.target.value); });
+  $("#pv-body").addEventListener("change", (e) => {
+    const { p: n, bit, of } = e.target.dataset;
+    if (n) setPending(n, e.target.value);
+    if (of) {
+      const v = BigInt(P.pending.has(of) ? P.pending.get(of) : P.byName.get(of).value), one = 1n << BigInt(bit);
+      setPending(of, String(BigInt.asIntN(32, e.target.checked ? v | one : v & ~one)));
+    }
+  });
   $("#pv-body").addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.dataset.p) e.target.blur(); });
   $("#pv-body").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-bits]")?.dataset.bits;
+    if (b) { P.bits = P.bits === b ? "" : b; return render(); }
     const f = e.target.closest("[data-fav]")?.dataset.fav; if (!f) return;
     P.favs.has(f) ? P.favs.delete(f) : P.favs.add(f);
     saveJSON("gcs-param-favs", [...P.favs]); render();
@@ -146,7 +168,7 @@ export function initParams(C) {
     const more = items.length > 25 ? tt("\n… and {items} more", { items: items.length - 25 }) : "";
     if (!await ask(tt("{items} parameters will be written to the vehicle:\n\n{lines}{more}\n\nDo you confirm?", { items: items.length, lines: lines.join("\n"), more }))) return;
     const btn = $("#pv-write"); btn.disabled = true; P.writing = true;
-    let ok = 0; const fail = [];
+    let ok = 0; const fail = [], warn = [];
     for (const [name, value] of items) {
       if (!P.pending.has(name)) { fail.push(`${name}: ${tt("Cancelled")}`); continue; }       // discarded meanwhile (link lost)
       btn.textContent = tt("Writing… {fail}/{items}", { fail: ok + fail.length + 1, items: items.length });
@@ -154,13 +176,15 @@ export function initParams(C) {
         const r = await api("/api/vehicle/param", { method: "POST", body: { name, value } });
         const p = P.byName.get(name); if (p) p.value = r.value;
         P.pending.delete(name); ok++;
+        if (r.warning) warn.push(r.warning);
       } catch (e) { fail.push(`${name}: ${e.message}`); }
     }
     P.writing = false;
     render();
+    if (warn.length) toast(warn.join(" · "), "err");
     if (fail.length) toast(`${tt("{ok} written, {fail} failed —", { ok, fail: fail.length })} ${fail.slice(0, 3).join(" · ")}`, "err");
     else {
-      const reboot = ["FRAME_CLASS", "FRAME_TYPE", "SERIAL", "CAN_", "GPS_TYPE", "BRD_", "INS_"].some((k) => items.some(([n]) => n.startsWith(k)));
+      const reboot = items.some(([n]) => P.byName.get(n)?.rb);
       toast(tt("{ok} parameters written and verified on the vehicle", { ok }) + (reboot ? ` · ${tt("Some changes take effect after the autopilot is rebooted")}` : ""), "ok");
     }
   };
@@ -172,12 +196,12 @@ export function initParams(C) {
       P.list.map((p) => `${p.name},${fmt(p.value)}`).join("\n") + "\n";
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([text], { type: "text/plain" }));
-    a.download = `parameters_${new Date().toISOString().slice(0, 16).replace(/[:T]/g, "")}.param`; a.click();
+    a.download = `parameters_${fileTime()}.param`; a.click();
   };
   $("#pv-file").onchange = async (e) => {
     const f = e.target.files[0]; e.target.value = ""; if (!f) return;
     if (f.size > 2_000_000) return toast(tt("The file is too large"), "err");
-    let changed = 0, equal = 0, bad = 0; const unknown = [];
+    let changed = 0, equal = 0, bad = 0, kept = ""; const unknown = [];
     for (const line of (await f.text()).split(/\r?\n/)) {
       const t = line.trim(); if (!t || t.startsWith("#")) continue;
       const m = t.match(/^([A-Za-z][A-Za-z0-9_]{0,15})[\s,=]+([\d.eE+-]+)(?=\s|#|$)/); if (!m) { bad++; continue; }
@@ -185,13 +209,14 @@ export function initParams(C) {
       const p = P.byName.get(name);
       if (!Number.isFinite(v)) { bad++; continue; }
       if (!p) { unknown.push(name); continue; }
+      if (name === "FORMAT_VERSION") { if (!same(v, p.value)) kept = tt(" · FORMAT_VERSION is left out: writing it would erase all parameters"); continue; }
       if (same(v, p.value)) { P.pending.delete(name); equal++; continue; }        // the file wins over an earlier edit
       P.pending.set(name, v); changed++;
     }
     $("#pv-mod").checked = changed > 0; render();
     toast(tt("File: {changed} different values added to the pending list (NOT WRITTEN yet), {same} equal", { changed, same: equal }) +
       (bad ? tt(", {bad} lines could not be read", { bad }) : "") +
-      (unknown.length ? `${tt(", {unknown} not on this vehicle (", { unknown: unknown.length })}${unknown.slice(0, 4).join(", ")}…)` : ""), changed ? "ok" : "err");
+      (unknown.length ? `${tt(", {unknown} not on this vehicle (", { unknown: unknown.length })}${unknown.slice(0, 4).join(", ")}…)` : "") + kept, changed ? "ok" : "err");
   };
 
   return {

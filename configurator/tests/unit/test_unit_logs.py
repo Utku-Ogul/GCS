@@ -48,6 +48,7 @@ class World:
         self.lists = 0
         self.wall = 1_700_000_000.0
         monkeypatch.setattr(VEHICLE, "hooks", [])
+        monkeypatch.setattr(VEHICLE, "before_close", [])
         self.logs = Logs(VEHICLE)
         monkeypatch.setattr(logs_mod, "time", SimpleNamespace(
             monotonic=lambda: self.t, sleep=self.sleep, time=lambda: self.wall, strftime=lambda f: "20260101-120000"))
@@ -67,7 +68,7 @@ class World:
 
     def wait(self, pred, timeout):
         if not pred():
-            self.t += timeout
+            self.sleep(timeout)
         return pred()
 
     def at(self, t, fn):
@@ -134,6 +135,15 @@ def test_list_with_log_id_zero(w):
     """common.xml: LOG_ENTRY messages can start with id 1 or 0."""
     w.answer_list = lambda n: [entry(0, 10, 2, 1), entry(1, 20, 2, 1)]
     assert [e["id"] for e in w.logs.list()] == [0, 1]
+
+
+def test_an_empty_log_and_a_gap_do_not_delay_the_list(w):
+    """The vehicle reports both with size 0; the list waited 12 s for them every time."""
+    w.answer_list = lambda n: [entry(1, 10, 4, 4), entry(2, 0, 4, 4), entry(3, 0, 4, 4, utc=0), entry(4, 40, 4, 4)]
+    t = w.t
+    assert [e["id"] for e in w.logs.list()] == [1, 4] and w.t - t < 0.5 and w.lists == 1
+    with pytest.raises(VehicleError, match="not in the list"):
+        w.logs.start_download(2)
 
 
 def test_no_logs(w):
@@ -216,6 +226,7 @@ def test_second_download_is_refused(w):
             w.logs.start_download(ID)
         refused.append(len(w.requests))
     w.at(0.25, second)
+    w.change = lambda c, n: c[:3] if n == 1 else c
     job = w.download(blob(1000))
     assert refused == [1] and job.state == "done" and len(w.logs.jobs) == 1
 
@@ -441,9 +452,72 @@ def test_stopped_half_way(w, event, state):
     assert w.logs._dl is None
 
 
+# ---- a transfer that goes on in the vehicle: it answers nothing else meanwhile and refuses to arm ("Downloading logs")
+def late(w, n=1, step=0.1, log=ID):
+    before = w.names().count("log_request_end")
+    for _i in range(n):
+        w.t += step
+        w.feed([chunk(blob(900), 0, log)])
+    return w.names().count("log_request_end") - before
+
+
+@pytest.mark.parametrize("event", ["arm", "silent", "cancel"])
+def test_vehicle_that_goes_on_sending_is_told_to_stop_again(w, event):
+    test_stopped_half_way(w, event, "cancelled" if event == "cancel" else "failed")
+    VEHICLE.armed, VEHICLE.last_heartbeat = False, real_time.monotonic()
+    assert late(w) >= 0
+    assert late(w, 30) in (2, 3)                              # about once per second, not for every packet
+    w.t += 6                                                  # it has stopped; what comes now was asked for by another station
+    assert late(w, 30) == 0
+
+
+def test_after_reconnecting_the_old_transfer_is_ended(w):
+    w.change = lambda c, n: c[:3]
+    w.at(0.5, lambda: setattr(VEHICLE, "conn", None))
+    link_, sys_ = VEHICLE.conn, VEHICLE.target_system
+    assert w.download(blob(9000)).state == "failed"
+    w.t += 60
+    VEHICLE.conn = link_
+    w.sent.clear()
+    assert late(w) == 1 and w.sent[0] == ("log_request_end", (sys_, VEHICLE.target_component))
+
+
+def test_download_of_another_station_is_left_alone(w):
+    assert late(w, 20) == 0
+    assert w.download(blob(900)).state == "done" and late(w, 20) == 0
+    w.logs._left = VEHICLE.target_system + 1
+    assert late(w, 20) == 0
+
+
+def test_old_transfer_is_ended_while_the_next_one_waits(w):
+    w.change = lambda c, n: c[:3]
+    w.at(0.5, w.logs.cancel)
+    w.download(blob(9000))
+    w.change = lambda c, n: [chunk(blob(9000), 0, ID + 1)] if n == 2 else c
+    w.logs._ended = 0.0
+    before = len(w.sent)
+    assert w.download(blob(900)).state == "done"
+    assert "log_request_end" in [n for n, _a in w.sent[before:before + 3]]
+
+
+def test_closing_the_link_ends_the_transfer_first(w):
+    w.logs.leave()
+    assert w.sent == []                                       # nothing is running
+    w.change = lambda c, n: c[:3]
+    w.at(0.5, lambda: [hook() for hook in VEHICLE.before_close])
+    assert w.download(blob(9000)).state == "cancelled" and w.names()[-2:] == ["log_request_end"] * 2
+
+
+def test_list_ends_a_transfer_that_is_in_the_way(w):
+    """Started before a restart of this program: nobody here knows of it, the vehicle just does not answer."""
+    w.answer_list = lambda n: [entry(1, 10)] if "log_request_end" in w.names() else []
+    assert [e["id"] for e in w.logs.list()] == [1] and w.names()[:3] == ["log_request_list", "log_request_end", "log_request_list"]
+
+
 def test_cancel_wins_over_completion_and_does_not_block_the_next_one(w):
-    w.at(0.25, w.logs.cancel)
+    w.change = lambda c, n: w.logs.cancel() or c
     assert w.download(blob(900)).state == "cancelled"
+    w.change = lambda c, n: c
     w.logs.cancel()                                            # nothing is running: must not cancel the next download
     assert w.download(blob(900)).state == "done"
 
@@ -494,6 +568,18 @@ def test_unreadable_log_is_kept_without_a_summary(w, monkeypatch):
     assert job.state == "done" and "corrupt" in job.summary["error"] and w.saved(job) == blob(900)
 
 
+def test_time_left_follows_the_present_speed(w):
+    """90 % arrive at once, the gaps come slowly: with the average the page said "1 s left" for 20 minutes."""
+    data, seen = blob(90 * 1000), []
+    w.change = lambda c, n: c[:900] if n == 1 else c[:1]
+    for t in range(1, 40):
+        w.at(t, lambda: seen.append(next(iter(w.logs.jobs.values())).as_dict()))
+    job = w.download(data)
+    late = seen[-1]
+    assert (late["total"] - late["done"]) / late["rate"] > 5 and late["rate"] < late["done"] / 40
+    assert job.rate == pytest.approx(len(data) / (w.t - 1000), rel=0.1), "at the end the average, for the next estimate"
+
+
 def test_progress_and_rate(w):
     data, seen = blob(900), []
     w.change = lambda c, n: c[:5] if n == 1 else c
@@ -517,6 +603,14 @@ def test_old_jobs_are_forgotten_after_an_hour(w):
 
 
 # ================================================================= erase
+@pytest.mark.parametrize("disarmed,left,result", [(1, 1, 0), (0, 1, 1), (None, 1, 1), (1, 2, 2)])
+def test_a_vehicle_that_logs_while_disarmed_starts_a_new_log(w, disarmed, left, result):
+    if disarmed is not None:
+        VEHICLE.params["LOG_DISARMED"] = float(disarmed)
+    w.answer_list = lambda n: [entry(i, 4096, left, left) for i in range(1, left + 1)]
+    assert w.logs.erase_all() == result
+
+
 def test_erase_sends_once_and_reads_back(w):
     w.stored = {1: b"x", 2: b"y"}
     assert w.logs.erase_all() == 0

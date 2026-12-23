@@ -147,6 +147,8 @@ def _coerce(field: dict, value: Any) -> Any:
                 return opt["value"]
         raise ValueError(_("invalid option for '{field}': {v}", field=catalog_text(field["label"]), v=value))
     if t == "motors":
+        if not isinstance(value, list) or not all(isinstance(m, dict) for m in value):
+            raise ValueError(_("invalid option for '{field}': {v}", field=catalog_text(field["label"]), v=str(value)[:40]))
         return [_coerce_motor(m) for m in value]
     return str(value).strip()
 

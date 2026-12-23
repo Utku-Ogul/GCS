@@ -20,6 +20,7 @@ fields:
   - {id: hobbywing_can, label: "Hobbywing DroneCAN ESC (X6/X8/X9 Plus etc.)", type: bool, default: false, show_if: {protocol: dronecan}}
   - {id: pwm_min, label: "PWM min (0 = default)", type: number, default: 0, min: 0, max: 2000, step: 1, unit: µs, show_if: {protocol: [pwm, oneshot125, oneshot]}}
   - {id: pwm_max, label: "PWM max (0 = default)", type: number, default: 0, min: 0, max: 2200, step: 1, unit: µs, show_if: {protocol: [pwm, oneshot125, oneshot]}}
+  - {id: tmotor_curve, label: "T-Motor Flame / Alpha ESC (own thrust curve, PWM 1100-1940)", type: bool, default: false, show_if: {protocol: [pwm, oneshot125, oneshot]}}
   - {id: max_current_a, label: "Continuous current (info)", type: number, default: null, min: 1, max: 500, step: 1, unit: A}
   - {id: cells_max, label: "Max supported cells (S)", type: number, default: null, min: 1, max: 24, step: 1}
   # --- from the label: helper fields, turned into the fields above by app/partspec.py

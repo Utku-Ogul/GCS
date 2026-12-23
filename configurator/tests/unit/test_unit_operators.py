@@ -91,15 +91,6 @@ def test_permit_without_acquiring_never_moves_control(ops, state, armed, who, al
     assert ops.holder == before
 
 
-@pytest.mark.parametrize("state,armed,who,allowed,holder", TABLE)
-def test_touch_and_allowed_follow_the_same_rules(state, armed, who, allowed, holder):
-    for name in ("touch", "allowed"):
-        o = Operators()
-        o.clock = Clock()
-        prepare(o, state)
-        assert getattr(o, name)(who, armed) is allowed and o.holder == holder
-
-
 @pytest.mark.parametrize("who", [A, B, None])
 @pytest.mark.parametrize("armed", [False, True])
 def test_protection_switched_off(ops, who, armed):
@@ -194,6 +185,17 @@ def test_only_the_holder_releases_or_gives(ops, who):
     refused(423, ops.release, who)
     refused(423, ops.give, who, public_id(B))
     assert ops.holder == A and ops.permit(A, False)
+
+
+def test_release_in_flight_needs_a_confirmation(ops):
+    """The heartbeat ends with the control: the GCS failsafe of the vehicle acts."""
+    ops.permit(A, True)
+    with pytest.raises(SafetyError) as e:
+        ops.release(A, True)
+    assert e.value.need_confirm and "ARMED" in str(e.value) and ops.holder == A
+    refused(423, ops.release, B, True, True)
+    ops.release(A, True, True)
+    assert ops.holder is None
 
 
 def test_nobody_in_control_nothing_to_release(ops):

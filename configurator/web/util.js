@@ -1,5 +1,4 @@
-import { tt } from "./i18n.js";
-import { LANG } from "./i18n.js";
+import { LANG, N_, tt } from "./i18n.js";
 export const $ = (s, el = document) => el.querySelector(s);
 export const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 // hide float32 noise (16.799999 -> 16.8)
@@ -22,6 +21,14 @@ export function loadJSON(key, fallback) {
 export function saveJSON(key, value) {
   try { localStorage.setItem(key, JSON.stringify(value)); return true; }
   catch (e) { console.warn(`${key} could not be saved: ${e.name}`); return false; }
+}
+
+const SHOWN = { attitude: N_("attitude"), position: N_("position and altitude"), speed: N_("speed"), gps: "GPS", ekf: "EKF", battery: N_("battery") };
+/** Values that stopped although the vehicle is connected ({ what, age, picture }), or null. missing: those that never came instead.
+    picture: the horizon or the position stands still. */
+export function oldValues(st, missing = false) {
+  const all = Object.entries(st?.connected && !st.replay ? st.silent || {} : {}).filter(([k, s]) => SHOWN[k] && (s == null) === missing);
+  return all.length ? { what: all.map(([k]) => tt(SHOWN[k])).join(", "), age: Math.max(...all.map(([, s]) => s ?? 0)), picture: all.some(([k]) => k === "attitude" || k === "position") } : null;
 }
 
 // This page came from the observer door: read only, admitted with an access code
@@ -71,6 +78,18 @@ export async function api(path, opts = {}) {
   }
   const ct = res.headers.get("content-type") || "";
   return ct.includes("json") ? res.json() : res.text();
+}
+
+/** setInterval that also works while the page is minimised or behind another tab. There Chrome runs the normal one only once a minute after
+    five minutes: the server would believe that the operator has left, and the GCS failsafe would end the flight. */
+export function every(ms, fn) {
+  try {
+    const w = new Worker("/ticker.js");
+    w.onmessage = () => fn();
+    let normal = null;
+    w.onerror = () => { normal ??= setInterval(fn, ms); };
+    w.postMessage(ms);
+  } catch { setInterval(fn, ms); }
 }
 
 // ---------------------------------------------------------------- questions
@@ -129,6 +148,12 @@ export function patch(el, html) {
   const t = document.createElement("template");
   t.innerHTML = html;
   morph(el, t.content);
+}
+
+/** Local time for a file name: 20261223-141530 */
+export function fileTime(d = new Date()) {
+  const two = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}${two(d.getMonth() + 1)}${two(d.getDate())}-${two(d.getHours())}${two(d.getMinutes())}${two(d.getSeconds())}`;
 }
 
 export function download(name, text) {

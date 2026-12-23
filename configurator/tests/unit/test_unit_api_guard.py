@@ -20,8 +20,8 @@ GEO = {"items": [], "confirm": True}
 BODIES = {
     ("POST", "/api/generate"): {},
     ("POST", "/api/export"): {},
-    ("PUT", "/api/builds/{name}"): {},
-    ("DELETE", "/api/builds/{name}"): None,
+    ("PUT", "/api/builds/{name:path}"): {},
+    ("DELETE", "/api/builds/{name:path}"): None,
     ("POST", "/api/vehicle/connect"): {"url": "udpin:127.0.0.1:14551"},
     ("POST", "/api/simulator/start"): {},
     ("POST", "/api/simulator/stop"): {},
@@ -37,6 +37,8 @@ BODIES = {
     ("POST", "/api/flight/emergency-stop"): {"confirm": "STOP MOTORS"},
     ("POST", "/api/flight/takeoff"): {"alt": 10},
     ("POST", "/api/flight/goto"): {"lat": 40.001, "lon": 30.0, "alt": 20},
+    ("POST", "/api/flight/altitude"): {"alt": 20},
+    ("POST", "/api/flight/speed"): {"speed": 5},
     ("POST", "/api/flight/mission/start"): {},
     ("POST", "/api/flight/mission"): {"items": [{"command": 16, "lat": 40.001, "lon": 30.0, "alt": 20}], "confirm": True},
     ("DELETE", "/api/flight/mission"): None,
@@ -47,6 +49,7 @@ BODIES = {
     ("POST", "/api/vehicle/logs/erase"): {"confirm": True},
     ("POST", "/api/vehicle/signing"): {"enable": True, "confirm": True},
     ("POST", "/api/vehicle/signing/export"): {"confirm": True},
+    ("POST", "/api/vehicle/signing/forget"): {"system": 1, "confirm": True},
     ("POST", "/api/settings"): {"changes": {"source_lock": False}, "confirm": True},
     ("POST", "/api/operator/take"): {"confirm": True},
     ("POST", "/api/operator/release"): {},
@@ -62,7 +65,7 @@ OPERATOR_ACTIONS = {"/api/operator/take", "/api/operator/release", "/api/operato
 # These GET requests make us transmit on the link
 TRANSMITTING_GETS = {"/api/flight/mission", "/api/flight/fence", "/api/flight/rally", "/api/vehicle/logs"}
 # Allowed during playback; everything else that changes something is refused
-WHILE_REPLAYING = {"/api/generate", "/api/export", "/api/builds/{name}", "/api/vehicle/connect", "/api/vehicle/disconnect", "/api/simulator/start",
+WHILE_REPLAYING = {"/api/generate", "/api/export", "/api/builds/{name:path}", "/api/vehicle/connect", "/api/vehicle/disconnect", "/api/simulator/start",
                    "/api/simulator/stop", "/api/settings", "/api/observers/remove", "/api/replay/open", "/api/replay/control",
                    "/api/replay/files/{name}", *OPERATOR_ACTIONS}
 
@@ -150,6 +153,16 @@ def test_other_computers_refused(monkeypatch, connect, watched, route):
         r = call(lan, route, seen(**headers))
         assert r.status_code == 401 and "s3cret" not in r.text, headers
     assert v.sent == [] and watched == []
+
+
+def test_a_browser_asks_for_the_token(monkeypatch, connect):
+    """It cannot send a header of its own when it opens the page: it asks for a name and a password."""
+    lan = TestClient(app, base_url="http://127.0.0.1:8080", client=("192.168.1.50", 5555))
+    monkeypatch.setenv("GCS_TOKEN", "s3cret:\u015fifre")
+    r = lan.get("/")
+    assert r.status_code == 401 and r.headers["www-authenticate"].startswith("Basic ")
+    assert lan.get("/", auth=("anyone".encode(), "s3cret:\u015fifre".encode())).status_code == 200
+    assert lan.get("/", auth=(b"s3cret", b"wrong")).status_code == 401
 
 
 @pytest.mark.parametrize("headers", [{"X-GCS-Token": "s3cret"}, {"Authorization": "Bearer s3cret"}])
@@ -284,6 +297,20 @@ def test_commands_do_not_count_as_watching(client, connect, nobody, path, body):
     connect()
     client.post(path, json=body, headers=seen(client=A))
     assert not PRESENCE.active()
+
+
+def test_open_configurator_tab_does_not_replace_the_flight_screen(client, connect, nobody, monkeypatch):
+    connect(mode="LOITER", armed=True)
+    monkeypatch.setattr(PRESENCE, "_flown", False)
+    client.get("/api/vehicle", headers=H)
+    assert PRESENCE.active(), "nobody has used the flight screen for this vehicle"
+    client.get("/api/flight", headers=H)
+    monkeypatch.setattr(PRESENCE, "_last", None)                   # the flight screen was closed
+    client.get("/api/vehicle", headers=H)
+    assert not PRESENCE.active()
+    main._forget_vehicle()
+    client.get("/api/vehicle", headers=H)
+    assert PRESENCE.active()
 
 
 def test_refused_browser_does_not_keep_the_heartbeat_alive(client, connect, monkeypatch):
@@ -487,7 +514,7 @@ def test_language_does_not_leak_into_the_next_request(client):
 
 # ------------------------------------------------------------------ no vehicle, and a vehicle that has fallen silent
 NEEDS_VEHICLE = [r for r in CHANGING if r[1].startswith(("/api/flight/", "/api/vehicle/"))
-                 and r[1] not in ("/api/vehicle/connect", "/api/vehicle/disconnect", "/api/vehicle/logs/cancel")]
+                 and r[1] not in ("/api/vehicle/connect", "/api/vehicle/disconnect", "/api/vehicle/logs/cancel", "/api/vehicle/signing/forget")]
 NEEDS_VEHICLE += [("GET", p) for p in sorted(TRANSMITTING_GETS)]
 
 
@@ -503,11 +530,14 @@ def test_vehicle_silent_for_six_seconds(client, connect, route):
     v = connect(mode="GUIDED")
     v.clock.now += 6
     r = call(client, route, seen(client=A))
+    tried = {"/api/flight/emergency-stop": {400}, "/api/flight/mode": {176}}.get(route[1], set())      # RTL and stop: the way there may still work
     if route[1] == "/api/vehicle/signing/export":        # reads a local file, no link needed
         assert r.status_code == 404
-    else:
+    elif not tried:
         assert r.status_code in (400, 409) and r.json()["detail"]
-    assert v.sent == []
+    else:
+        assert r.status_code == 200                      # and here it does: the vehicle confirms
+    assert {m.command for m in v.sent} == tried
 
 
 # ------------------------------------------------------------------ errors tell nothing about the computer

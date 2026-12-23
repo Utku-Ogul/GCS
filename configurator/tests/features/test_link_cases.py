@@ -4,6 +4,7 @@ import time
 
 import pytest
 
+from app.link import SOURCE_COMPONENT
 from app import link, safety
 from app.settings import SETTINGS
 from app.vehicle import Vehicle
@@ -118,7 +119,7 @@ def test_lock_reacquires_after_timeout(conn, peers, clock):
 
 
 def test_lock_silence_measured_from_owner(conn, peers, clock):
-    a, b = peers(1), peers(2)
+    a, b = peers(1), peers(1)                              # the same vehicle from another address
     a.tx(a.hb()); drain(conn)
     clock.t += 4; a.tx(a.att()); drain(conn)
     clock.t += 4; b.tx(b.hb())
@@ -193,7 +194,7 @@ def test_flood_preserves_protected_messages(conn):
     e = Encoder()
     feed(conn, [e.att()] * 3500)
     keep = [e.hb(), e.statustext(4, b"warn"), e.command_ack(400, 0), e.param_value(b"X", 1.0, 9, 1, 0),
-            e.mission_count(254, 190, 3), e.mission_item_int(254, 190, 0, 3, 16, 0, 1, 0, 0, 0, 0, 1, 2, 3),
+            e.mission_count(254, SOURCE_COMPONENT, 3), e.mission_item_int(254, SOURCE_COMPONENT, 0, 3, 16, 0, 1, 0, 0, 0, 0, 1, 2, 3),
             e.sys_status(0, 0, 0, 0, 12000, 100, 80, 0, 0, 0, 0, 0, 0)]
     assert feed(conn, keep) == b"".join(keep)
     # also when several frames share one datagram

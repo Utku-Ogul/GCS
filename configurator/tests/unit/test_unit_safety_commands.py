@@ -391,6 +391,22 @@ def test_presence_from_first_look_to_absence(now, monkeypatch):
     assert p.active() is True
 
 
+@pytest.mark.parametrize("looks,active", [
+    ([(True, True)], True), ([(False, False)], True),
+    ([(False, True)], True),                                       # only the configurator was ever open: its heartbeat must not stop at arming
+    ([(True, False), (False, False)], True), ([(True, False), (False, True)], False), ([(True, True), (False, True)], False),
+    ([(True, True), (False, True), (True, True)], True), ([(True, True), None, (False, True)], True)])
+def test_the_configurator_does_not_keep_the_heartbeat_alive_for_a_closed_flight_screen(now, looks, active):
+    p = safety.Presence()
+    for look in looks:
+        now.v += 100
+        if look:
+            p.seen(flight=look[0], armed=look[1])
+        else:
+            p.new_vehicle()
+    assert p.active() is active
+
+
 def test_presence_at_clock_zero(now):
     now.v = 0.0
     p = safety.Presence()

@@ -173,9 +173,12 @@ def _packet_at(data: bytes, i: int) -> tuple[int, int, int, int] | None:
     return size, msg_id, sys_, comp
 
 
+MAX_GAP_S = 60.0
+
+
 def index(data: bytes) -> list[tuple[float, int, int, int, int]]:
     """[(seconds from the start, offset of the packet, size, message id, system)]. Damaged parts are skipped; a clock that
-    jumps backwards counts as standing still."""
+    jumps backwards counts as standing still, and one that jumps forward (or a long time without a link) as MAX_GAP_S."""
     out: list[tuple[float, int, int, int, int]] = []
     i, t, prev, skipped = 0, 0.0, None, 0
     while i + 16 <= len(data):
@@ -188,7 +191,7 @@ def index(data: bytes) -> list[tuple[float, int, int, int, int]]:
             continue
         usec = int.from_bytes(data[i:i + 8], "big")
         if prev is not None and usec > prev:
-            t += (usec - prev) / 1e6
+            t += min((usec - prev) / 1e6, MAX_GAP_S)
         prev = usec
         out.append((t, i + 8, p[0], p[1], p[2]))
         i += 8 + p[0]
@@ -370,6 +373,14 @@ class Replay:
         while self.active and self._thread in (me, None):
             self.tick()
             time.sleep(0.02)
+
+    def silence(self) -> float:
+        """Seconds since the last packet of the vehicle at this moment of the recording."""
+        with self._lock:
+            i = self._next - 1
+            while i >= 0 and self._idx[i][4] != self._system:
+                i -= 1
+            return max(0.0, self.position - self._idx[i][0]) if i >= 0 else 0.0
 
     def status(self) -> dict | None:
         with self._lock:

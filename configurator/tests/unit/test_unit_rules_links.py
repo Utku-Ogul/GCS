@@ -101,6 +101,26 @@ def test_moving_baseline(a, b, iface, compass, yaw):
     assert (p["GPS1_POS_X"], p["GPS2_POS_X"]) == (.3, -.3)
 
 
+# ArduPilot (AP_GPS::init) gives the first port with the GPS protocol to receiver 1. The numbers followed the cards: heading wrong by 180°
+@pytest.mark.parametrize("first,second,swapped", [("GPS1", "GPS2", False), ("GPS2", "GPS1", True), ("GPS1", "TELEM2", True), ("TELEM2", "GPS1", False),
+                                                  ("TELEM1", "TELEM2", False), ("GPS2", "TELEM2", True)])
+@pytest.mark.parametrize("a,b", [(17, 18), (18, 17), (1, 2)])
+def test_receivers_are_numbered_by_their_port(first, second, swapped, a, b):
+    cards = pair(a, b, "uart", rate_ms=200)
+    cards[0]["port"], cards[1]["port"], cards[1]["rate_ms"] = first, second, 125
+    r = gen(gps=cards, telemetry=[], rc_receiver=None)
+    assert not r["errors"], r["errors"]
+    p = {x["name"]: x["value"] for x in r["params"]}
+    got = [(p[f"GPS{n}_TYPE"], p[f"GPS{n}_POS_X"], p[f"GPS{n}_RATE_MS"]) for n in (1, 2)]
+    assert got == ([(b, -.3, 125), (a, .3, 200)] if swapped else [(a, .3, 200), (b, -.3, 125)])
+    assert has(r["notes"], "GPS #1: for ArduPilot this is GPS2") is swapped
+
+
+def test_a_can_receiver_keeps_its_number():
+    p = ok(gps=[{"interface": "dronecan", "gps_type": 9, "port": "GPS1", "pos_x": .1}, {"interface": "uart", "port": "GPS1", "gps_type": 2, "pos_x": .2}])
+    assert (p["GPS1_TYPE"], p["GPS2_TYPE"], p["GPS1_POS_X"], p["GPS2_POS_X"]) == (9, 2, .1, .2)
+
+
 @pytest.mark.parametrize("roles", [(17, 17), (18, 18), (17, 2), (18, 1)])
 def test_incomplete_moving_baseline_is_refused(roles):
     assert has(gen(gps=pair(*roles, "uart"))["errors"], "one GPS must be BASE (17)")
@@ -121,7 +141,33 @@ def test_heading_needs_both_antenna_positions(missing, i):
 
 @pytest.mark.parametrize("typ", [25, 26])
 def test_dual_antenna_receiver_gives_the_heading_alone(typ):
-    assert ok(gps=[dict(GPS, gps_type=typ)])["EK3_SRC1_YAW"] == 3
+    p = ok(gps=[dict(GPS, gps_type=typ, mb_ofs_x=0.5, mb_ofs_y=-.1)])
+    assert (p["EK3_SRC1_YAW"], p["GPS1_MB_TYPE"], p["GPS1_MB_OFS_X"], p["GPS1_MB_OFS_Y"]) == (3, 1, .5, -.1)
+
+
+@pytest.mark.parametrize("typ", [25, 26])
+@pytest.mark.parametrize("ofs", [{}, {"mb_ofs_x": 0.04}, {"mb_ofs_x": 0, "mb_ofs_y": 0, "mb_ofs_z": 0}, {"mb_type": 1}])
+def test_dual_antenna_receiver_without_the_distance_of_the_antennas(typ, ofs):
+    """AP_GPS_Backend::calculate_moving_base_yaw() refuses less than 5 cm: no heading, no arming."""
+    assert has(gen(gps=[dict(GPS, gps_type=typ, **ofs)])["errors"], "main antenna")
+
+
+def test_dual_antenna_receiver_as_second_gps_and_measured_from_the_first():
+    p = ok(gps=[GPS, dict(GPS, port="GPS2", gps_type=25, mb_ofs_y=1)])
+    assert p["GPS2_MB_TYPE"] == 1 and "GPS1_MB_TYPE" not in p
+    assert ok(gps=[GPS, dict(GPS, port="GPS2", gps_type=25, mb_type=0)])["GPS2_MB_TYPE"] == 0
+
+
+def test_can_moving_baseline_needs_to_know_which_receiver_is_which():
+    """AP_GPS_DroneCAN sorts the receivers by node ID; only GPSn_CAN_OVRIDE fixes the order."""
+    def pair(a=None, b=None):
+        return [{"interface": "dronecan", "gps_type": t, "pos_x": x, "pos_y": 0, "can_node": n} for t, x, n in ((22, .3, a), (23, -.3, b))]
+    for nodes in ((), (30,), (None, 31)):
+        r = gen(gps=pair(*nodes))
+        assert r["errors"] == [] and has(r["critical"], "node ID of both")
+    r = gen(gps=pair(30, 31))
+    assert not has(r["critical"], "node ID") and (values(r)["GPS1_CAN_OVRIDE"], values(r)["GPS2_CAN_OVRIDE"]) == (30, 31)
+    assert has(gen(gps=pair(30, 30))["errors"], "same node ID")
 
 
 def test_a_normal_receiver_does_not_change_the_heading_source():

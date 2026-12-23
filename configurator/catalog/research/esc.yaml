@@ -83,7 +83,7 @@ presets:
     name: T-Motor Alpha 60A 12S (PWM, FOC)
     vendor: T-Motor
     specs: {type: single FOC, peak: "80A 10s", input: "18-50.4V"}
-    values: {protocol: pwm, pwm_min: 1100, pwm_max: 1940, max_current_a: 60, cells_max: 12}
+    values: {protocol: pwm, tmotor_curve: true, pwm_min: 1100, pwm_max: 1940, max_current_a: 60, cells_max: 12}
     sources:
       - https://store.tmotor.com/product/alpha-60a-12s-esc.html
       - https://www.ligpower.com/product/alpha-60a-12s-esc.html
@@ -95,7 +95,7 @@ presets:
     name: T-Motor Flame 60A 12S (PWM)
     vendor: T-Motor
     specs: {type: single, peak: "80A 10s"}
-    values: {protocol: pwm, max_current_a: 60, cells_max: 12}
+    values: {protocol: pwm, tmotor_curve: true, max_current_a: 60, cells_max: 12}
     sources:
       - https://store.tmotor.com/product/flame-60a-12s-V2-esc.html
     notes: "Throttle range calibration is needed (do an ESC calibration)."
@@ -245,7 +245,7 @@ presets:
   - id: tmotor_flame_80a_12s_v2
     name: T-Motor FLAME 80A 12S V2.0
     vendor: T-Motor
-    values: {protocol: pwm, max_current_a: 40, cells_max: 12}
+    values: {protocol: pwm, tmotor_curve: true, max_current_a: 40, cells_max: 12}
     sources:
       - https://store.tmotor.com/product/flame-80a-12s-v2-esc.html
     notes: The 80 A rating is for a 10-second peak.

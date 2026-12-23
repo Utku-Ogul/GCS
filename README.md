@@ -88,6 +88,10 @@ On **Flight Plan** click the map to add points and drag them to move them. You c
 land. You can move, resize and hide the windows and save your own layout. You can also choose the units and the map type.
 Warnings of the vehicle appear on the screen as they arrive.
 
+While the vehicle is armed, **alarms** show on every tab and sound until you press **Acknowledge**: lost link, failsafe, geofence, GPS, EKF,
+battery, and mode changes that did not come from this screen. Browsers play no sound before the first click on the page; 🔇 in the toolbar
+shows it. Test the sound and set the battery limits under **Settings > Alarms** before you fly.
+
 In the picture at the top, the simulated copter is flying the mission from step 6.
 
 **Overlapping panels:** drag any edge or corner of a panel to resize it. A click brings a panel to the front, unless **⋮ > Layer** keeps

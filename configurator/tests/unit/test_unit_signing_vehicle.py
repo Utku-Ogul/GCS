@@ -3,6 +3,7 @@ import json
 
 import pytest
 
+from app.link import SOURCE_COMPONENT
 from app import vehicle as vmod
 from app.vehicle import VehicleError, load_labels, load_signing_keys, save_signing_keys, set_label, signing_timestamp
 from pymavlink import mavutil
@@ -160,7 +161,7 @@ class SignConn:
     disable_signing = mavutil.mavfile.disable_signing
 
     def __init__(self, air):
-        self.mav = M.MAVLink(air, srcSystem=254, srcComponent=190)
+        self.mav = M.MAVLink(air, srcSystem=254, srcComponent=SOURCE_COMPONENT)
         self.mav.robust_parsing = True
 
 
@@ -426,7 +427,7 @@ def test_apply_signing_uses_the_present_time(rig):
 
 def test_only_radio_status_may_be_unsigned(bench):  # noqa: F811
     v, _ap = bench.vehicle()
-    allowed = [i for i in range(70000) if v._allow_unsigned(None, i)]
+    allowed = [i for i in range(70000) if v._allow_unsigned(M.MAVLink(None), i)]
     assert allowed == [109]                                 # MAVLink common.xml: RADIO_STATUS
 
 
@@ -467,4 +468,61 @@ def test_status_counters(rig):
 
 def test_status_without_connection():
     st = vmod.Vehicle().signing_status()
-    assert st == {"key_stored": False, "label": "", "active": False, "vehicle_signed": False, "rejected": 0, "bad_signatures": 0}
+    assert st == {"key_stored": False, "label": "", "active": False, "vehicle_signed": False, "rejected": 0, "bad_signatures": 0, "mismatch": None}
+
+
+# ------------------------------------------------------------------ the stored key does not fit (any more)
+@pytest.mark.parametrize("now_uses,mismatch", [(None, "unsigned"), (K2, "key"), (K1, None)])
+def test_vehicle_that_stops_using_the_key_in_the_middle_is_noticed(rig, bench, now_uses, mismatch):  # noqa: F811
+    v, air = rig(K1, K1)
+    assert v.connected and v.signing_status()["mismatch"] is None
+    air.use(now_uses)
+    for _i in range(20):
+        v.beat()
+    assert v.connected is (mismatch is None) and v.signing_status()["mismatch"] == mismatch
+    bench.advance(4)                                       # nothing arrives at all: that is a lost link, not a wrong key
+    assert v.signing_status()["mismatch"] is None
+
+
+def test_right_key_passes_the_check_at_once(rig, bench):  # noqa: F811
+    v, _air = rig(K1, K1)
+    t = bench.now
+    v._check_key(v._attempt)
+    assert bench.now == t and v.conn is not None
+
+
+@pytest.mark.parametrize("vehicle_key,error", [(None, "does not sign"), (K2, "does not fit")])
+def test_wrong_stored_key_ends_the_connection_with_the_reason(rig, bench, vehicle_key, error):  # noqa: F811
+    v, _air = rig(vehicle_key, K1)
+    v.conn.close = lambda: None
+    t = bench.now
+    with pytest.raises(VehicleError, match=error):
+        v._check_key(v._attempt)
+    assert bench.now - t < 5 and v.conn is None and stored() == K1.hex()
+
+
+def test_key_in_use_is_not_forgotten(rig):
+    v, _air = rig(K1, K1)
+    with pytest.raises(VehicleError, match="turn signing off"):
+        v.forget_key(1)
+    assert stored() == K1.hex() and works(v)
+
+
+def test_forgotten_key_brings_a_lost_link_back(rig):
+    v, air = rig(K1, K1)
+    set_label(1, "Survey")
+    air.use(None)
+    for _i in range(12):
+        v.beat()
+    assert not v.connected
+    v.forget_key(1)
+    assert works(v) and not v.signing_active and stored() is None and load_labels() == {}
+
+
+def test_forgetting_without_a_disk_changes_nothing(rig, monkeypatch):
+    v, _air = rig(K1, K1)
+    v.last_heartbeat = 0
+    monkeypatch.setattr(platform_files, "write_private", no_disk)
+    with pytest.raises(VehicleError, match="disk full"):
+        v.forget_key(1)
+    assert v.signing_active and stored() == K1.hex()

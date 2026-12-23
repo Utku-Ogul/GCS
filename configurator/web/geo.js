@@ -7,6 +7,10 @@ import { label as uLabel, fmtU, toSI, fmtDist } from "./units.js";
 
 const CMD = { RET: 5000, POLY_IN: 5001, POLY_OUT: 5002, CIRC_IN: 5003, CIRC_OUT: 5004, RALLY: 5100 };
 const num = (v) => Number.isFinite(Number(v));
+// What the altitude of a rally point refers to: above home (3, not stored), above sea level (0) or above the ground (10)
+const FRAME = { 0: "MSL", 5: "MSL", 10: tt("Terrain"), 11: tt("Terrain") };
+const frameOf = (r) => (Number(r.frame) in FRAME && r.frame != null ? { frame: { 5: 0, 11: 10 }[r.frame] ?? Number(r.frame) } : {});
+const refOf = (r) => FRAME[r.frame ?? 3] ?? tt("Relative");
 
 // Data stored in the browser may have been tampered with: accept only the expected shape
 function clean(v) {
@@ -22,7 +26,7 @@ function clean(v) {
     else if (s.type === "return" && ll(s.c)) out.fence.push({ type: "return", c: ll(s.c) });
   }
   for (const r of Array.isArray(v.rally) ? v.rally : []) {
-    if (r && num(r.lat) && num(r.lon) && num(r.alt)) out.rally.push({ lat: Number(r.lat), lon: Number(r.lon), alt: Number(r.alt) });
+    if (r && num(r.lat) && num(r.lon) && num(r.alt)) out.rally.push({ lat: Number(r.lat), lon: Number(r.lon), alt: Number(r.alt), ...frameOf(r) });
   }
   return out;
 }
@@ -92,7 +96,7 @@ export function initGeo(C) {
     });
     G.rally.forEach((r, k) => {
       const m = L.marker([r.lat, r.lon], { draggable: edit(), icon: L.divIcon({ className: "", html: `<div class="rally-icon">R${k + 1}</div>`, iconSize: [20, 20] }) }).addTo(layer);
-      m.bindTooltip(tt("Rally {k} · {alt} {unit}", { k: k + 1, alt: fmtU("alt", r.alt, 0), unit: uLabel("alt") }), { direction: "top" });
+      m.bindTooltip(`${tt("Rally {k} · {alt} {unit}", { k: k + 1, alt: fmtU("alt", r.alt, 0), unit: uLabel("alt") })} ${refOf(r)}`, { direction: "top" });
       m.on("dragend", (e) => { const q = e.target.getLatLng(); r.lat = q.lat; r.lon = q.lng; save(); render(); });
       m.on("contextmenu", (e) => { L.DomEvent.stop(e); if (edit()) { G.rally.splice(k, 1); save(); render(); } });
     });
@@ -114,7 +118,7 @@ export function initGeo(C) {
         ${s.type === "circle" ? `<input type="number" min="1" data-r="${k}" value="${esc(+fmtU("dist", s.r, 0))}" title="${tt("Radius ({unit})", { unit: uLabel("dist") })}">` : ""}
         <button class="ghost small" data-zoom="f${k}" title="${tt("Show on map")}">⌖</button><button class="ghost small danger" data-del="f${k}" title="${tt("Delete")}">✕</button></div>`).join("") +
       G.rally.map((r, k) => `<div class="gi"><span class="sw" style="background:#c792ff"></span><span class="t">${tt("Rally {k}", { k: k + 1 })}</span>
-        <input type="number" min="1" data-ralt="${k}" value="${esc(+fmtU("alt", r.alt, 0))}" title="${tt("Altitude ({unit}, relative to home)", { unit: uLabel("alt") })}">
+        <input type="number" min="1" data-ralt="${k}" value="${esc(+fmtU("alt", r.alt, 0))}" title="${tt("Altitude ({unit})", { unit: uLabel("alt") })}"> <span class="ref">${refOf(r)}</span>
         <button class="ghost small" data-zoom="r${k}">⌖</button><button class="ghost small danger" data-del="r${k}">✕</button></div>`).join("")
       || `<div class="help">${tt("No fence or rally points. Choose a tool above and click the map.")}</div>`;
   }
@@ -162,7 +166,7 @@ export function initGeo(C) {
     }
     if (d.mode === "rally") {
       const alt = toSI("alt", $("#def-alt").value) || 30;
-      G.rally.push({ lat: ll[0], lon: ll[1], alt }); save(); render(); return;
+      G.rally.push({ lat: ll[0], lon: ll[1], alt, ...frameOf({ frame: $("#def-frame").value }) }); save(); render(); return;
     }
     if (d.mode === "return") {
       G.fence = G.fence.filter((s) => s.type !== "return");
@@ -207,25 +211,26 @@ export function initGeo(C) {
   $("#geo-read").onclick = () => act(async () => {
     const f = await api("/api/flight/fence", { timeout: 60000 });
     const r = await api("/api/flight/rally", { timeout: 60000 });
-    G.fence = fromFenceItems(f.result.items); G.rally = r.result.items.map((x) => ({ lat: x.lat, lon: x.lon, alt: x.alt }));
+    G.fence = fromFenceItems(f.result.items); G.rally = r.result.items.map((x) => ({ lat: x.lat, lon: x.lon, alt: x.alt, ...frameOf(x) }));
     save(); render(); loadParams();
     return tt("Read from the vehicle: {fence} fence shapes, {rally} rally points", { fence: G.fence.length, rally: G.rally.length });
   });
   $("#geo-write").onclick = () => act(async () => {
-    const fence = toFenceItems(G.fence), rally = G.rally.map((r) => ({ command: CMD.RALLY, lat: r.lat, lon: r.lon, alt: r.alt, p1: 0 }));
+    const fence = toFenceItems(G.fence), rally = G.rally.map((r) => ({ command: CMD.RALLY, lat: r.lat, lon: r.lon, alt: r.alt, p1: 0, frame: r.frame ?? 3 }));
     if (!await ask(tt("To be written to the vehicle:\n• {fence} fence shapes ({fence2} items)\n• {rally} rally points\n\nEmpty lists are DELETED on the vehicle. Continue?", { fence: G.fence.length, fence2: fence.length, rally: G.rally.length }))) throw new Error(tt("Cancelled"));
     const a = await api("/api/flight/fence", { method: "POST", body: { items: fence }, timeout: 60000 });
     const b = await api("/api/flight/rally", { method: "POST", body: { items: rally }, timeout: 60000 });
     if (a.verified === false || b.verified === false) throw new Error(tt("Written, but what was read back from the vehicle is different — read again and check"));
     const warn = [...(a.warnings || []), ...(b.warnings || [])];
     if (fence.length) await readParams().catch(() => {});          // is the fence switched on in THIS vehicle?
-    const off = Number(P.params.FENCE_ENABLE ?? 1) === 0 && fence.length;
+    const off = Number(P.params.FENCE_ENABLE ?? 1) === 0 && !P.params.FENCE_AUTOENABLE && fence.length;       // that one switches it on when the vehicle arms or takes off
     return `${tt("Fence and rally written to the vehicle and verified")}${warn.length ? ` ${tt("— Warning:")} ${warn.join(" · ")}` : ""}${off ? tt(" — ATTENTION: FENCE_ENABLE is off, the fence is not active") : ""}`;
   });
 
   // ---------------------------------------------------------------- fence parameters
   const P = { params: {}, meta: {} };
-  const FP = ["FENCE_ENABLE", "FENCE_TYPE", "FENCE_ACTION", "FENCE_RADIUS", "FENCE_ALT_MAX", "FENCE_ALT_MIN", "FENCE_MARGIN"];
+  const FP = ["FENCE_ENABLE", "FENCE_TYPE", "FENCE_ACTION", "FENCE_RADIUS", "FENCE_ALT_MAX", "FENCE_ALT_MIN", "FENCE_MARGIN", "FENCE_AUTOENABLE", "FENCE_ALT_MAX_TP", "FENCE_ALT_MIN_TP"];
+  const COUNTED_FROM = { 0: tt("above sea level"), 2: tt("above the origin of the EKF"), 3: tt("above the ground") };       // 1: above home, as everywhere
   const TYPE_BITS = [[1, tt("Max altitude")], [2, tt("Circle (around home)")], [4, tt("Polygons/circles")], [8, tt("Min altitude")]];
   async function readParams() {
     P.params = {}; P.meta = {};
@@ -245,11 +250,12 @@ export function initGeo(C) {
     const act = { ...P.meta.FENCE_ACTION?.v };
     if ("FENCE_ACTION" in p && !(p.FENCE_ACTION in act)) act[p.FENCE_ACTION] = p.FENCE_ACTION;       // the current value must stay selected
     const field = (n, kind, lab) => n in p ? `<label class="row">${lab} (<span>${uLabel(kind)}</span>) <input type="number" data-fp="${n}" data-kind="${kind}" value="${esc(+fmtU(kind, p[n], 1))}"></label>` : "";
+    const alt = (n, lab) => field(n, "alt", `${lab}${COUNTED_FROM[p[`${n}_TP`]] ? `, ${COUNTED_FROM[p[`${n}_TP`]]}` : ""}`);
     $("#geo-params").innerHTML = `
       <label class="row chk"><input type="checkbox" data-fp="FENCE_ENABLE" ${p.FENCE_ENABLE ? "checked" : ""}> ${tt("Fence enabled (FENCE_ENABLE)")}</label>
       <div class="bits">${TYPE_BITS.map(([b, l]) => `<label class="chk"><input type="checkbox" data-bit="${b}" ${(p.FENCE_TYPE & b) ? "checked" : ""}> ${l}</label>`).join("")}</div>
       <label class="row">${tt("On breach")} <select data-fp="FENCE_ACTION">${Object.entries(act).map(([k, v]) => `<option value="${esc(k)}" ${Number(k) === p.FENCE_ACTION ? "selected" : ""}>${esc(v)}</option>`).join("")}</select></label>
-      ${field("FENCE_RADIUS", "dist", tt("Circle radius"))}${field("FENCE_ALT_MAX", "alt", tt("Max altitude"))}${field("FENCE_ALT_MIN", "alt", tt("Min altitude"))}${field("FENCE_MARGIN", "dist", tt("Margin"))}
+      ${field("FENCE_RADIUS", "dist", tt("Circle radius"))}${alt("FENCE_ALT_MAX", tt("Max altitude"))}${alt("FENCE_ALT_MIN", tt("Min altitude"))}${field("FENCE_MARGIN", "dist", tt("Margin"))}
       <button class="primary small wide" id="geo-params-write">${tt("Write fence settings")}</button>`;
   }
   $("#geo-params").addEventListener("click", async (e) => {
@@ -265,12 +271,17 @@ export function initGeo(C) {
     }
     const changes = Object.entries(want).filter(([n, v]) => n in P.params && Number.isFinite(v) && Math.abs(v - P.params[n]) > 1e-6);
     if (!changes.length) return toast(tt("No changes"), "ok");
+    const now = { ...P.params, ...want };
+    if (now.FENCE_ALT_MAX - now.FENCE_ALT_MIN <= 2 * (now.FENCE_MARGIN ?? 0))          // AC_Fence::pre_arm_check
+      return toast(tt("The vehicle would not arm: the max altitude must be above the min altitude by more than twice the margin"), "err");
     if (want.FENCE_ENABLE && (want.FENCE_TYPE & 4) && !G.fence.some((s) => s.type !== "return"))
       toast(tt("Warning: the polygon/circle fence type is on, but if no shape is written to the vehicle only the other types work"), "err");
     if (!await ask(`${tt("Fence settings to be written:\n\n")}${changes.map(([n, v]) => `${n}: ${+P.params[n].toFixed(2)} → ${+v.toFixed(2)}`).join("\n")}${tt("\n\nDo you confirm?")}`)) return;
     act(async () => {
-      for (const [name, value] of changes) { const r = await api("/api/vehicle/param", { method: "POST", body: { name, value } }); P.params[name] = r.value; }
+      const warn = [];
+      for (const [name, value] of changes) { const r = await api("/api/vehicle/param", { method: "POST", body: { name, value } }); P.params[name] = r.value; if (r.warning) warn.push(r.warning); }
       renderParams();
+      if (warn.length) throw new Error(`${tt("{changes} fence parameters written", { changes: changes.length })} ${tt("— Warning:")} ${warn.join(" · ")}`);
       return tt("{changes} fence parameters written", { changes: changes.length });
     });
   });

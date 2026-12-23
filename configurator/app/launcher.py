@@ -235,7 +235,7 @@ def _checks(base: str):
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="gcs", description="ArduPilot ground control station in the web browser")
     ap.add_argument("--port", type=_port, default=DEFAULT_PORT, help="port of the web page (default %(default)s, 0 = a free one)")
-    ap.add_argument("--host", default="127.0.0.1", help="address to listen on; other computers also need GCS_TOKEN and GCS_ALLOWED_HOSTS")
+    ap.add_argument("--host", default="127.0.0.1", help="address to listen on; other computers also need GCS_TOKEN (the browser asks for it as the password) and GCS_ALLOWED_HOSTS")
     ap.add_argument("--no-browser", action="store_true", help="do not open the browser")
     ap.add_argument("--version", action="store_true", help="print the version and exit")
     ap.add_argument("--self-test", action="store_true", help="check this installation and exit")

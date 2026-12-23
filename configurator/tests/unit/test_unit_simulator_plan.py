@@ -76,6 +76,22 @@ def test_y6_and_tricopter_have_one_model(cls, model, typ, monkeypatch):
     assert plan.model == model and plan.defaults["FRAME_TYPE"] == typ and plan.notes
 
 
+# AP_MotorsMatrix::setup_y6_matrix and setup_octaquad_matrix: (angle, turns clockwise) of motor 1, 2, ...
+@pytest.mark.parametrize("cls,typ,motors", [
+    (5, 10, [(60, 1), (60, 0), (180, 1), (180, 0), (-60, 1), (-60, 0)]), (5, 11, [(180, 0), (60, 0), (-60, 0), (180, 1), (60, 1), (-60, 1)]),
+    (4, 14, [(45, 0), (45, 1), (135, 1), (135, 0), (-135, 0), (-135, 1), (-45, 1), (-45, 0)])])
+def test_simulated_motors_are_where_arducopter_expects_them(cls, typ, motors, monkeypatch):
+    """The own models of SITL differ here: a Y6B turned over on the ground, an X8 had no yaw control."""
+    ph = plan_of(monkeypatch, {"frame_class": cls, "frame_type": typ}).physics
+    got = [(round(math.degrees(math.atan2(ph[f"motor{i}_position"][1], ph[f"motor{i}_position"][0]))) % 360, ph[f"motor{i}_yaw"] == sim.CW)
+           for i in range(1, len(motors) + 1)]
+    assert got == [(a % 360, bool(cw)) for a, cw in motors] and f"motor{len(motors) + 1}_position" not in ph
+
+
+def test_default_y6_needs_no_positions(monkeypatch):
+    assert "motor1_position" not in plan_of(monkeypatch, {"frame_class": 5, "frame_type": 1}).physics
+
+
 @pytest.mark.parametrize("cls,typ,model,sim_type", [(1, 2, "x", 1), (2, 3, "hexax", 1), (3, 2, "octa", 1), (4, 0, "octa-quad", 1),
                                                     (12, 0, "dodeca-hexa", 1), (14, 2, "deca", 0)])
 def test_layout_without_a_model_is_announced_and_the_type_matches_the_model(cls, typ, model, sim_type, monkeypatch):

@@ -60,7 +60,7 @@ body.fly { height: 100vh; display: flex; flex-direction: column; overflow: hidde
 .wmenu button.on { color: var(--accent); }
 .wmenu button:disabled { opacity: .4; cursor: default; }
 .wmenu .h, .dropdown .h { color: var(--muted); font-size: 11px; padding: 4px 10px; text-transform: uppercase; letter-spacing: .04em; }
-.dropdown { position: fixed; max-height: calc(100vh - 64px); overflow-y: auto; }
+.dropdown { position: fixed; z-index: 10000; /* above the warning strip */ max-height: calc(100vh - 64px); overflow-y: auto; }
 
 /* ---------------------------------------------------------------- panels */
 .wbody > [data-panel] { height: 100%; box-sizing: border-box; }
@@ -80,6 +80,9 @@ body.fly { height: 100vh; display: flex; flex-direction: column; overflow: hidde
 .act-row select { flex: 1; min-width: 100px; }
 .act-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-bottom: 8px; }
 .act-grid.two { grid-template-columns: 1fr 1fr; }
+.wbody > .p-actions { height: auto; min-height: 100%; padding-top: 0; }
+.act-emergency { position: sticky; top: 0; z-index: 2; margin: 0 -10px 8px; padding: 8px 10px 2px; background: var(--panel); border-bottom: 1px solid var(--line); }
+.act-emergency .act-grid { margin-bottom: 6px; }
 button.warn { border-color: var(--warn) !important; color: var(--warn); }
 button.armed { background: var(--err); border-color: var(--err); }
 label.inline { display: inline-flex; gap: 5px; align-items: center; color: var(--muted); font-size: 12px; white-space: nowrap; }
@@ -94,7 +97,7 @@ label.inline input[type=range] { width: 160px; }
 .map-overlay { position: absolute; left: 10px; bottom: 34px;          /* above the scale */
   z-index: 500; display: flex; gap: 6px; pointer-events: none; flex-wrap: wrap; }
 .map-overlay .chip { background: rgba(15, 18, 22, .85); padding: 4px 9px; border-radius: 6px; font-size: 12px; font-variant-numeric: tabular-nums; }
-.ctx { position: absolute; z-index: 1000; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 4px; min-width: 190px; box-shadow: 0 6px 20px #0008; }
+.ctx { position: fixed; z-index: 8500; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 4px; min-width: 190px; box-shadow: 0 6px 20px #0008; }
 .ctx button { display: block; width: 100%; text-align: left; border: 0; background: transparent; padding: 7px 10px; }
 .ctx button:hover { background: var(--panel-2); }
 .ctx .h { color: var(--muted); font-size: 11px; padding: 4px 10px; }
@@ -147,6 +150,10 @@ label.inline input[type=range] { width: 160px; }
 #checklist .ok { color: var(--ok); } #checklist .bad { color: var(--err); } #checklist .warn { color: var(--warn); }
 #checklist .ck .d { color: var(--muted); margin-left: auto; font-size: 12px; }
 .calib-status { font-size: 12px; margin: 8px 0; }
+.calib-status .ok { color: var(--ok); }
+.calib-status .bad { color: var(--err); }
+.accel-pos button.next { outline: 2px solid var(--ok); }
+.pv-bits { display: grid; gap: 2px; margin-top: 4px; font-size: 12px; }
 .calib-status .bar { height: 8px; background: var(--panel-2); border-radius: 4px; overflow: hidden; margin-top: 3px; }
 .calib-status .bar div { height: 100%; background: var(--ok); }
 
@@ -164,14 +171,26 @@ body.simulated .toast { bottom: 58px; }          /* above the simulation banner 
 
 /* link/staleness band — cannot be hidden by the layout settings */
 .banner-place { position: relative; height: 0; z-index: 9999; }          /* right below the toolbar, however many rows it has */
-.banner-place:has(.link-banner:not([hidden])) + .ws:is(.params-mode, .rc-mode, .logs-mode) { margin-top: 36px; }      /* these screens start with their own toolbar */
-.link-banner { position: absolute; top: 5px; left: 50%; transform: translateX(-50%); width: max-content; max-width: 94vw; box-sizing: border-box; padding: 6px 14px;
-  border-radius: 6px; font-weight: 700; font-size: 13px; pointer-events: none; box-shadow: 0 2px 10px #0008; }
+.banner-place:has(:is(.link-banner, .alarm-strip):not([hidden])) + .ws:is(.params-mode, .rc-mode, .logs-mode) { margin-top: 36px; }      /* these screens start with their own toolbar */
+.banner-place:has(.link-banner:not([hidden]) + .alarm-strip:not([hidden])) + .ws:is(.params-mode, .rc-mode, .logs-mode) { margin-top: 80px; }
+.banners { position: absolute; top: 5px; left: 50%; transform: translateX(-50%); width: max-content; max-width: 94vw; display: flex; flex-direction: column; align-items: center; gap: 4px; pointer-events: none; }
+.link-banner { box-sizing: border-box; padding: 6px 14px; border-radius: 6px; font-weight: 700; font-size: 13px; box-shadow: 0 2px 10px #0008; }
+.alarm-strip { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 4px; }
+.alarm-strip[hidden] { display: none; }
+.alarm-strip .al { padding: 6px 12px; border-radius: 6px; font-weight: 700; font-size: 14px; box-shadow: 0 2px 10px #0008; }
+.alarm-strip .crit { background: #c62828; color: #fff; }
+.alarm-strip .warn { background: #f9a825; color: #111; }
+.alarm-strip .crit:not(.acked) { animation: alarm .8s steps(2, jump-none) infinite; }
+.alarm-strip .acked { opacity: .75; font-weight: 500; padding: 3px 10px; font-size: 12px; }
+.alarm-strip .al-note { background: #000c; color: #fff; padding: 6px 10px; border-radius: 6px; font-size: 12px; }
+.alarm-strip button { pointer-events: auto; background: #fff; color: #111; border: 0; font-weight: 700; padding: 7px 14px; border-radius: 6px; box-shadow: 0 2px 10px #0008; }
+@keyframes alarm { to { background: #ff5252; } }
+#btn-sound.warn { background: #f9a825; color: #111; }
 .link-banner.crit { background: #c62828; color: #fff; }
 .link-banner.warn { background: #f9a825; color: #111; }
 body.stale #map, body.stale .win:not([data-id="map"]):not([data-id="actions"]) .wbody,
 body.lost #map, body.lost .win:not([data-id="map"]):not([data-id="actions"]):not([data-id="camera"]) .wbody { filter: grayscale(.8) brightness(.8); }
-body.stale button:not(#btn-connect):not(#btn-estop):not(dialog button):not(.toast button):not(.wtools button) { pointer-events: none; opacity: .45; }
+body.stale button:not(#btn-connect):not(#btn-estop):not(#btn-sound):not(.alarm-strip button):not(dialog button):not(.toast button):not(.wtools button) { pointer-events: none; opacity: .45; }
 #btn-estop { background: #7f0000; color: #fff; font-weight: 700; border: 1px solid #ff5252; }
 #sig-pill { border: 0; cursor: pointer; }
 
@@ -443,3 +462,4 @@ body.popup .sim-banner:not([hidden]) { position: static; transform: none; border
   body.fly .tabs { width: 100%; overflow-x: auto; }
   body.fly #conn-host, body.fly #conn-url { width: 130px; }
 }
+.no-map { position: absolute; inset: 0; display: grid; place-items: center; padding: 24px calc(50% - 160px); text-align: center; color: #9aa4b2; }

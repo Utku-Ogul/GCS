@@ -5,91 +5,91 @@ presets:
     name: T-Motor MN2212 V2 KV920
     vendor: T-Motor
     specs: {config: 9N12P, test_prop: "P15x5 recommended"}
-    values: {kv: 920, poles: 12, tmotor_curve: true, max_current_a: 15, cells_min: 2, cells_max: 4}
+    values: {kv: 920, poles: 12, max_current_a: 15, cells_min: 2, cells_max: 4}
     sources: [https://store.tmotor.com/product/mn2212-v2-motor-navigator-type.html]
 
   - id: tmotor_mn2212_v2_kv780
     name: T-Motor MN2212 V2 KV780
     vendor: T-Motor
     specs: {config: 9N12P}
-    values: {kv: 780, poles: 12, tmotor_curve: true, max_current_a: 13, cells_min: 2, cells_max: 4}
+    values: {kv: 780, poles: 12, max_current_a: 13, cells_min: 2, cells_max: 4}
     sources: [https://store.tmotor.com/product/mn2212-v2-motor-navigator-type.html]
 
   - id: tmotor_mn3110_kv470
     name: T-Motor MN3110 KV470
     vendor: T-Motor
     specs: {config: 12N14P}
-    values: {kv: 470, poles: 14, tmotor_curve: true, max_current_a: 15, cells_min: 3, cells_max: 6}
+    values: {kv: 470, poles: 14, max_current_a: 15, cells_min: 3, cells_max: 6}
     sources: [https://www.ligpower.com/product/mn3110-motor-navigator-type.html]
 
   - id: tmotor_mn3110_kv700
     name: T-Motor MN3110 KV700
     vendor: T-Motor
     specs: {config: 12N14P}
-    values: {kv: 700, poles: 14, tmotor_curve: true, max_current_a: 21, cells_min: 3, cells_max: 6}
+    values: {kv: 700, poles: 14, max_current_a: 21, cells_min: 3, cells_max: 6}
     sources: [https://www.ligpower.com/product/mn3110-motor-navigator-type.html]
 
   - id: tmotor_mn3508_kv380
     name: T-Motor MN3508 KV380
     vendor: T-Motor
     specs: {config: 12N14P, prop: "P15x5"}
-    values: {kv: 380, poles: 14, tmotor_curve: true, max_current_a: 14, cells_min: 3, cells_max: 6}
+    values: {kv: 380, poles: 14, max_current_a: 14, cells_min: 3, cells_max: 6}
     sources: [https://store.tmotor.com/goods-354-MN3508.html]
 
   - id: tmotor_mn3508_kv580
     name: T-Motor MN3508 KV580
     vendor: T-Motor
     specs: {config: 12N14P}
-    values: {kv: 580, poles: 14, tmotor_curve: true, max_current_a: 18, cells_min: 3, cells_max: 4}
+    values: {kv: 580, poles: 14, max_current_a: 18, cells_min: 3, cells_max: 4}
     sources: [https://store.tmotor.com/goods-354-MN3508.html]
 
   - id: tmotor_mn4014_kv330
     name: T-Motor MN4014 KV330
     vendor: T-Motor
     specs: {config: 18N24P}
-    values: {kv: 330, poles: 24, tmotor_curve: true, max_current_a: 25, cells_min: 4, cells_max: 8}
+    values: {kv: 330, poles: 24, max_current_a: 25, cells_min: 4, cells_max: 8}
     sources: [https://store.tmotor.com/product/mn4014-kv330-motor-navigator-type.html]
 
   - id: tmotor_mn4014_kv400
     name: T-Motor MN4014 KV400
     vendor: T-Motor
     specs: {config: 18N24P}
-    values: {kv: 400, poles: 24, tmotor_curve: true, max_current_a: 30, cells_min: 4, cells_max: 8}
+    values: {kv: 400, poles: 24, max_current_a: 30, cells_min: 4, cells_max: 8}
     sources: [https://store.tmotor.com/product/mn4014-kv400-motor-navigator-type.html]
 
   - id: tmotor_mn5008_kv340
     name: T-Motor MN5008 Antigravity KV340
     vendor: T-Motor
     specs: {config: 24N28P, esc: "AIR 40A"}
-    values: {kv: 340, poles: 28, tmotor_curve: true, max_current_a: 35, cells_min: 6, cells_max: 6}
+    values: {kv: 340, poles: 28, max_current_a: 35, cells_min: 6, cells_max: 6}
     sources: [https://www.ligpower.com/product/mn5008-kv340-motor-antigravity-type.html]
 
   - id: tmotor_mn501s_kv240
     name: T-Motor MN501-S KV240
     vendor: T-Motor
     specs: {config: 24N28P, props: "14-15 / 20-22 in"}
-    values: {kv: 240, poles: 28, tmotor_curve: true, max_current_a: 25, cells_min: 6, cells_max: 12}
+    values: {kv: 240, poles: 28, max_current_a: 25, cells_min: 6, cells_max: 12}
     sources: [https://store.tmotor.com/cn/product/mn501-s-kv240-motor-navigator-type.html]
 
   - id: tmotor_mn601s_kv320
     name: T-Motor MN601-S KV320
     vendor: T-Motor
     specs: {config: 24N28P, prop: "P20x6", esc: "Flame 70A 6S"}
-    values: {kv: 320, poles: 28, tmotor_curve: true, max_current_a: 50, cells_min: 6, cells_max: 6}
+    values: {kv: 320, poles: 28, max_current_a: 50, cells_min: 6, cells_max: 6}
     sources: [https://store.tmotor.com/product/mn601-s-kv320-motor-navigator-type.html]
 
   - id: tmotor_mn601s_kv170
     name: T-Motor MN601-S KV170
     vendor: T-Motor
     specs: {config: 24N28P, prop: "20-21 in"}
-    values: {kv: 170, poles: 28, tmotor_curve: true, max_current_a: 30, cells_min: 6, cells_max: 12}
+    values: {kv: 170, poles: 28, max_current_a: 30, cells_min: 6, cells_max: 12}
     sources: [https://store.tmotor.com/product/mn601-s-kv320-motor-navigator-type.html]
 
   - id: tmotor_u8ii_kv100
     name: T-Motor U8 II KV100
     vendor: T-Motor
     specs: {config: 36N42P, prop: "G28x9.2", esc: "Alpha 60A 12S"}
-    values: {kv: 100, poles: 42, tmotor_curve: true, max_current_a: 29.3, cells_min: 12, cells_max: 12}
+    values: {kv: 100, poles: 42, max_current_a: 29.3, cells_min: 12, cells_max: 12}
     sources: [https://www.ligpower.com/product/u8-v2-u-efficiency-kv100.html]
     verify: true
     notes: "36N42P is in a shared table block; not confirmed specifically for the KV100."
@@ -256,7 +256,7 @@ presets:
     name: T-Motor Velox V3115 900KV (8-10")
     vendor: T-Motor
     specs: {config: 12N14P, weight: "113.1 g", resistance: "38.08 mΩ", peak: "83A 10s (dealer)"}
-    values: {kv: 900, poles: 14, tmotor_curve: true}
+    values: {kv: 900, poles: 14}
     need_input: [cells_max]
     sources:
       - https://uav-en.tmotor.com/2026/fpv-motor_0126/1338.html

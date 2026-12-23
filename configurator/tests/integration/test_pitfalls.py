@@ -176,9 +176,9 @@ def test_mode_change_verified_by_heartbeat(monkeypatch):
             FLIGHT.set_mode("GUIDED")
 
 
-def test_goto_uses_position_only_mask():
+def test_a_target_is_sent_with_the_command_that_is_answered():
     src = (ROOT / "app" / "flight.py").read_text(encoding="utf-8")
-    assert "set_position_target_global_int_send" in src and "0b110111111000" in src or "POSITION_TARGET_TYPEMASK" in src
+    assert "command_at(M.MAV_CMD_DO_REPOSITION" in src and "set_position_target_global_int_send" not in src
 
 
 def test_mission_item0_is_home():
@@ -210,5 +210,7 @@ def test_terrain_frame_needs_terrain_or_rangefinder(client, monkeypatch):
     with fake_vehicle(params={"TERRAIN_ENABLE": 0.0, "RNGFND1_TYPE": 0.0}):
         r = client.post("/api/flight/mission", json={"items": items}, headers=fresh())
         assert r.status_code == 422 and "terrain" in r.text
-    with fake_vehicle(params={"TERRAIN_ENABLE": 1.0, "RNGFND1_TYPE": 0.0}):
-        assert client.post("/api/flight/mission", json={"items": items}, headers=fresh()).status_code == 200
+    with fake_vehicle(params={"TERRAIN_ENABLE": 1.0, "RNGFND1_TYPE": 0.0}):          # asks for ground heights that nothing here sends
+        r = client.post("/api/flight/mission", json={"items": items}, headers=fresh())
+        assert r.status_code == 409 and "ground heights" in r.text
+        assert client.post("/api/flight/mission", json={"items": items, "confirm": True}, headers=fresh()).status_code == 200

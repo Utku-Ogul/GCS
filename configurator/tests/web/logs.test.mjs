@@ -68,6 +68,14 @@ describe("list", () => {
 });
 
 describe("download", () => {
+  test("after a reload of the page the running download is shown again and can be stopped", async () => {
+    const steps = [job({ log_id: 5, done: 524288, rate: 1000 }), job({ log_id: 5, state: "cancelled" })];
+    await open({ routes: { "GET /api/vehicle/logs/jobs": [job({ log_id: 5 })], "GET /api/vehicle/logs/jobs/j": () => steps.shift(), "POST /api/vehicle/logs/cancel": {} } });
+    assert.equal(F.server.gets("/api/vehicle/logs").length, 0, "the vehicle does not answer a list request now");
+    await advance(500); assert.equal(F.$("#lg-bar").style.width, "50%"); assert.match(text("#lg-ptext"), /^Log 5 \(1\/1\)/); assert.ok(!F.$("#lg-cancel").classList.contains("hidden"));
+    await F.click("#lg-cancel"); await advance(500); assert.equal(F.server.sent("/api/vehicle/logs/cancel").length, 1); assert.deepEqual(toasts, [["Download stopped", "err"]]);
+    assert.equal(F.server.gets("/api/vehicle/logs").length, 1); assert.equal(F.server.sent("/api/vehicle/logs/download").length, 0);
+  });
   const job = (o) => ({ id: "j", state: "running", done: 0, total: 1048576, rate: 0, ...o });
   test("progress, summary, speed remembered", async () => {
     const steps = [job({ done: 524288, rate: 52429 }), job({ state: "done", done: 1048576, rate: 50000.4, file: "log1.bin", summary: { vehicle: "<b>C</b>" } })];
@@ -128,6 +136,10 @@ describe("summary", () => {
   test("missing values are dashes, zero stays zero", async () => {
     await sum({ clip: 0, max_alt_m: 0, vibe_max: [1, 2, 3] });
     assert.deepEqual(["Vehicle", "Duration", "Highest altitude", "Lowest voltage", "Highest current", "Consumed", "Most satellites", "Modes"].map((k) => dd(k).textContent), ["—", "—", "0 m", "—", "—", "—", "—", "—"]);
+  });
+  test("a second battery has its own line", async () => {
+    await sum({ clip: 0, min_voltage: 10.4, used_mah: 753, batteries: [{ n: 1, min_voltage: 10.4, max_current: 20, used_mah: 753 }, { n: 2, min_voltage: 4.12, max_current: null, used_mah: 55 }, { n: 3 }] });
+    assert.deepEqual(["Lowest voltage", "Consumed", "Battery 2", "Battery 3"].map((k) => dd(k).textContent), ["10.4 V", "753 mAh", "lowest 4.12 V · 55 mAh", "—"]); assert.doesNotMatch(F.text("#lg-summary"), /Battery 1/);
   });
   test("units", async () => { await sum({ clip: 0, duration_s: 3725, max_alt_m: 12.5, min_voltage: 14.1, max_current: 33, used_mah: 900, max_sats: 12 }); assert.deepEqual(["Duration", "Highest altitude", "Lowest voltage", "Highest current", "Consumed", "Most satellites"].map((k) => dd(k).textContent), ["1 h 2 min", "12.5 m", "14.1 V", "33 A", "900 mAh", "12"]); });
   for (const [key, s, bad] of [["Most satellites", { max_sats: 7 }, true], ["Most satellites", { max_sats: 8 }, false], ["Vibration (X/Y/Z)", { vibe_max: [0, 30, 0] }, false], ["Vibration (X/Y/Z)", { vibe_max: [0, 0, 30.1] }, true], ["IMU clipping", { clip: 0 }, false], ["IMU clipping", { clip: 1 }, true]]) {

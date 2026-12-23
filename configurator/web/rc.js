@@ -46,6 +46,19 @@ export function initRc(C) {
     return !fail.length;
   }
 
+  // Loss of the radio: a copter has one action, a plane one for a short and one for a long loss
+  const fsNames = () => {
+    if (R.params.has("FS_THR_ENABLE")) return { on: "FS_THR_ENABLE", value: "FS_THR_VALUE", lo: 910, hi: 1100, more: [] };
+    if (!R.params.has("THR_FAILSAFE")) return null;
+    return { on: "THR_FAILSAFE", value: "THR_FS_VALUE", lo: 900, hi: 2200,
+      more: [["FS_SHORT_ACTN", tt("Short loss")], ["FS_LONG_ACTN", tt("Long loss")], ["FS_LONG_TIMEOUT", tt("Long after (s)")]].filter(([n]) => R.params.has(n)) };
+  };
+  /** The threshold lies within what the throttle stick can give (or less than 10 from it). ArduPlane counts from above if the channel is reversed. */
+  const fsTooClose = (f, v) => {
+    const ch = pv("RCMAP_THROTTLE") || 3;
+    return f.on === "THR_FAILSAFE" && pv(`RC${ch}_REVERSED`) ? v <= (pv(`RC${ch}_MAX`) ?? 2000) + 10 : v >= (pv(`RC${ch}_MIN`) ?? 1000) - 10;
+  };
+
   // ---------------------------------------------------------------- static sections (depend on parameters)
   const roleOf = () => {
     const m = {};
@@ -81,9 +94,11 @@ export function initRc(C) {
           <td><input type="checkbox" data-rev="${ch}" ${pv(`RC${ch}_REVERSED`) ? "checked" : ""}></td></tr>`).join("") +
       `</tbody></table><button class="primary small" data-w="opts">${tt("Write options")}</button>`;
     // failsafe
-    $("#rc-fs").innerHTML = !connected || !R.params.has("FS_THR_ENABLE") ? "" : `
-      <label class="row">${tt("On radio loss (FS_THR_ENABLE) {pv}", { pv: optSelect("FS_THR_ENABLE", pv("FS_THR_ENABLE")) })}</label>
-      <label class="row">${tt("Threshold PWM (FS_THR_VALUE)")} <input type="number" data-k="FS_THR_VALUE" value="${esc(pv("FS_THR_VALUE"))}" min="910" max="1100"></label>
+    const f = fsNames();
+    $("#rc-fs").innerHTML = !connected || !f ? "" : `
+      <label class="row">${tt("On radio loss ({name}) {pv}", { name: f.on, pv: optSelect(f.on, pv(f.on)) })}</label>
+      <label class="row">${tt("Threshold PWM ({name})", { name: f.value })} <input type="number" data-k="${f.value}" value="${esc(pv(f.value))}" min="${f.lo}" max="${f.hi}"></label>
+      ${f.more.map(([n, label]) => `<label class="row">${label} (${n}) ${optSelect(n, pv(n))}</label>`).join("")}
       <div class="help" id="rc-fs-hint"></div>
       <button class="primary small" data-w="fs">${tt("Write failsafe")}</button>`;
     renderCalTable();
@@ -115,9 +130,9 @@ export function initRc(C) {
     for (const el of document.querySelectorAll(".rc-mode")) el.classList.toggle("on", Number(el.dataset.slot) === slot);
     const h = $("#rc-fs-hint");
     if (h) {
-      const thrCh = pv("RCMAP_THROTTLE") || 3, fsv = Number($('#rc-fs [data-k="FS_THR_VALUE"]')?.value), thrMin = pv(`RC${thrCh}_MIN`);
+      const f = fsNames(), thrCh = pv("RCMAP_THROTTLE") || 3, fsv = Number($(`#rc-fs [data-k="${f?.value}"]`)?.value), thrMin = pv(`RC${thrCh}_MIN`);
       h.innerHTML = `${tt("Current throttle PWM:")} <b>${rc(thrCh) || "—"}</b> · RC${thrCh}_MIN: ${thrMin ?? "—"}` +
-        (fsv && thrMin && fsv >= thrMin - 10 ? ` · <span class="warn">${tt("The threshold must be at least 10 below the throttle MIN (otherwise the failsafe triggers in normal flight)")}</span>` : "");
+        (fsv && thrMin && fsTooClose(f, fsv) ? ` · <span class="warn">${tt("The threshold must be at least 10 below the throttle MIN (otherwise the failsafe triggers in normal flight)")}</span>` : "");
     }
   }
 
@@ -148,6 +163,11 @@ export function initRc(C) {
     const done = {};
     const thrCh = pv("RCMAP_THROTTLE") || 3;
     const lost = Object.entries(R.cal).filter(([ch, c]) => c.max - c.min >= 200 && !valid(rc(ch))).map(([ch]) => `CH${ch}`);
+    const RECEIVER = 1 << 16, sensors = (k) => S.status?.[`SYS_STATUS.onboard_control_sensors_${k}`] ?? 0;          // after a loss the last pulses are repeated
+    if (sensors("present") & RECEIVER && !(sensors("health") & RECEIVER)) return toast(tt("The vehicle receives no radio signal: turn the radio on, centre the sticks and press 'Finish' again"), "err");
+    const off = ["ROLL", "PITCH", "YAW"].map((k, i) => pv(`RCMAP_${k}`) || [1, 2, 4][i]).filter((ch) => {
+      const c = R.cal[ch]; return c && c.max - c.min >= 200 && Math.abs(rc(ch) - (c.min + c.max) / 2) > (c.max - c.min) / 4; }).map((ch) => `CH${ch}`);
+    if (!lost.length && off.length) return toast(tt("Not centred: {list}. Centre the sticks and press 'Finish' again", { list: off.join(", ") }), "err");
     if (lost.length) return toast(tt("No radio signal on {list}: turn the radio on, centre the sticks and press 'Finish' again", { list: lost.join(", ") }), "err");   // the centre is measured now
     for (const [ch, c] of Object.entries(R.cal)) {
       if (c.max - c.min < 200) continue;          // channel that was not moved
@@ -171,10 +191,10 @@ export function initRc(C) {
       writeAll(ch, tt("Channel options"));
     }
     if (w === "fs") {
-      const thrCh = pv("RCMAP_THROTTLE") || 3, v = val("FS_THR_VALUE");
-      if (v !== pv("FS_THR_VALUE") && !(v >= 910 && v <= 1100)) return toast(tt("The threshold must be between 910 and 1100"), "err");
-      if (val("FS_THR_ENABLE") > 0 && v >= (pv(`RC${thrCh}_MIN`) ?? 1000) - 10 && !await ask(tt("The threshold is very close to the throttle MIN: the failsafe may trigger in normal flight. Write anyway?"))) return;
-      writeAll({ FS_THR_ENABLE: val("FS_THR_ENABLE"), FS_THR_VALUE: v }, tt("Radio failsafe"));
+      const f = fsNames(), v = val(f.value);
+      if (v !== pv(f.value) && !(v >= f.lo && v <= f.hi)) return toast(tt("The threshold must be between {lo} and {hi}", { lo: f.lo, hi: f.hi }), "err");
+      if (val(f.on) > 0 && fsTooClose(f, v) && !await ask(tt("The threshold is very close to the throttle MIN: the failsafe may trigger in normal flight. Write anyway?"))) return;
+      writeAll({ [f.on]: val(f.on), [f.value]: v, ...Object.fromEntries(f.more.map(([n]) => [n, val(n)])) }, tt("Radio failsafe"));
     }
     if (w === "cal") {
       const ch = {};

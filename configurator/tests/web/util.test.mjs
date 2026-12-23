@@ -22,6 +22,10 @@ for (const [input, out] of [
   ["a & b &amp;", "a &amp; b &amp;amp;"], ["", ""], [null, ""], [undefined, ""], [0, "0"], [false, "false"], ["\u011f\u00fc\u015f\u0130 ⚑", "\u011f\u00fc\u015f\u0130 ⚑"], [["<b>"], "&lt;b&gt;"],
 ]) test(`esc(${JSON.stringify(input)})`, async () => assert.equal((await open()).u.esc(input), out));
 
+test("file names have the local time, with seconds", async () => {
+  assert.equal((await open()).u.fileTime(new Date(2026, 0, 5, 7, 8, 9)), "20260105-070809");
+});
+
 test("text escaped by esc() creates no element and gives the same text back", async () => {
   const { document, u } = await open();
   for (const s of ['<script>x</script>', '"><svg onload=x>', "</td><td>", "&lt;b&gt;", "<!--", "a\u0000b".replace("\u0000", "")]) {
