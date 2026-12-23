@@ -8,7 +8,7 @@
 
 [project]
 name = "gcs-configurator"
-version = "0.2.0"
+version = "0.3.0"
 description = "ArduPilot ground control station: parts configurator, flight screen, mission planning"
 readme = "README.md"
 license = "GPL-3.0-only"

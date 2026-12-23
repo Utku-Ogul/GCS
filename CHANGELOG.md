@@ -12,6 +12,8 @@ Add every change under **Unreleased** as you work; `make release-patch|minor|maj
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-23
+
 ### Added
 - Alarms for an ARMED vehicle, on every tab: a strip below the toolbar, a tone and a voice (Turkish or English, if the browser has one).
   They report a lost link, a dead or restarted ground station, failsafes, geofence, GPS, EKF, battery, critical messages and mode changes
@@ -213,6 +215,7 @@ First tracked release.
 - Tests: golden cases, safety/fault scenarios, security catalogue, API fuzzing, SITL integration.
 - Build and versioning: `Makefile`, `pyproject.toml` + `uv.lock`, generated `requirements*.txt`, GitHub Actions CI.
 
-[Unreleased]: https://github.com/Utku-Ogul/GCS/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/Utku-Ogul/GCS/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/Utku-Ogul/GCS/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/Utku-Ogul/GCS/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/Utku-Ogul/GCS/releases/tag/v0.1.0
